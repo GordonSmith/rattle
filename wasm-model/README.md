@@ -16,6 +16,16 @@ consume arguments in signature order, initialize declared locals to zero,
 restore the caller continuation and result, and allow recursion to continue
 stepping without mapping a fuel limit to success or a trap. The module entry
 point can be selected by function index or export name.
+The bounded `run-execution-steps` helper returns the still-advanced state when
+its budget expires.
+
+`src/Binary.antt` adds a deliberately narrow checked byte slice. It round-trips
+a canonical module with one nullary `i32` function exported as `answer` and a
+constant in the single-byte signed-LEB range `[0, 63]`. It also encodes and
+decodes the backend's two-function direct-call shape with constants in that
+range; the model proves each result validates and exported `main` returns the
+constant in six steps. The value-42 bytes match the backend's exact-byte test.
+Neither slice is a general Wasm binary encoder, decoder, or validation theorem.
 
 ## Supported profile and limits
 
@@ -29,7 +39,7 @@ the names are valid UTF-8.
 
 This is deliberately not full Core 3.0 validation. It excludes floats,
 multi-value results and result-bearing control labels, indirect calls,
-`select`, `br_table`, imports, memory, tables, globals, references, and
+`select`, `br_table`, imports, memory, tables, globals, references, and general
 binary decoding/encoding. The static control validator is conservative: labels
 must enter with an empty stack and have no results, only depth-zero branches are
 accepted, and terminal instructions must end their sequence. The interpreter
@@ -43,8 +53,9 @@ interpreter and its complete `.wast` harness have not been run; the tests here
 are checked AnTT cases informed by selected official test files, not a complete
 suite pass. The specification repository's `document/` tree uses the W3C
 Software and Document License, and its `interpreter/` and `test/` trees use
-Apache-2.0; this model copies none of those sources. The model is not yet
-connected to a Rattle compiler-correctness theorem or emitted bytes.
+Apache-2.0; this model copies none of those sources. The byte fixtures match
+backend test expectations, but no theorem yet connects the model to compiler
+execution or actual compiler output.
 
 Build AnTT from the repository root with `cd antt && cargo build --release -p antt`.
 Then, from `wasm-model`, set `ANTT_HOME` to the absolute path of the repository's

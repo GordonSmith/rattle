@@ -2,3 +2,4 @@ pub mod Scalar
 pub mod Machine
 pub mod Module
 pub mod Control
+pub mod Binary

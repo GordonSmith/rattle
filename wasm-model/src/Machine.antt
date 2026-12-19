@@ -344,6 +344,23 @@ pub local-set-updates-by-index :
 unfolding eval-state-step local-write-step write-local rebuild-local
 local-set-updates-by-index = refl
 
+pub push-i32-evaluates : (value : Word w32) (locals : List Value) (stack : Stack)
+    → eval-state-step (push-i32 value) locals stack ≡ state-stepped locals (i32-val value ∷ stack)
+unfolding eval-state-step lift-step eval-step
+push-i32-evaluates value locals stack = refl
+
+pub local-get-reads-first-local : (value : Value) (locals : List Value) (stack : Stack)
+    → eval-state-step (local-get 0) (value ∷ locals) stack
+      ≡ state-stepped (value ∷ locals) (value ∷ stack)
+unfolding eval-state-step local-read-step read-local
+local-get-reads-first-local value locals stack = refl
+
+pub local-set-updates-first-local : (old new : Value) (locals : List Value) (stack : Stack)
+    → eval-state-step (local-set 0) (old ∷ locals) (new ∷ stack)
+      ≡ state-stepped (new ∷ locals) stack
+unfolding eval-state-step local-write-step write-local rebuild-local
+local-set-updates-first-local old new locals stack = refl
+
 pub local-get-out-of-range-is-stuck :
     eval-state-step (local-get 2) [ i32-val (normalize w32 3) ] [] ≡ state-stuck
 unfolding eval-state-step local-read-step read-local

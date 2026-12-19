@@ -6,8 +6,8 @@ suite; they are not generated from or run by the `.wast` harness.
 
 The Rattle backend has separate tests in
 [`rattle/compiler/backend/wasm`](../rattle/compiler/backend/wasm/README.md).
-They cover its current `i32` emitter slice and are not model checks or
-a proof that emitted code preserves MIR semantics.
+They cover its current `i32`/`u32`/`bool` emitter slice and are not model checks
+or a proof that emitted code preserves MIR semantics.
 
 | Model area | Checked cases | Official Core test references |
 |---|---|---|
@@ -15,6 +15,7 @@ a proof that emitted code preserves MIR semantics.
 | Typed instructions and locals | `src/Machine.antt`: operand types, local indexing, integer op typing, conversions, and dispatch to scalar semantics | [`i32.wast`](./spec/test/core/i32.wast), [`i64.wast`](./spec/test/core/i64.wast), [`func.wast`](./spec/test/core/func.wast) |
 | Structured control | `src/Control.antt`: block exits, loop restarts, if-arm choice, conditional branches, returns, traps, invalid stack use, and rejected unsupported branch depths | [`block.wast`](./spec/test/core/block.wast), [`loop.wast`](./spec/test/core/loop.wast), [`if.wast`](./spec/test/core/if.wast), [`br.wast`](./spec/test/core/br.wast), [`br_if.wast`](./spec/test/core/br_if.wast), [`return.wast`](./spec/test/core/return.wast), [`unreachable.wast`](./spec/test/core/unreachable.wast) |
 | Functions and modules | `src/Module.antt`: signature and function-index resolution, argument order/types, locals initialization, caller restoration, recursion steps, export lookup/uniqueness/targets, and invalid modules | [`call.wast`](./spec/test/core/call.wast), [`func.wast`](./spec/test/core/func.wast), [`type.wast`](./spec/test/core/type.wast) |
+| Canonical binary slice | `src/Binary.antt`: constant-function and direct-call round trips for values 0–63, rejection of out-of-range values and trailing bytes, and a proof that decoded direct-call modules validate and return the constant from exported `main` in six model steps | No `.wast` suite coverage; the value-42 direct-call bytes match the focused Rattle backend byte test |
 
 This is representative coverage, not a pass over every assertion in those
 files. The official reference interpreter and full `.wast` harness have not
@@ -23,7 +24,9 @@ been run as part of this model check.
 The following official-test features are intentionally outside the model:
 floating point, multi-value results and result-bearing control labels,
 `call_indirect`, `select`, `br_table`, imports, tables, memory, globals,
-references, and binary decoding/validation. Static validation also rejects
+references, and general binary decoding/validation. The `Binary.antt` slice is
+limited to two canonical fixtures and does not validate arbitrary bytes.
+Static validation also rejects
 some valid Core control sequences: structured labels must enter with an empty
 stack, have no results, and currently accept only depth-zero branches;
 instructions after a terminal instruction are rejected rather than handled

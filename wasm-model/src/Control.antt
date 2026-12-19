@@ -117,7 +117,8 @@ branch-if-result true _ frames locals stack rest =
 branch-if-result false depth frames locals stack _ =
     apply-control-branch (resolve-control-branch depth frames) locals
 
-pub lift-control-step : StateStepResult → ControlSequence → List ControlFrame → ControlStepResult
+unfoldable pub lift-control-step :
+    StateStepResult → ControlSequence → List ControlFrame → ControlStepResult
 lift-control-step (state-stepped locals stack) rest frames =
     control-next (control-state rest frames locals stack)
 lift-control-step state-trap _ _ = control-trap

@@ -1,5 +1,44 @@
 # Verified scalar WebAssembly backend for Rattle
 
+## TODO summary (ordered)
+
+Status is for the current checkout. “Done” means the scoped local milestone is
+implemented, not that the full compiler-correctness goal is proved.
+
+1. **Done — backend and proof gate.** The experimental scalar MIR emitter
+   supports its documented subset, including direct calls and structured
+   control. `//compiler/backend/wasm:wasm` builds; `wasm_run` is a separate
+   runtime test and is not included in the theorem check.
+2. **Done — executable model and narrow byte slice.** The AnTT model covers
+   integer operations, control, modules and direct-call execution. Its checked
+   byte codecs cover two canonical module shapes; direct-call constants in
+   `[0, 63]` decode to valid modules and execute to the expected result. The
+   value-42 fixture matches the backend's byte-test expectation. The spec
+   reference is pinned to `wg-3.0`; its full `.wast` harness has not been run.
+3. **In progress — connect compiler output to the model.** The backend now
+   models the writer as its emitted byte list and proves contracts for module
+   headers, byte/slice appends, and finishing the writer. It also compiles every
+   direct-call constant in `[0, 63]` in a regression test, while the AnTT codec
+   proves the corresponding byte/module behavior. These checks still use
+   separate definitions and are not a formal connection. Next, prove the
+   integer/section-writing operations and relate one minimal supported MIR
+   direct call to its actual emitted bytes and AnTT module, then expand that
+   relation to the supported operations.
+4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
+   behavioral preservation, generated-module validity, and byte-to-model
+   correspondence, documenting trusted assumptions and resource limits.
+5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
+   route builds to Wasm emission, and preserve native defaults. A previous CLI
+   attempt was removed after effect and panic proof obligations failed; do not
+   restore it by weakening the proof gate.
+6. **Then — verify end to end.** Compile a real Rattle source program through
+   the target, execute its output in an independent Wasm engine, run the
+   relevant reference tests and native regressions, and verify unsupported
+   cases fail explicitly.
+7. **Release work — publish reproducible pins.** Publish fork commits and
+   update parent submodule pins only after the implementation and validation
+   workflow is reproducible.
+
 ## Problem and agreed approach
 
 Rattle currently emits x86-64 Linux executables. Adding WIT bindings cannot supply a
@@ -55,7 +94,7 @@ Primary references:
 - Rattle: compiler/backend/refinement/README.md
 - https://github.com/T-Brick/lean-wasm (design reference only)
 
-## Todos
+## Detailed milestones
 
 ### 1. Establish a safe development checkout and pinned specification
 
