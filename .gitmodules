@@ -1,0 +1,3 @@
+[submodule "wasm-model/spec"]
+	path = wasm-model/spec
+	url = https://github.com/WebAssembly/spec.git

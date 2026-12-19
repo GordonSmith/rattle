@@ -1,0 +1,594 @@
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+from wasm-model.Control use
+    CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult, ResultType,
+    basic, block, branch, call-function, call-signature, control-finished, control-next,
+    control-returned, control-state, control-step, control-stuck, control-trap, i32-result,
+    i64-result, no-result, reverse-types-into, sequence-cons, sequence-end,
+    validate-control-function, validate-control-function-with-calls
+from wasm-model.Machine use
+    Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, i32-ty, i32-val, i64-ty,
+    i64-val, local-get, push-i32, push-i64, rejected
+from wasm-model.Scalar use normalize, w32, w64
+
+pub data FunctionType : Type 0 where
+  function-type : TypeStack → ResultType → FunctionType
+
+pub data Function : Type 0 where
+  function-declaration : ℕ → TypeStack → ControlSequence → Function
+
+pub data FunctionExport : Type 0 where
+  function-export : List ℕ → ℕ → FunctionExport
+
+pub data ExportLookup : Type 0 where
+  found-export-index : ℕ → ExportLookup
+  missing-export-name : ExportLookup
+
+pub data WasmModule : Type 0 where
+  wasm-module : List FunctionType → List Function → List FunctionExport → WasmModule
+
+pub data FunctionTypeLookup : Type 0 where
+  found-function-type : FunctionType → FunctionTypeLookup
+  missing-function-type : FunctionTypeLookup
+
+pub data FunctionLookup : Type 0 where
+  found-function : Function → FunctionLookup
+  missing-function : FunctionLookup
+
+pub has-function : FunctionLookup → Bool
+has-function (found-function _) = true
+has-function missing-function = false
+
+pub function-type-at : ℕ → List FunctionType → FunctionTypeLookup
+function-type-at zero (signature ∷ _) = found-function-type signature
+function-type-at zero [] = missing-function-type
+function-type-at (suc index) (_ ∷ rest) = function-type-at index rest
+function-type-at (suc _) [] = missing-function-type
+
+pub function-at : ℕ → List Function → FunctionLookup
+function-at zero (function ∷ _) = found-function function
+function-at zero [] = missing-function
+function-at (suc index) (_ ∷ rest) = function-at index rest
+function-at (suc _) [] = missing-function
+
+pub export-name-equal : List ℕ → List ℕ → Bool
+export-name-equal [] [] = true
+export-name-equal (left ∷ left-rest) (right ∷ right-rest) =
+    cond (eqb left right) (export-name-equal left-rest right-rest) false
+export-name-equal _ _ = false
+
+pub valid-export-name-bytes : List ℕ → Bool
+valid-export-name-bytes [] = true
+valid-export-name-bytes (byte ∷ rest) = cond (ltb byte 256) (valid-export-name-bytes rest) false
+
+pub export-name-absent : List ℕ → List FunctionExport → Bool
+export-name-absent _ [] = true
+export-name-absent name (function-export candidate _ ∷ rest) =
+    cond (export-name-equal name candidate) false (export-name-absent name rest)
+
+pub export-index-by-name : List ℕ → List FunctionExport → ExportLookup
+export-index-by-name _ [] = missing-export-name
+export-index-by-name name (function-export candidate index ∷ rest) =
+    cond (export-name-equal name candidate) (found-export-index index)
+      (export-index-by-name name rest)
+
+pub function-exports-valid : List Function → List FunctionExport → Bool
+function-exports-valid _ [] = true
+function-exports-valid functions (function-export name index ∷ rest) =
+    cond (has-function (function-at index functions))
+      (cond (valid-export-name-bytes name)
+        (cond (export-name-absent name rest) (function-exports-valid functions rest) false) false)
+      false
+
+pub bind-check : {A B : Type 0} → Check A → (A → Check B) → Check B
+bind-check (accepted value) next = next value
+bind-check rejected _ = rejected
+
+pub validate-function-body : TypeStack → ResultType → ControlSequence → Check TypeStack
+validate-function-body = validate-control-function
+
+pub resolve-call-signature : FunctionTypeLookup → Check CallSignature
+resolve-call-signature (found-function-type (function-type parameters result)) =
+    accepted (call-signature parameters result)
+resolve-call-signature missing-function-type = rejected
+
+pub validate-resolved-function :
+    List CallSignature → FunctionTypeLookup → TypeStack → ControlSequence → Check TypeStack
+validate-resolved-function signatures (found-function-type (function-type parameters result)) locals
+      body =
+    validate-control-function-with-calls signatures (parameters ++ locals) result body
+validate-resolved-function _ missing-function-type _ _ = rejected
+
+pub validate-function-with-calls :
+    List FunctionType → List CallSignature → Function → Check TypeStack
+validate-function-with-calls types signatures (function-declaration type-index locals body) =
+    validate-resolved-function signatures (function-type-at type-index types) locals body
+
+pub validate-function : List FunctionType → Function → Check TypeStack
+validate-function types = validate-function-with-calls types []
+
+pub validate-functions :
+    List FunctionType → List CallSignature → List Function → List Function → Check (List Function)
+validate-functions _ _ [] original = accepted original
+validate-functions types signatures (function ∷ rest) original =
+    bind-check (validate-function-with-calls types signatures function)
+      λ _. validate-functions types signatures rest original
+
+pub function-call-signatures : List FunctionType → List Function → Check (List CallSignature)
+function-call-signatures _ [] = accepted []
+function-call-signatures types (function-declaration type-index _ _ ∷ rest) =
+    bind-check (resolve-call-signature (function-type-at type-index types)) λ signature.
+      bind-check (function-call-signatures types rest)
+        λ signatures. accepted (signature ∷ signatures)
+
+pub validate-module-functions : List FunctionType → List Function → Check (List Function)
+validate-module-functions types functions =
+    bind-check (function-call-signatures types functions)
+      λ signatures. validate-functions types signatures functions functions
+
+pub validate-module-exports : List Function → List FunctionExport → Check (List FunctionExport)
+validate-module-exports functions exports =
+    cond (function-exports-valid functions exports) (accepted exports) rejected
+
+pub validate-module-checks :
+    List FunctionType → List Function → List FunctionExport → Check (List FunctionExport)
+validate-module-checks types functions exports =
+    bind-check (validate-module-functions types functions)
+      λ _. validate-module-exports functions exports
+
+pub finish-module-validation : Check (List FunctionExport) → WasmModule → Check WasmModule
+finish-module-validation (accepted _) wasm = accepted wasm
+finish-module-validation rejected _ = rejected
+
+pub validate-module : WasmModule → Check WasmModule
+validate-module (wasm-module types functions exports) =
+    finish-module-validation (validate-module-checks types functions exports)
+      (wasm-module types functions exports)
+
+pub default-value : ValueType → Value
+default-value i32-ty = i32-val (normalize w32 0)
+default-value i64-ty = i64-val (normalize w64 0)
+
+pub default-locals : TypeStack → List Value
+default-locals [] = []
+default-locals (local-type ∷ rest) = default-value local-type ∷ default-locals rest
+
+pub values-match-types : TypeStack → List Value → Bool
+values-match-types [] [] = true
+values-match-types (i32-ty ∷ types) (i32-val _ ∷ values) = values-match-types types values
+values-match-types (i64-ty ∷ types) (i64-val _ ∷ values) = values-match-types types values
+values-match-types _ _ = false
+
+pub data ArgumentExtraction : Type 0 where
+  arguments-found : List Value → Stack → ArgumentExtraction
+  arguments-invalid : ArgumentExtraction
+
+pub extract-call-arguments : TypeStack → Stack → List Value → ArgumentExtraction
+extract-call-arguments [] stack arguments = arguments-found arguments stack
+extract-call-arguments (i32-ty ∷ parameters) (i32-val value ∷ stack) arguments =
+    extract-call-arguments parameters stack (i32-val value ∷ arguments)
+extract-call-arguments (i64-ty ∷ parameters) (i64-val value ∷ stack) arguments =
+    extract-call-arguments parameters stack (i64-val value ∷ arguments)
+extract-call-arguments _ _ _ = arguments-invalid
+
+pub data CallSetup : Type 0 where
+  call-setup-ready : ControlState → ResultType → Stack → CallSetup
+  call-setup-failed : CallSetup
+
+pub finish-call-setup :
+    TypeStack → ResultType → TypeStack → ControlSequence → List Value → Stack → CallSetup
+finish-call-setup parameters result locals body arguments rest =
+    cond (values-match-types parameters arguments)
+      (call-setup-ready (control-state body [] (arguments ++ default-locals locals) []) result rest)
+      call-setup-failed
+
+pub prepare-call-from-arguments :
+    FunctionLookup → FunctionTypeLookup → List Value → Stack → CallSetup
+prepare-call-from-arguments (found-function (function-declaration _ locals body))
+      (found-function-type (function-type parameters result)) arguments rest =
+    finish-call-setup parameters result locals body arguments rest
+prepare-call-from-arguments _ _ _ _ = call-setup-failed
+
+pub lookup-entry-function-type : List FunctionType → FunctionLookup → FunctionTypeLookup
+lookup-entry-function-type types (found-function (function-declaration type-index _ _)) =
+    function-type-at type-index types
+lookup-entry-function-type _ missing-function = missing-function-type
+
+pub prepare-entry : List FunctionType → List Function → ℕ → List Value → CallSetup
+prepare-entry types functions index arguments =
+    prepare-call-from-arguments (function-at index functions)
+      (lookup-entry-function-type types (function-at index functions)) arguments []
+
+pub finish-extracted-call :
+    TypeStack → ResultType → TypeStack → ControlSequence → ArgumentExtraction → CallSetup
+finish-extracted-call _ _ _ _ arguments-invalid = call-setup-failed
+finish-extracted-call parameters result locals body (arguments-found arguments rest) =
+    finish-call-setup parameters result locals body arguments rest
+
+pub prepare-runtime-call-type : FunctionTypeLookup → TypeStack → ControlSequence → Stack → CallSetup
+prepare-runtime-call-type missing-function-type _ _ _ = call-setup-failed
+prepare-runtime-call-type (found-function-type (function-type parameters result)) locals body
+      stack =
+    finish-extracted-call parameters result locals body
+      (extract-call-arguments (reverse-types-into parameters []) stack [])
+
+pub prepare-runtime-call-function : FunctionLookup → List FunctionType → Stack → CallSetup
+prepare-runtime-call-function missing-function _ _ = call-setup-failed
+prepare-runtime-call-function (found-function (function-declaration type-index locals body)) types
+      stack =
+    prepare-runtime-call-type (function-type-at type-index types) locals body stack
+
+pub prepare-runtime-call : List FunctionType → List Function → ℕ → Stack → CallSetup
+prepare-runtime-call types functions index stack =
+    prepare-runtime-call-function (function-at index functions) types stack
+
+pub prepare-module-call : WasmModule → ℕ → Stack → CallSetup
+prepare-module-call (wasm-module types functions _) index stack =
+    prepare-runtime-call types functions index stack
+
+pub data CallFrame : Type 0 where
+  caller-frame : ControlState → ResultType → CallFrame
+
+pub data ExecutionState : Type 0 where
+  execution-state : ControlState → ResultType → List CallFrame → ExecutionState
+
+pub data ExecutionStepResult : Type 0 where
+  execution-advanced : ExecutionState → ExecutionStepResult
+  execution-finished : List Value → ExecutionStepResult
+  execution-trap : ExecutionStepResult
+  execution-stuck : ExecutionStepResult
+
+pub data ResultValues : Type 0 where
+  result-values : List Value → ResultValues
+  invalid-result-values : ResultValues
+
+pub extract-result-values : ResultType → Stack → ResultValues
+extract-result-values no-result [] = result-values []
+extract-result-values i32-result [ i32-val value ] = result-values [ i32-val value ]
+extract-result-values i64-result [ i64-val value ] = result-values [ i64-val value ]
+extract-result-values _ _ = invalid-result-values
+
+pub finish-top-level : ResultValues → ExecutionStepResult
+finish-top-level (result-values values) = execution-finished values
+finish-top-level invalid-result-values = execution-stuck
+
+pub resume-caller-with-values :
+    ResultValues
+    → ControlSequence
+    → List ControlFrame
+    → List Value
+    → Stack
+    → ResultType
+    → List CallFrame
+    → ExecutionStepResult
+resume-caller-with-values (result-values values) sequence frames locals stack result callers =
+    execution-advanced
+      (execution-state (control-state sequence frames locals (values ++ stack)) result callers)
+resume-caller-with-values invalid-result-values _ _ _ _ _ _ = execution-stuck
+
+pub resume-caller : ResultType → Stack → List CallFrame → ExecutionStepResult
+resume-caller result stack [] = finish-top-level (extract-result-values result stack)
+resume-caller result stack
+      (caller-frame (control-state sequence frames locals caller-stack) caller-result ∷ callers) =
+    resume-caller-with-values (extract-result-values result stack) sequence frames locals
+      caller-stack caller-result callers
+
+pub lift-control-result : ControlStepResult → ResultType → List CallFrame → ExecutionStepResult
+lift-control-result (control-next state) result callers =
+    execution-advanced (execution-state state result callers)
+lift-control-result (control-finished _ stack) result callers = resume-caller result stack callers
+lift-control-result (control-returned _ stack) result callers = resume-caller result stack callers
+lift-control-result control-trap _ _ = execution-trap
+lift-control-result control-stuck _ _ = execution-stuck
+
+pub start-from-call-setup : CallSetup → Check ExecutionState
+start-from-call-setup (call-setup-ready state result []) =
+    accepted (execution-state state result [])
+start-from-call-setup _ = rejected
+
+pub finish-start-execution : Check WasmModule → ℕ → List Value → Check ExecutionState
+finish-start-execution (accepted (wasm-module types functions _)) index arguments =
+    start-from-call-setup (prepare-entry types functions index arguments)
+finish-start-execution rejected _ _ = rejected
+
+pub start-execution : WasmModule → ℕ → List Value → Check ExecutionState
+start-execution wasm index arguments = finish-start-execution (validate-module wasm) index arguments
+
+pub start-export-lookup : ExportLookup → WasmModule → List Value → Check ExecutionState
+start-export-lookup (found-export-index index) wasm arguments = start-execution wasm index arguments
+start-export-lookup missing-export-name _ _ = rejected
+
+pub start-exported-execution : WasmModule → List ℕ → List Value → Check ExecutionState
+start-exported-execution (wasm-module types functions exports) name arguments =
+    start-export-lookup (export-index-by-name name exports) (wasm-module types functions exports)
+      arguments
+
+pub continue-call-setup :
+    CallSetup
+    → ControlSequence
+    → List ControlFrame
+    → List Value
+    → Stack
+    → ResultType
+    → List CallFrame
+    → ExecutionStepResult
+continue-call-setup call-setup-failed _ _ _ _ _ _ = execution-stuck
+continue-call-setup (call-setup-ready callee callee-result rest) sequence frames locals _ result
+      callers =
+    execution-advanced (
+      execution-state callee callee-result
+        (caller-frame (control-state sequence frames locals rest) result ∷ callers))
+
+pub execution-step : WasmModule → ExecutionState → ExecutionStepResult
+execution-step (wasm-module types functions _)
+      (execution-state
+        (control-state (sequence-cons (call-function index) rest) frames locals stack)
+        result callers) =
+    continue-call-setup (prepare-runtime-call types functions index stack) rest frames locals []
+      result callers
+execution-step _ (execution-state (control-state sequence frames locals stack) result callers) =
+    lift-control-result (control-step (control-state sequence frames locals stack)) result callers
+
+pub identity-i32-type : FunctionType
+identity-i32-type = function-type [ i32-ty ] i32-result
+
+pub identity-i32 : Function
+identity-i32 = function-declaration 0 [] (sequence-cons (basic (local-get 0)) sequence-end)
+
+pub identity-i32-module : WasmModule
+identity-i32-module = wasm-module [ identity-i32-type ] [ identity-i32 ] []
+
+pub identity-parameter-is-a-local :
+    validate-module identity-i32-module ≡ accepted identity-i32-module
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at validate-function-body
+    validate-control-function identity-i32-module identity-i32 identity-i32-type
+    validate-module-exports function-exports-valid
+identity-parameter-is-a-local = refl
+
+pub declared-local-follows-parameters :
+    validate-function
+      [ function-type [ i32-ty ] i64-result ]
+      (function-declaration 0 [ i64-ty ] (sequence-cons (basic (local-get 1)) sequence-end))
+    ≡ accepted [ i64-ty ]
+unfolding validate-function validate-function-with-calls validate-resolved-function function-type-at
+    validate-function-body validate-control-function
+declared-local-follows-parameters = refl
+
+pub invalid-function-type-index-is-rejected :
+    validate-module (wasm-module [] [ identity-i32 ] []) ≡ rejected
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at identity-i32
+invalid-function-type-index-is-rejected = refl
+
+pub extra-result-is-rejected :
+    validate-module (
+      wasm-module
+        [ function-type [] no-result ]
+        [ function-declaration 0 []
+            (sequence-cons (basic (push-i32 (normalize w32 1))) sequence-end) ]
+        [])
+    ≡ rejected
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at validate-function-body
+    validate-control-function
+extra-result-is-rejected = refl
+
+pub balanced-block-module : WasmModule
+balanced-block-module =
+    wasm-module [ function-type [] no-result ]
+      [ function-declaration 0 [] (
+          sequence-cons
+            (block (
+              sequence-cons (basic (push-i32 (normalize w32 1)))
+                (sequence-cons (basic drop-value) sequence-end)))
+            sequence-end) ]
+      []
+
+pub module-validates-structured-body :
+    validate-module balanced-block-module ≡ accepted balanced-block-module
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at validate-function-body
+    validate-control-function balanced-block-module validate-module-exports function-exports-valid
+module-validates-structured-body = refl
+
+pub module-rejects-invalid-control-branch :
+    validate-module (
+      wasm-module
+        [ function-type [] no-result ]
+        [ function-declaration 0 [] (sequence-cons (branch 1) sequence-end) ]
+        [])
+    ≡ rejected
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at validate-function-body
+    validate-control-function
+module-rejects-invalid-control-branch = refl
+
+pub direct-call-module : WasmModule
+direct-call-module =
+    wasm-module [ function-type [] i32-result ]
+      [ function-declaration 0 [] (sequence-cons (call-function 1) sequence-end),
+        function-declaration 0 []
+          (sequence-cons (basic (push-i32 (normalize w32 7))) sequence-end) ]
+      [ function-export [ 102, 111, 111 ] 0 ]
+
+pub module-validates-direct-call : validate-module direct-call-module ≡ accepted direct-call-module
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check
+    validate-function-with-calls validate-resolved-function function-type-at
+    validate-control-function-with-calls direct-call-module validate-module-exports
+    function-exports-valid has-function function-at valid-export-name-bytes export-name-absent
+module-validates-direct-call = refl
+
+pub module-rejects-direct-call-with-missing-argument :
+    validate-module (
+      wasm-module
+        [ function-type [] i32-result, function-type [ i32-ty ] i32-result ]
+        [ function-declaration 0 [] (sequence-cons (call-function 1) sequence-end),
+          function-declaration 1 [] (sequence-cons (basic (local-get 0)) sequence-end) ]
+        [])
+    ≡ rejected
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check
+    validate-function-with-calls validate-resolved-function function-type-at
+    validate-control-function-with-calls
+module-rejects-direct-call-with-missing-argument = refl
+
+pub extracts-call-arguments-in-parameter-order :
+    extract-call-arguments
+      [ i64-ty, i32-ty ]
+      [ i64-val (normalize w64 22), i32-val (normalize w32 11), i32-val (normalize w32 99) ]
+      []
+    ≡ arguments-found
+        [ i32-val (normalize w32 11), i64-val (normalize w64 22) ]
+        [ i32-val (normalize w32 99) ]
+unfolding extract-call-arguments normalize
+extracts-call-arguments-in-parameter-order = refl
+
+pub direct-call-enters-callee-and-saves-caller :
+    execution-step direct-call-module (
+      execution-state
+        (control-state (sequence-cons (call-function 1) sequence-end) [] [] [])
+        i32-result [])
+    ≡ execution-advanced (
+        execution-state
+          (control-state (sequence-cons (basic (push-i32 (normalize w32 7))) sequence-end) [] [] [])
+          i32-result
+          [ caller-frame (control-state sequence-end [] [] []) i32-result ])
+unfolding execution-step prepare-runtime-call prepare-runtime-call-function function-at
+    prepare-runtime-call-type function-type-at finish-extracted-call extract-call-arguments
+    finish-call-setup values-match-types default-locals default-value reverse-types-into
+    continue-call-setup direct-call-module
+direct-call-enters-callee-and-saves-caller = refl
+
+pub direct-call-return-restores-caller-and-result :
+    execution-step direct-call-module (
+      execution-state
+        (control-state sequence-end [] [] [ i32-val (normalize w32 7) ])
+        i32-result
+        [ caller-frame (control-state sequence-end [] [] []) i32-result ])
+    ≡ execution-advanced (
+        execution-state
+          (control-state sequence-end [] [] [ i32-val (normalize w32 7) ])
+          i32-result [])
+unfolding execution-step lift-control-result control-step resume-caller extract-result-values
+    resume-caller-with-values direct-call-module
+direct-call-return-restores-caller-and-result = refl
+
+pub direct-call-finishes-with-callee-result :
+    execution-step direct-call-module (
+      execution-state
+        (control-state sequence-end [] [] [ i32-val (normalize w32 7) ])
+        i32-result [])
+    ≡ execution-finished [ i32-val (normalize w32 7) ]
+unfolding execution-step lift-control-result control-step resume-caller extract-result-values
+    finish-top-level direct-call-module
+direct-call-finishes-with-callee-result = refl
+
+pub recursive-call-module : WasmModule
+recursive-call-module =
+    wasm-module [ function-type [] no-result ]
+      [ function-declaration 0 [] (sequence-cons (call-function 0) sequence-end) ] []
+
+pub recursive-call-adds-a-frame-instead-of-fuel-trapping :
+    execution-step recursive-call-module (
+      execution-state
+        (control-state (sequence-cons (call-function 0) sequence-end) [] [] [])
+        no-result [])
+    ≡ execution-advanced (
+        execution-state
+          (control-state (sequence-cons (call-function 0) sequence-end) [] [] [])
+          no-result
+          [ caller-frame (control-state sequence-end [] [] []) no-result ])
+unfolding execution-step prepare-runtime-call prepare-runtime-call-function function-at
+    prepare-runtime-call-type function-type-at finish-extracted-call extract-call-arguments
+    finish-call-setup values-match-types default-locals reverse-types-into continue-call-setup
+    recursive-call-module
+recursive-call-adds-a-frame-instead-of-fuel-trapping = refl
+
+pub parameterized-call-module : WasmModule
+parameterized-call-module =
+    wasm-module [ function-type [] i32-result, function-type [ i32-ty, i64-ty ] i32-result ]
+      [ function-declaration 0 [] (
+          sequence-cons (basic (push-i32 (normalize w32 11))) (
+            sequence-cons (basic (push-i64 (normalize w64 22)))
+              (sequence-cons (call-function 1) sequence-end))),
+        function-declaration 1 [ i32-ty ] (sequence-cons (basic (local-get 2)) sequence-end) ]
+      []
+
+pub parameterized-call-initializes-arguments-and-locals :
+    prepare-module-call parameterized-call-module 1
+      [ i64-val (normalize w64 22), i32-val (normalize w32 11), i32-val (normalize w32 99) ]
+    ≡ call-setup-ready
+        (control-state
+          (sequence-cons (basic (local-get 2)) sequence-end)
+          []
+          [ i32-val (normalize w32 11), i64-val (normalize w64 22), i32-val (normalize w32 0) ]
+          [])
+        i32-result
+        [ i32-val (normalize w32 99) ]
+unfolding prepare-module-call prepare-runtime-call prepare-runtime-call-function function-at
+    prepare-runtime-call-type function-type-at finish-extracted-call extract-call-arguments
+    finish-call-setup values-match-types default-locals default-value reverse-types-into
+    parameterized-call-module
+parameterized-call-initializes-arguments-and-locals = refl
+
+pub direct-call-export-resolves-by-name :
+    export-index-by-name [ 102, 111, 111 ] [ function-export [ 102, 111, 111 ] 0 ]
+    ≡ found-export-index 0
+unfolding export-index-by-name export-name-equal
+direct-call-export-resolves-by-name = refl
+
+pub exported-start-resolves-to-function-entry :
+    start-exported-execution direct-call-module [ 102, 111, 111 ] []
+    ≡ accepted (
+        execution-state
+          (control-state (sequence-cons (call-function 1) sequence-end) [] [] [])
+          i32-result [])
+unfolding start-exported-execution start-export-lookup export-index-by-name export-name-equal
+    start-execution finish-start-execution prepare-entry prepare-call-from-arguments function-at
+    lookup-entry-function-type function-type-at finish-call-setup values-match-types default-locals
+    direct-call-module start-from-call-setup
+exported-start-resolves-to-function-entry = rw module-validates-direct-call refl
+
+pub exported-start-rejects-unknown-name :
+    start-exported-execution direct-call-module [ 98 ] [] ≡ rejected
+unfolding start-exported-execution start-export-lookup export-index-by-name export-name-equal
+    direct-call-module
+exported-start-rejects-unknown-name = refl
+
+pub module-rejects-export-of-missing-function :
+    validate-module (wasm-module [] [] [ function-export [ 102 ] 0 ]) ≡ rejected
+unfolding validate-module finish-module-validation validate-module-checks validate-module-exports
+    validate-module-functions function-call-signatures function-exports-valid has-function
+    function-at bind-check validate-functions
+module-rejects-export-of-missing-function = refl
+
+pub module-rejects-duplicate-export-names :
+    validate-module (
+      wasm-module
+        [ function-type [] no-result ]
+        [ function-declaration 0 [] sequence-end, function-declaration 0 [] sequence-end ]
+        [ function-export [ 102 ] 0, function-export [ 102 ] 1 ])
+    ≡ rejected
+unfolding validate-module finish-module-validation validate-module-checks validate-module-exports
+    validate-module-functions function-call-signatures resolve-call-signature validate-functions
+    bind-check validate-function-with-calls validate-resolved-function function-type-at
+    validate-control-function-with-calls function-exports-valid has-function function-at
+    valid-export-name-bytes export-name-absent export-name-equal
+module-rejects-duplicate-export-names = refl
+
+pub module-rejects-export-name-outside-byte-range :
+    validate-module (wasm-module [] [] [ function-export [ 256 ] 0 ]) ≡ rejected
+unfolding validate-module finish-module-validation validate-module-checks validate-module-exports
+    validate-module-functions function-call-signatures function-exports-valid has-function
+    function-at bind-check validate-functions
+module-rejects-export-name-outside-byte-range = refl
