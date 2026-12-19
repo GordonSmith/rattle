@@ -1,0 +1,496 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Binary encoding primitives for the Wasm backend.
+
+use mir::{BinaryOp, Entry, Function, IntTy, Mode, Operand, Rvalue, Statement, Ty};
+
+#[derive(Drop)]
+pub struct Writer {
+    bytes: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    TooLarge,
+    UnsupportedMir,
+    IllTypedMir,
+}
+
+impl Writer {
+    pub fn new() -> Self {
+        Writer { bytes: Vec::new() }
+    }
+
+    pub fn module() -> Self {
+        let mut writer = Writer::new();
+        writer.push_byte(0x00);
+        writer.push_byte(0x61);
+        writer.push_byte(0x73);
+        writer.push_byte(0x6D);
+        writer.push_byte(0x01);
+        writer.push_byte(0x00);
+        writer.push_byte(0x00);
+        writer.push_byte(0x00);
+        writer
+    }
+
+    pub fn push_byte(&mut self, byte: u8) {
+        self.bytes.push(byte);
+    }
+
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.push_byte(*byte);
+        }
+    }
+
+    pub fn push_u32(&mut self, mut value: u32) {
+        loop {
+            let mut byte = value.to_le_bytes()[0] & 0x7F;
+            value >>= 7;
+            if value != 0 {
+                byte |= 0x80;
+            }
+            self.push_byte(byte);
+            if value == 0 {
+                break;
+            }
+        }
+    }
+
+    pub fn push_i32(&mut self, mut value: i32) {
+        loop {
+            let mut byte = value.to_le_bytes()[0] & 0x7F;
+            value >>= 7;
+            let done = (value == 0 && byte & 0x40 == 0)
+                || (value == -1 && byte & 0x40 != 0);
+            if !done {
+                byte |= 0x80;
+            }
+            self.push_byte(byte);
+            if done {
+                break;
+            }
+        }
+    }
+
+    pub fn write_section(&mut self, id: u8, payload: &[u8]) -> Result<(), Error> {
+        let length = match u32::try_from(payload.len()) {
+            Ok(length) => length,
+            Err(_) => return Err(Error::TooLarge),
+        };
+
+        self.push_byte(id);
+        self.push_u32(length);
+        self.push_bytes(payload);
+        Ok(())
+    }
+
+    pub fn finish(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
+pub fn compile(name: &str, function: &Function<'_>) -> Result<Vec<u8>, Error> {
+    if function.generics.parameter_count != 0
+        || function.generics.terms.len() != 0
+        || function.result != Ty::Int(IntTy::I32)
+    {
+        return Err(Error::UnsupportedMir);
+    }
+
+    match &function.entry {
+        Entry::Start => {}
+        Entry::Resume(..) => return Err(Error::UnsupportedMir),
+    }
+
+    if !all_i32(function.parameters.clone()) || !all_i32(function.variables.clone()) {
+        return Err(Error::UnsupportedMir);
+    }
+
+    let parameter_count = match u32::try_from(function.parameters.len()) {
+        Ok(count) => count,
+        Err(_) => return Err(Error::TooLarge),
+    };
+    let variable_count = match u32::try_from(function.variables.len()) {
+        Ok(count) => count,
+        Err(_) => return Err(Error::TooLarge),
+    };
+    let local_count = match parameter_count.checked_add(variable_count) {
+        Some(count) => count,
+        None => return Err(Error::TooLarge),
+    };
+
+    let mut code = Writer::new();
+    if variable_count == 0 {
+        code.push_u32(0);
+    } else {
+        code.push_u32(1);
+        code.push_u32(variable_count);
+        code.push_byte(0x7F);
+    }
+
+    let mut statements = function.body.clone();
+    let mut returned = false;
+    while let Some(statement) = statements.next() {
+        match statement {
+            Statement::Assign(local, rvalue) => {
+                if local >= local_count {
+                    return Err(Error::IllTypedMir);
+                }
+                emit_rvalue(&mut code, rvalue, local_count)?;
+                code.push_byte(0x21);
+                code.push_u32(local);
+            }
+            Statement::Return(operand) => {
+                if statements.next().is_some() {
+                    return Err(Error::UnsupportedMir);
+                }
+                emit_operand(&mut code, operand, local_count)?;
+                returned = true;
+                break;
+            }
+            _ => return Err(Error::UnsupportedMir),
+        }
+    }
+
+    if !returned {
+        return Err(Error::UnsupportedMir);
+    }
+    code.push_byte(0x0B);
+    let code = code.finish();
+    i32_module(name, parameter_count, &code)
+}
+
+fn emit_rvalue(code: &mut Writer, rvalue: Rvalue<'_>, local_count: u32) -> Result<(), Error> {
+    match rvalue {
+        Rvalue::Operand(operand) => emit_operand(code, operand, local_count),
+        Rvalue::Binary(operation, Ty::Int(IntTy::I32), left, right) => {
+            let opcode = match operation {
+                BinaryOp::Add(Mode::Wrapping) => 0x6A,
+                BinaryOp::Sub(Mode::Wrapping) => 0x6B,
+                BinaryOp::Mul(Mode::Wrapping) => 0x6C,
+                _ => return Err(Error::UnsupportedMir),
+            };
+            emit_operand(code, left, local_count)?;
+            emit_operand(code, right, local_count)?;
+            code.push_byte(opcode);
+            Ok(())
+        }
+        _ => Err(Error::UnsupportedMir),
+    }
+}
+
+fn all_i32(mut types: mir::List<'_, Ty>) -> bool {
+    while let Some(ty) = types.next() {
+        if ty != Ty::Int(IntTy::I32) {
+            return false;
+        }
+    }
+    true
+}
+
+fn emit_operand(code: &mut Writer, operand: Operand, local_count: u32) -> Result<(), Error> {
+    match operand {
+        Operand::Copy(local) => {
+            if local >= local_count {
+                return Err(Error::IllTypedMir);
+            }
+            code.push_byte(0x20);
+            code.push_u32(local);
+        }
+        Operand::Constant(Ty::Int(IntTy::I32), bits) => {
+            let bits = match u32::try_from(bits) {
+                Ok(bits) => bits,
+                Err(_) => return Err(Error::IllTypedMir),
+            };
+            code.push_byte(0x41);
+            code.push_i32(i32::from_le_bytes(bits.to_le_bytes()));
+        }
+        Operand::Constant(..) | Operand::WideConstant(..) => return Err(Error::IllTypedMir),
+    }
+    Ok(())
+}
+
+fn i32_module(name: &str, parameter_count: u32, body: &[u8]) -> Result<Vec<u8>, Error> {
+    let name_length = match u32::try_from(name.len()) {
+        Ok(length) => length,
+        Err(_) => return Err(Error::TooLarge),
+    };
+
+    let mut module = Writer::module();
+
+    let mut types = Writer::new();
+    types.push_u32(1);
+    types.push_byte(0x60);
+    types.push_u32(parameter_count);
+    for _ in 0..parameter_count {
+        types.push_byte(0x7F);
+    }
+    types.push_u32(1);
+    types.push_byte(0x7F);
+    let types = types.finish();
+    module.write_section(1, &types)?;
+
+    let mut functions = Writer::new();
+    functions.push_u32(1);
+    functions.push_u32(0);
+    let functions = functions.finish();
+    module.write_section(3, &functions)?;
+
+    let mut exports = Writer::new();
+    exports.push_u32(1);
+    exports.push_u32(name_length);
+    exports.push_bytes(name.as_bytes());
+    exports.push_byte(0);
+    exports.push_u32(0);
+    let exports = exports.finish();
+    module.write_section(7, &exports)?;
+
+    let body_length = match u32::try_from(body.len()) {
+        Ok(length) => length,
+        Err(_) => return Err(Error::TooLarge),
+    };
+
+    let mut code = Writer::new();
+    code.push_u32(1);
+    code.push_u32(body_length);
+    code.push_bytes(body);
+    let code = code.finish();
+    module.write_section(10, &code)?;
+
+    Ok(module.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compile, Error, Writer};
+    use mir::{
+        BinaryOp, BodyBuf, Entry, Function, Generics, IntTy, List, Mode, Operand, Rvalue,
+        Statement, Ty,
+    };
+
+    fn function<'a>(
+        parameters: &'a [Ty],
+        variables: &'a [Ty],
+        body: &'a BodyBuf,
+    ) -> Function<'a> {
+        Function {
+            generics: Generics {
+                parameter_count: 0,
+                terms: List::empty(),
+            },
+            parameters: List::new(parameters),
+            result: Ty::Int(IntTy::I32),
+            variables: List::new(variables),
+            entry: Entry::Start,
+            body: body.as_body(),
+        }
+    }
+
+    fn compile_constant(bits: u64) -> Result<Vec<u8>, Error> {
+        let mut body = BodyBuf::new();
+        body.push(&Statement::Return(Operand::Constant(
+            Ty::Int(IntTy::I32),
+            bits,
+        )));
+        let function = function(&[], &[], &body);
+        compile("answer", &function)
+    }
+
+    fn compile_wrapping_i32_binary(operation: BinaryOp) -> Result<Vec<u8>, Error> {
+        let parameters = [Ty::Int(IntTy::I32), Ty::Int(IntTy::I32)];
+        let variables = [Ty::Int(IntTy::I32)];
+        let mut body = BodyBuf::new();
+        body.push(&Statement::Assign(
+            2,
+            Rvalue::Binary(
+                operation,
+                Ty::Int(IntTy::I32),
+                Operand::Copy(0),
+                Operand::Copy(1),
+            ),
+        ));
+        body.push(&Statement::Return(Operand::Copy(2)));
+        let function = function(&parameters, &variables, &body);
+        compile("add", &function)
+    }
+
+    #[test]
+    fn encodes_unsigned_leb128() {
+        let mut writer = Writer::new();
+        writer.push_u32(0);
+        writer.push_u32(127);
+        writer.push_u32(128);
+        writer.push_u32(u32::MAX);
+
+        assert_eq!(
+            writer.finish(),
+            [0x00, 0x7F, 0x80, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]
+        );
+    }
+
+    #[test]
+    fn encodes_signed_leb128() {
+        let mut writer = Writer::new();
+        writer.push_i32(0);
+        writer.push_i32(63);
+        writer.push_i32(64);
+        writer.push_i32(-64);
+        writer.push_i32(-65);
+        writer.push_i32(i32::MIN);
+        writer.push_i32(i32::MAX);
+
+        assert_eq!(
+            writer.finish(),
+            [
+                0x00, 0x3F, 0xC0, 0x00, 0x40, 0xBF, 0x7F, 0x80, 0x80, 0x80, 0x80, 0x78, 0xFF,
+                0xFF, 0xFF, 0xFF, 0x07
+            ]
+        );
+    }
+
+    #[test]
+    fn writes_section_length_and_payload() {
+        let mut writer = Writer::new();
+        assert_eq!(writer.write_section(1, &[0xAA, 0xBB]), Ok(()));
+        assert_eq!(writer.finish(), [1, 2, 0xAA, 0xBB]);
+    }
+
+    #[test]
+    fn writes_multibyte_section_lengths() {
+        let payload = [0xAA; 128];
+        let mut expected = vec![3, 0x80, 0x01];
+        expected.extend_from_slice(&payload);
+
+        let mut writer = Writer::new();
+        assert_eq!(writer.write_section(3, &payload), Ok(()));
+        assert_eq!(writer.finish(), expected);
+    }
+
+    #[test]
+    fn starts_a_module_with_the_core_header() {
+        assert_eq!(
+            Writer::module().finish(),
+            [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]
+        );
+    }
+
+    #[test]
+    fn emits_an_exported_constant_i32_function() {
+        assert_eq!(
+            compile_constant(42).unwrap(),
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00,
+                0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x07, 0x0A, 0x01, 0x06, b'a', b'n', b's',
+                b'w', b'e', b'r', 0x00, 0x00, 0x0A, 0x06, 0x01, 0x04, 0x00, 0x41, 0x2A, 0x0B
+            ]
+        );
+    }
+
+    #[test]
+    fn compiles_negative_i32_constants_from_their_mir_bits() {
+        assert_eq!(
+            compile_constant(0xFFFF_FFFF).unwrap(),
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00,
+                0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x07, 0x0A, 0x01, 0x06, b'a', b'n', b's',
+                b'w', b'e', b'r', 0x00, 0x00, 0x0A, 0x06, 0x01, 0x04, 0x00, 0x41, 0x7F, 0x0B
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_constants_outside_the_mir_type_width() {
+        assert_eq!(compile_constant(0x1_0000_0000), Err(Error::IllTypedMir));
+    }
+
+    #[test]
+    fn compiles_parameter_reads() {
+        let parameters = [Ty::Int(IntTy::I32)];
+        let mut body = BodyBuf::new();
+        body.push(&Statement::Return(Operand::Copy(0)));
+        let function = function(&parameters, &[], &body);
+
+        assert_eq!(
+            compile("identity", &function).unwrap(),
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x06, 0x01, 0x60, 0x01,
+                0x7F, 0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x07, 0x0C, 0x01, 0x08, b'i', b'd',
+                b'e', b'n', b't', b'i', b't', b'y', 0x00, 0x00, 0x0A, 0x06, 0x01, 0x04, 0x00,
+                0x20, 0x00, 0x0B
+            ]
+        );
+    }
+
+    #[test]
+    fn compiles_assignments_to_wasm_locals() {
+        let parameters = [Ty::Int(IntTy::I32)];
+        let variables = [Ty::Int(IntTy::I32)];
+        let mut body = BodyBuf::new();
+        body.push(&Statement::Assign(
+            1,
+            Rvalue::Operand(Operand::Copy(0)),
+        ));
+        body.push(&Statement::Return(Operand::Copy(1)));
+        let function = function(&parameters, &variables, &body);
+
+        assert_eq!(
+            compile("copy", &function).unwrap(),
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x06, 0x01, 0x60, 0x01,
+                0x7F, 0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x07, 0x08, 0x01, 0x04, b'c', b'o',
+                b'p', b'y', 0x00, 0x00, 0x0A, 0x0C, 0x01, 0x0A, 0x01, 0x01, 0x7F, 0x20, 0x00,
+                0x21, 0x01, 0x20, 0x01, 0x0B
+            ]
+        );
+    }
+
+    #[test]
+    fn compiles_wrapping_i32_addition() {
+        assert_eq!(
+            compile_wrapping_i32_binary(BinaryOp::Add(Mode::Wrapping)).unwrap(),
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x60, 0x02,
+                0x7F, 0x7F, 0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x07, 0x07, 0x01, 0x03, b'a',
+                b'd', b'd', 0x00, 0x00, 0x0A, 0x0F, 0x01, 0x0D, 0x01, 0x01, 0x7F, 0x20, 0x00,
+                0x20, 0x01, 0x6A, 0x21, 0x02, 0x20, 0x02, 0x0B
+            ]
+        );
+    }
+
+    #[test]
+    fn compiles_wrapping_i32_subtraction_and_multiplication() {
+        let addition = compile_wrapping_i32_binary(BinaryOp::Add(Mode::Wrapping)).unwrap();
+        let subtraction = compile_wrapping_i32_binary(BinaryOp::Sub(Mode::Wrapping)).unwrap();
+        let multiplication = compile_wrapping_i32_binary(BinaryOp::Mul(Mode::Wrapping)).unwrap();
+        let operator_index = addition.len() - 6;
+
+        assert_eq!(subtraction.len(), addition.len());
+        assert_eq!(multiplication.len(), addition.len());
+        assert_eq!(addition[operator_index], 0x6A);
+        assert_eq!(subtraction[operator_index], 0x6B);
+        assert_eq!(multiplication[operator_index], 0x6C);
+    }
+
+    #[test]
+    fn rejects_strict_arithmetic_explicitly() {
+        let parameters = [Ty::Int(IntTy::I32)];
+        let variables = [Ty::Int(IntTy::I32)];
+        let mut body = BodyBuf::new();
+        body.push(&Statement::Assign(
+            1,
+            Rvalue::Binary(
+                BinaryOp::Add(Mode::Strict),
+                Ty::Int(IntTy::I32),
+                Operand::Copy(0),
+                Operand::Constant(Ty::Int(IntTy::I32), 1),
+            ),
+        ));
+        body.push(&Statement::Return(Operand::Copy(1)));
+        let function = function(&parameters, &variables, &body);
+
+        assert_eq!(compile("add", &function), Err(Error::UnsupportedMir));
+    }
+}

@@ -4,6 +4,11 @@ The AnTT declarations in `src/` are the executable checks for this model.
 They are hand-written semantic cases informed by the pinned official test
 suite; they are not generated from or run by the `.wast` harness.
 
+The Rattle backend has separate tests in
+[`rattle/compiler/backend/wasm`](../rattle/compiler/backend/wasm/README.md).
+They cover its current `i32` emitter slice and are not model checks or
+a proof that emitted code preserves MIR semantics.
+
 | Model area | Checked cases | Official Core test references |
 |---|---|---|
 | Integer values and operations | `src/Scalar.antt`: wrapping arithmetic, signed and unsigned division/remainder and traps, comparisons, shifts, rotations, leading/trailing zero counts, population counts, narrowing and sign extension | [`i32.wast`](./spec/test/core/i32.wast), [`i64.wast`](./spec/test/core/i64.wast) |
