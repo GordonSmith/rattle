@@ -5,7 +5,7 @@
 
 ghost { from Rattle.mir.specs.Bodies use TakesStatement, append, body_of, statement_of };
 ghost { use Rattle.mir.specs.Internal.Grammar };
-ghost { from Rattle.mir.specs.Internal.Parser use IsWhole, Raw, Writes, raw };
+ghost { from Rattle.mir.specs.Internal.Parser use IsWhole, Raw, ReadsNext, Writes, raw };
 ghost { use Rattle.mir.specs.Internal.Shapes };
 ghost { from Rattle.mir.specs.Internal.Sound use AcceptsAll, Spells, SpellsAll };
 ghost { from Rattle.mir.types use body-Statement as Statement_variants_ };
@@ -139,12 +139,13 @@ impl<'a, level l> Iterator<l> for Body<'a> {
     type Item = Statement<'a>;
 
     ghost next_gives = {
-        λ before item after. Lift {0, l} (TakesStatement before item after)
+        λ before item after. Lift {0, l} (
+            TakesStatement before item after × ReadsNext Grammar.statement before item after)
     };
 
     ghost { use Rattle.mir.specs.Bounds as bounds };
 
-    ghost remaining = { record { at_most = λ it. bounds.statement_count (body_of it); shrinks = λ _ _ _ step _. bounds.fewer_statements step.lower } };
+    ghost remaining = { record { at_most = λ it. bounds.statement_count (body_of it); shrinks = λ _ _ _ step _. bounds.fewer_statements step.lower.0 } };
 
     #[inline(always)]
     fn next(&mut self) -> Option<Statement<'a>> {

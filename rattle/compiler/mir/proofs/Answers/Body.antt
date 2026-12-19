@@ -227,8 +227,9 @@ pub body-impl-Iterator-for-Body-a-next-returns :
     goal.body-impl-Iterator-for-Body-a-next-returns-goal
 body-impl-Iterator-for-Body-a-next-returns known = record {
   lower =
-      rw (known.fields_of-self.is, known.end-self)
-        (body_of_next known.fields_of-self.raw _ _ known.next.ensures.reads);
+      (rw (known.fields_of-self.is, known.end-self)
+        (body_of_next known.fields_of-self.raw _ _ known.next.ensures.reads),
+      rw (known.fields_of-self.is, known.end-self) known.next.ensures.reads);
 }
 
 pub body-impl-Pack-a-for-Body-a-check-returns-else-take :

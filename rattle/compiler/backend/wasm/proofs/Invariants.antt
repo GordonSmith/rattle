@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget, [], ℕ, ◌<◌, ◌≡◌, ◌∷◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wasm.crate.given use emit_function_body-given
+from Rattle.mir.specs.Internal.Parser use Reads
+use Rattle.mir.specs.Internal.Grammar
+from Rattle.mir.types use
+    body-Statement as Statement_, rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
+
+abbrev pub emit_function_body {𝓁} : emit_function_body-given {𝓁, _}
+emit_function_body = record {
+  loop-parameters = λ now.
+      (now.args.variable_count ≡ 0 × now.args.function.now.parameters ≡ [])
+        → (now.parameters ≡ [] × now.parameter_index ≡ 0 × now.code ≡ [ 0 ]);
+  loop-statements = λ now.
+      (now.args.variable_count ≡ 0
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 1
+        × ((bits : ℕ) × (bits < 64
+          × Reads Grammar.statement
+              (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+              now.args.function.now.body.bytes [])))
+        → (now.code ≡ [ 0 ]
+          × now.statements ≡ now.args.function.now.body
+          × now.controls ≡ [])
+}

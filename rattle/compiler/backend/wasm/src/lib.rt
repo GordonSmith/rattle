@@ -9,11 +9,12 @@ use mir::{
     BinaryOp, Entry, Function, FunctionRef, IntTy, Mode, Operand, Rvalue, Statement, Ty, UnaryOp,
 };
 
-ghost { from Rattle.mir.specs.Internal.Parser use Bytes };
+ghost { from Rattle.mir.specs.Internal.Parser use Bytes, Reads };
 ghost {
     from Rattle.mir.types use
-        rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
+        body-Statement as Statement_, rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
 };
+ghost { use Rattle.mir.specs.Internal.Grammar };
 
 #[derive(Drop)]
 pub struct Writer {
@@ -257,7 +258,22 @@ fn emit_function_body(
     definitions: &[FunctionDef<'_, '_>],
     variable_count: u32,
     local_count: u32,
-) -> Result<Vec<u8>, Error> {
+) -> Result<Vec<u8>, Error>
+    ensures {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → bits < 64
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → bytes ≡ [ 0, 0x41, bits, 0x0B ]
+    }
+{
     let mut code = Writer::new();
     let mut controls = Vec::new();
     if variable_count == 0 {

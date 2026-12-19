@@ -26,12 +26,18 @@ implemented, not that the full compiler-correctness goal is proved.
    is below 128. Direct-call instruction emission now has a checked byte
    contract for function and local indices below 128. The canonical
    direct-call byte layout is one shared AnTT definition imported by both the
-   backend proof package and the standalone model. The backend still has no
-   theorem that `compile_module` emits that shared layout, so TODO 3 remains
-   incomplete. Next, connect a minimal supported direct-call MIR function body
-   through call-index resolution and module serialization to the shared byte
-   layout; general LEB and multi-byte section paths remain separate proof
-   obligations.
+   backend proof package and the standalone model. `Body.next` now exposes its
+   concrete `ReadsNext` parser relation alongside the semantic
+   `TakesStatement` relation, preserving distinctions such as `Constant`
+   versus `WideConstant` that `body_of` merges. `emit_function_body` has a
+   checked single-return constant case: with no parameters or extra locals, an
+   i32 constant in `[0, 63]` emits the local-declaration count, `i32.const`,
+   and `end` bytes. The backend still has no theorem that `compile_module`
+   emits the shared direct-call layout, so TODO 3 remains incomplete. Next
+   extend the function-body invariant to a direct-call statement followed by a
+   local-copy return, prove identifier-to-index resolution and module
+   serialization, and compose those results into the shared layout. General
+   LEB and multi-byte section paths remain separate proof obligations.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits.

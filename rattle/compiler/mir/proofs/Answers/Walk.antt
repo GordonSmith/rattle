@@ -211,10 +211,10 @@ walk-impl-Preorder-a-T-next_untagged-returns generics known =
     rw known.end-self (elim known.if-is_empty.branch [
       | inl w ↦
           rw (← w.refill.ensures.same, w.self-is)
-            (takes _ _ _ _ _ (rw w.self-is at known.next.ensures.value.lower)
+            (takes _ _ _ _ _ (rw w.self-is at known.next.ensures.value.lower.0)
               λ empty. rw (w.refill.ensures.filled empty))
       | inr w ↦ rw w.self-is (
-          takes _ _ _ _ _ (rw w.self-is at known.next.ensures.value.lower) λ empty. absurd grind_qf)
+          takes _ _ _ _ _ (rw w.self-is at known.next.ensures.value.lower.0) λ empty. absurd grind_qf)
     ])
 
 pub walk-impl-Preorder-a-T-refill-returns-clause-same : ⦃hidden-0 : stack-Stack-read-Hidden⦄
