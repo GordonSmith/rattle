@@ -10,9 +10,11 @@ use mir::{
 };
 
 ghost { from Rattle.mir.specs.Internal.Parser use Bytes, Reads };
+ghost { from native.List use get_elem? };
 ghost {
     from Rattle.mir.types use
-        body-Statement as Statement_, rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
+        body-Statement as Statement_, rvalue-FunctionRef as FunctionRef_variants,
+        rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
 };
 ghost { use Rattle.mir.specs.Internal.Grammar };
 
@@ -273,6 +275,31 @@ fn emit_function_body(
             function.now.body.bytes []
         → bytes ≡ [ 0, 0x41, bits, 0x0B ]
     }
+    ensures direct_call {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → length definitions.now < 128
+        → (id : ℕ)
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → definition.function.now.parameters ≡ []
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → bytes ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
+    }
 {
     let mut code = Writer::new();
     let mut controls = Vec::new();
@@ -423,6 +450,30 @@ fn emit_call_instruction(code: &mut Writer, function_index: u32, local: u32)
     code.push_u32(local);
 }
 
+fn find_function_index(definitions: &[FunctionDef<'_, '_>], id: ItemId) -> Option<usize>
+    ensures found {
+        (index : ℕ)
+        → result ≡ Some index
+        → index < length definitions.now
+        × (definition : _) × (
+            get_elem? definitions.now index ≡ Some definition
+            × (definition.id ≡ id
+              × ((earlier : ℕ) → earlier < index
+                → (earlier_definition : _) →
+                    get_elem? definitions.now earlier ≡ Some earlier_definition
+                    → earlier_definition.id ≢ id)))
+    }
+{
+    let mut index = 0;
+    while index < definitions.len() {
+        if definitions[index].id.to_bits() == id.to_bits() {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
 fn emit_call(
     code: &mut Writer,
     local: u32,
@@ -431,7 +482,34 @@ fn emit_call(
     function: &Function<'_>,
     definitions: &[FunctionDef<'_, '_>],
     local_count: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures direct {
+        result ≡ Ok tt
+        → operands ≡ []
+        → length definitions.now < 128
+        → local < 128
+        → (index : ℕ) × (
+            index < length definitions.now
+            × (id : ℕ) × (
+                callee ≡ FunctionRef_variants.Function id []
+                × (definition : _) × (
+                    get_elem? definitions.now index ≡ Some definition
+                    × (definition.id ≡ id
+                      × code.new ≡ code.old ++ [ 0x10, index, 0x21, local ]))))
+    }
+    ensures first_index {
+        result ≡ Ok tt
+        → operands ≡ []
+        → length definitions.now < 128
+        → local < 128
+        → (id : ℕ)
+        → callee ≡ FunctionRef_variants.Function id []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → code.new ≡ code.old ++ [ 0x10, 0, 0x21, local ]
+    }
+{
     let (id, generic_arguments) = match callee {
         FunctionRef::Function(id, arguments) => (id, arguments),
         _ => return Err(Error::UnsupportedMir),
@@ -440,10 +518,7 @@ fn emit_call(
         return Err(Error::UnsupportedMir);
     }
 
-    let index = match definitions
-        .iter()
-        .position(|definition| definition.id.to_bits() == id.to_bits())
-    {
+    let index = match find_function_index(definitions, id) {
         Some(index) => index,
         None => return Err(Error::UnsupportedMir),
     };

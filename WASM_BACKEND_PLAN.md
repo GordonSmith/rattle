@@ -32,12 +32,17 @@ implemented, not that the full compiler-correctness goal is proved.
    versus `WideConstant` that `body_of` merges. `emit_function_body` has a
    checked single-return constant case: with no parameters or extra locals, an
    i32 constant in `[0, 63]` emits the local-declaration count, `i32.const`,
-   and `end` bytes. The backend still has no theorem that `compile_module`
-   emits the shared direct-call layout, so TODO 3 remains incomplete. Next
-   extend the function-body invariant to a direct-call statement followed by a
-   local-copy return, prove identifier-to-index resolution and module
-   serialization, and compose those results into the shared layout. General
-   LEB and multi-byte section paths remain separate proof obligations.
+   and `end` bytes. The private indexed lookup now proves that a returned
+   position is in bounds and names a definition with the requested ID.
+   `emit_call` also proves that an empty-operand call emits the direct-call
+   bytes, preserves the writer, and emits the requested function identity;
+   the index-zero case is established separately. These remain local facts:
+   no theorem yet connects `compile_module` to the shared layout. The
+   direct-call-plus-local-copy-return body proof is in progress: its post-call
+   loop-invariant transition remains open at the parser-remainder/emitted-byte
+   composition step. Next isolate and prove that transition, then prove module
+   serialization and compose the results into the shared layout. General LEB
+   and multi-byte section paths remain separate proof obligations.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits.

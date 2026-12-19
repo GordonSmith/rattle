@@ -3,7 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod DirectCallBytes
 
-from RattleGenerated.Prelude use [], inl, inr, length, pos, ◌≡◌, ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use Some, [], inl, inr, length, pos, ◌<◌, ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌
 from RattleGenerated.Logic use natural
 from std.List use append_assoc
 from std.Path use ap, sym, ◌∙◌
@@ -13,12 +13,30 @@ from Rattle.goal_lemmas.specs.Bridge use as_bytes_4, from_bytes_4
 from RattleLemmas.Digits use to_le_bytes
 from RattleLemmas.Proofs.Digits use from_le_bytes-to_le_bytes
 from RattleLemmas.Widths use w32
+from Rattle.mir.types use
+    body-Statement as Statement_, rvalue-FunctionRef as FunctionRef_variants,
+    rvalue-Operand as Operand_
+from Rattle.mir.specs.Internal.Parser use Bytes, Parser, Reads
+use Rattle.mir.specs.Internal.Grammar
+from native.List use get_elem?
+from Rattle.wasm.crate.invariants use emit_function_body
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Rattle.wasm.crate.needs use impl-Writer-write_section-returns-goal
 from Rattle.wasm.crate.needs use emit_i32_constant-returns-goal
+from Rattle.wasm.crate.needs use emit_function_body-returns-clause-direct_call-goal
 from Rattle.wasm.crate.needs use emit_operand-returns-clause-unnamed-2-goal
 from Rattle.wasm.crate.needs use emit_call_instruction-returns-goal
+from Rattle.wasm.crate.needs use emit_call-returns-2-clause-direct-goal
+
+Reads-deterministic :
+    {A : Type 0} → (parser : Parser A) → (value other : A) → (bytes rest other-rest : Bytes)
+    → Reads parser value bytes rest
+    → Reads parser other bytes other-rest
+    → value ≡ other × rest ≡ other-rest
+Reads-deterministic {A} parser value other bytes rest other-rest first second =
+  let same = sym first ∙ second in
+  (ap (λ pair. pair.0) same, ap (λ pair. pair.1) same)
 
 pub emit_i32_constant-returns {𝓁} :
   emit_i32_constant-returns-goal {𝓁}
@@ -64,6 +82,87 @@ emit_call_instruction-returns known function-index-small local-small =
     known.push_byte-2.ensures.value,
     known.push_u32-2.ensures.value local-small,
     append_assoc, function-index-small, local-small)
+
+pub emit_function_body-returns-clause-direct_call {𝓁} :
+  emit_function_body-returns-clause-direct_call-goal {𝓁}
+unfolding emit_function_body Rattle.mir.specs.Bodies.body_of
+    Rattle.mir.specs.Internal.Nesting.nested
+    Rattle.mir.specs.Internal.Parser.items Rattle.mir.specs.Internal.Grammar.statement Reads
+emit_function_body-returns-clause-direct_call known output-bytes is-success variable-count-one
+    local-count-one parameters-empty variables-i32 result-i32 body-count-two definitions-small
+    id call-rest reads-call reads-return definition definition-at-zero definition-id
+    callee-parameters callee-result =
+  elim known.after-loop-statements.branch [
+    | inl way ↦
+      let post-call :
+          (known.loop-statements.statements.count ≡ 2
+            × known.loop-statements.code ≡ [ 1, 1, 0x7F ]
+            × known.loop-statements.statements ≡ known.args.function.now.body)
+          ⊎ (known.loop-statements.statements.count ≡ 1
+            × known.loop-statements.code ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0 ]
+            × Reads Grammar.statement
+                (Statement_.Return (Operand_.Copy 0))
+                known.loop-statements.statements.bytes []) =
+        grind only (known.loop-statements.invariant, variable-count-one,
+          local-count-one, parameters-empty, variables-i32, result-i32, body-count-two,
+          definitions-small, id, call-rest, reads-call, reads-return, definition-at-zero,
+          definition-id, callee-parameters, callee-result, known.next-2.ensures.value.lower,
+          way.in-Some-next.is, way.in-Return.is, way.next-in-Return.result,
+          way.is_some.ensures.value, way.if-is_some.is,
+          known.after-loop-statements.returned, way.returned-is) in
+      elim post-call [
+      | inl state ↦ absurd (grind (state.0, known.loop-statements.statements.count))
+      | inr state ↦
+      let current-read :
+          Reads Grammar.statement way.in-Some-next.field-0
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+        (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+      let copy-is : way.in-Return.field-0 ≡ Operand_.Copy 0 =
+        let same = Reads-deterministic Grammar.statement
+            way.in-Some-next.field-0
+            (Statement_.Return (Operand_.Copy 0))
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+            current-read state.2 in
+        grind (same.0, way.in-Return.is) in
+      let returned-code :
+          way.borrow-emit_operand.new ≡
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0 ] =
+        grind (state.1, copy-is, variable-count-one,
+          local-count-one, parameters-empty, variables-i32, result-i32, body-count-two,
+          definitions-small,
+          way.emit_operand.ensures.unnamed-2 way.in_ok-emit_operand.is 0 copy-is omega,
+          way.code-is, append_assoc) in
+      grind (returned-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, way.code-is, append_assoc, is-success)
+      ]
+    | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_call-returns-2-clause-direct {𝓁} :
+  emit_call-returns-2-clause-direct-goal {𝓁}
+emit_call-returns-2-clause-direct known is-success operands-empty definitions-small local-small =
+  let index = known.in-Ok.field-0 in
+  let found =
+    known.find_function_index.ensures.found known.in-Some.field-0 known.in-Some.is in
+  let lookup-bound : known.in-Some.field-0 < length known.args.definitions.now = found.0 in
+  let index-bound : index < length known.args.definitions.now =
+    grind (lookup-bound, known.in-Some.is, known.try_from.ensures.value, known.in-Ok.is) in
+  let index-small : index < 128 = omega (index-bound, definitions-small) in
+  let id = known.in-Function.field-0 in
+  let definition = found.1 in
+  let callee-is :
+      known.args.callee ≡ FunctionRef_variants.Function id [] =
+    grind (known.in-Function.is, known.in-Function.field-1) in
+  let entry-is :
+      get_elem? known.args.definitions.now index ≡ Some definition =
+    grind (found.2.0, known.try_from.ensures.value, known.in-Ok.is) in
+  let definition-id : definition.id ≡ id = found.2.1.0 in
+  let code-is :
+      known.args.code.new ≡ known.args.code.old ++ [ 0x10, index, 0x21, known.args.local ] =
+    grind (known.emit_call_instruction.ensures.value index-small local-small,
+      known.loop-parameters, is-success, operands-empty, definitions-small, local-small) in
+  (index, (index-bound, id,
+    (callee-is, definition, (entry-is, (definition-id, code-is)))))
 
 pub impl-Writer-write_section-returns {𝓁} :
   impl-Writer-write_section-returns-goal {𝓁}

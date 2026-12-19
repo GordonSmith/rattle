@@ -1,19 +1,26 @@
-from RattleGenerated.Prelude use ThisTarget, [], ℕ, ◌<◌, ◌≡◌, ◌∷◌
+from RattleGenerated.Prelude use
+  ThisTarget, Some, inl, inr, [], length, ℕ, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wasm.crate.given use emit_function_body-given
-from Rattle.mir.specs.Internal.Parser use Reads
+from Rattle.wasm.crate.given use emit_call-given
+from Rattle.wasm.crate.given use find_function_index-given
+from Rattle.mir.specs.Internal.Parser use Bytes, Reads
 use Rattle.mir.specs.Internal.Grammar
 from Rattle.mir.types use
-    body-Statement as Statement_, rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
+    body-Statement as Statement_, rvalue-FunctionRef as FunctionRef_variants,
+    rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
+from native.List use get_elem?
 
 abbrev pub emit_function_body {𝓁} : emit_function_body-given {𝓁, _}
 emit_function_body = record {
   loop-parameters = λ now.
-      (now.args.variable_count ≡ 0 × now.args.function.now.parameters ≡ [])
-        → (now.parameters ≡ [] × now.parameter_index ≡ 0 × now.code ≡ [ 0 ]);
+      ((now.args.variable_count ≡ 0 × now.args.function.now.parameters ≡ [])
+        → (now.parameters ≡ [] × now.parameter_index ≡ 0 × now.code ≡ [ 0 ]))
+      × ((now.args.variable_count ≡ 1 × now.args.function.now.parameters ≡ [])
+        → (now.parameters ≡ [] × now.parameter_index ≡ 0 × now.code ≡ [ 1, 1, 0x7F ]));
   loop-statements = λ now.
-      (now.args.variable_count ≡ 0
+      ((now.args.variable_count ≡ 0
         × now.args.function.now.parameters ≡ []
         × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
         × now.args.function.now.body.count ≡ 1
@@ -24,4 +31,45 @@ emit_function_body = record {
         → (now.code ≡ [ 0 ]
           × now.statements ≡ now.args.function.now.body
           × now.controls ≡ [])
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 1
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2
+        × length now.args.definitions.now < 128
+        × (id : ℕ)
+        × (call-rest : Bytes)
+        × Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            now.args.function.now.body.bytes call-rest
+        × Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        × (definition : _)
+        × get_elem? now.args.definitions.now 0 ≡ Some definition
+        × definition.id ≡ id
+        × definition.function.now.parameters ≡ []
+        × definition.function.now.result ≡ Ty_.Int IntTy_.I32)
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 1, 1, 0x7F ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0 ]
+            × Reads Grammar.statement
+                (Statement_.Return (Operand_.Copy 0)) now.statements.bytes []))))
+}
+
+abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}
+emit_call = record {
+  loop-parameters = λ now.
+    now.args.operands ≡ [] → now.operands ≡ [] × now.code ≡ now.args.code
+}
+
+abbrev pub find_function_index {𝓁} : find_function_index-given {𝓁, _}
+find_function_index = record {
+  loop-index = λ now.
+    (index : ℕ) → index < now.index
+      → (definition : _) → get_elem? now.args.definitions.now index ≡ Some definition
+        → definition.id ≢ now.args.id
 }
