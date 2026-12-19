@@ -25,12 +25,20 @@ The backend is proof-checked as a Rattle library during its Bazel build. Its
 runtime test module is intentionally excluded from that theorem check and is
 run separately by `wasm_run`; the tests are not proof certificates. The
 writer's model is its exact byte list, with checked contracts for the module
-header, byte and slice appends, and finishing the writer. The integer LEB
-encoders and complete module serialization are not yet connected to this model.
+header, byte and slice appends, and finishing the writer. Successful section
+writes with payloads under 128 bytes also prove the emitted section bytes,
+including the one-byte unsigned-LEB length; `push_u32` proves its one-byte
+case. `push_i32` proves the nonnegative signed-LEB case `[0, 63]`, and checked
+contracts carry that range through i32 constant and operand emission. Operand
+copies also have a checked byte contract when their local index is below 128.
+Direct-call instruction emission has a checked byte contract for function and
+local indices below 128. General integer LEB paths and complete module
+serialization are not yet connected to this model.
 The direct-call byte test compiles constants throughout the one-byte signed-LEB
-range `[0, 63]` and checks the full module bytes. This check and the AnTT codec
-still use separate definitions. The backend is not yet exposed as a compiler
-target.
+range `[0, 63]` and checks the full module bytes. Its canonical byte layout is
+shared as one AnTT definition with the standalone model, but the backend has no
+theorem that `compile_module` produces that layout. The backend is not yet
+exposed as a compiler target.
 
 The encoder is not connected to a compiler-correctness theorem. Backend and
 model tests check supported shapes, bytes, and abstract Wasm execution; they do

@@ -1,4 +1,78 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod DirectCallBytes
+
+from RattleGenerated.Prelude use [], inl, inr, length, pos, ◌≡◌, ◌++◌, ◌∷◌
+from RattleGenerated.Logic use natural
+from std.List use append_assoc
+from std.Path use ap, sym, ◌∙◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Numbers.Int use signed
+from Rattle.goal_lemmas.specs.Bridge use as_bytes_4, from_bytes_4
+from RattleLemmas.Digits use to_le_bytes
+from RattleLemmas.Proofs.Digits use from_le_bytes-to_le_bytes
+from RattleLemmas.Widths use w32
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.wasm.crate.needs use impl-Writer-write_section-returns-goal
+from Rattle.wasm.crate.needs use emit_i32_constant-returns-goal
+from Rattle.wasm.crate.needs use emit_operand-returns-clause-unnamed-2-goal
+from Rattle.wasm.crate.needs use emit_call_instruction-returns-goal
+
+pub emit_i32_constant-returns {𝓁} :
+  emit_i32_constant-returns-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns known is-success is-small =
+    let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+    let decoded-match :
+        of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+      rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+        bytes-match,
+        from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-small))) omega in
+    let signed-small :
+        signed (natural 32) known.args.bits ≡ pos known.args.bits =
+      grind (is-small) in
+    let decoded-result : known.from_le_bytes.result ≡ pos known.args.bits =
+      known.from_le_bytes.ensures.value
+        ∙ ap (signed (natural 32)) decoded-match
+        ∙ signed-small in
+    let push-is = known.push_i32.ensures.value
+        (grind (decoded-result))
+        (grind (decoded-result, is-small))
+        known.args.bits
+        (sym decoded-result) in
+    grind_qf only (known.push_byte.ensures.value, push-is,
+      append_assoc known.args.code.old [ 65 ] [ known.args.bits ],
+      is-success, is-small)
+
+pub emit_operand-returns-clause-unnamed-2 {𝓁} :
+  emit_operand-returns-clause-unnamed-2-goal {𝓁}
+emit_operand-returns-clause-unnamed-2 known is-success local is-copy is-small =
+  elim known.match-operand.branch [
+    | inl way ↦ grind (way.push_byte.ensures.value,
+        way.push_u32.ensures.value, way.in-Copy.is,
+        is-success, is-copy, is-small, append_assoc)
+    | inr way ↦ absurd (grind (way.in-Constant.is, is-copy))
+  ]
+
+pub emit_call_instruction-returns {𝓁} :
+  emit_call_instruction-returns-goal {𝓁}
+emit_call_instruction-returns known function-index-small local-small =
+  grind (known.push_byte.ensures.value,
+    known.push_u32.ensures.value function-index-small,
+    known.push_byte-2.ensures.value,
+    known.push_u32-2.ensures.value local-small,
+    append_assoc, function-index-small, local-small)
+
+pub impl-Writer-write_section-returns {𝓁} :
+  impl-Writer-write_section-returns-goal {𝓁}
+impl-Writer-write_section-returns known is-success is-small =
+  let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+    grind_qf only (known.try_from.ensures.value.0, known.in-Ok.is, known.len.ensures.value) in
+  elim known.if-length-lt128.branch [
+    | inl way ↦ grind (length-is, known.push_byte.ensures.value,
+        way.push_u32_single_byte.ensures.value, known.push_bytes.ensures.value,
+        way.self-is, append_assoc, is-success, is-small)
+    | inr way ↦ absurd (omega only (way.if-length-lt128.is, length-is, is-small))
+  ]

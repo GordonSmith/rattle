@@ -2,7 +2,8 @@
   "name": "wasm-model",
   "mounts": {
     "std": "../antt/lib",
-    "native": "../antt/lib/native"
+    "native": "../antt/lib/native",
+    "backend": "../rattle/compiler/backend/wasm/shared-model"
   },
   "native-extensions": ["nat"]
 }

@@ -17,13 +17,21 @@ implemented, not that the full compiler-correctness goal is proved.
    reference is pinned to `wg-3.0`; its full `.wast` harness has not been run.
 3. **In progress — connect compiler output to the model.** The backend now
    models the writer as its emitted byte list and proves contracts for module
-   headers, byte/slice appends, and finishing the writer. It also compiles every
-   direct-call constant in `[0, 63]` in a regression test, while the AnTT codec
-   proves the corresponding byte/module behavior. These checks still use
-   separate definitions and are not a formal connection. Next, prove the
-   integer/section-writing operations and relate one minimal supported MIR
-   direct call to its actual emitted bytes and AnTT module, then expand that
-   relation to the supported operations.
+   headers, byte/slice appends, and finishing the writer. Successful section
+   writes with payloads under 128 bytes now have a checked byte-sequence
+   contract, covering the one-byte unsigned-LEB length path, and `push_u32`
+   proves its one-byte case. `push_i32` now proves the nonnegative signed-LEB
+   case `[0, 63]`; checked contracts connect that range through i32 constant
+   and operand emission, and connect local-copy operands when the local index
+   is below 128. Direct-call instruction emission now has a checked byte
+   contract for function and local indices below 128. The canonical
+   direct-call byte layout is one shared AnTT definition imported by both the
+   backend proof package and the standalone model. The backend still has no
+   theorem that `compile_module` emits that shared layout, so TODO 3 remains
+   incomplete. Next, connect a minimal supported direct-call MIR function body
+   through call-index resolution and module serialization to the shared byte
+   layout; general LEB and multi-byte section paths remain separate proof
+   obligations.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits.

@@ -11,6 +11,7 @@ rattle_library(
     unproved_tests = ["tests"],
     deps = [
         "//compiler/base",
+        "//compiler/lemmas/goals:goal_lemmas",
         "//compiler/mir",
         "//library/std",
     ],

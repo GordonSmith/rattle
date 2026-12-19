@@ -11,6 +11,10 @@ from wasm-model.Module use
     emitted-direct-call-module-validates, execution-finished, function-declaration, function-export,
     function-type, run-execution-steps, start-exported-execution, validate-module, wasm-module
 from wasm-model.Scalar use normalize, w32
+from backend.DirectCallBytes use
+    direct-call-bytes as direct-call-module-bytes,
+    direct-call-prefix as direct-call-module-prefix,
+    direct-call-suffix as direct-call-module-suffix
 
 pub answer-module : ℕ → WasmModule
 answer-module value =
@@ -101,16 +105,6 @@ unfolding roundtrip-answer-constant decode-encoded encode-answer-constant decode
     decode-answer-tail remove-prefix has-prefix answer-module-prefix answer-module-bytes
     answer-module
 answer-constant-42-roundtrips = refl
-
-direct-call-module-prefix : List ℕ
-direct-call-module-prefix = [ 0, 97, 115, 109, 1, 0, 0, 0, 1, 9, 2, 96, 0, 1, 127, 96, 0, 1, 127, 3,
-    3, 2, 0, 1, 7, 8, 1, 4, 109, 97, 105, 110, 0, 1, 10, 17, 2, 4, 0, 65 ]
-
-direct-call-module-suffix : List ℕ
-direct-call-module-suffix = [ 11, 10, 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ]
-
-direct-call-module-bytes : ℕ → List ℕ
-direct-call-module-bytes value = direct-call-module-prefix ++ [ value ] ++ direct-call-module-suffix
 
 pub encode-emitted-direct-call : ℕ → Check (List ℕ)
 encode-emitted-direct-call value =

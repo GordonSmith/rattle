@@ -10,6 +10,10 @@ use mir::{
 };
 
 ghost { from Rattle.mir.specs.Internal.Parser use Bytes };
+ghost {
+    from Rattle.mir.types use
+        rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
+};
 
 #[derive(Drop)]
 pub struct Writer {
@@ -76,7 +80,13 @@ impl Writer {
         self.bytes.extend_from_slice(bytes);
     }
 
-    pub fn push_u32(&mut self, mut value: u32) {
+    pub fn push_u32(&mut self, mut value: u32)
+        ensures { value < 128 → self.new ≡ self.old ++ [ value ] }
+    {
+        if value < 128 {
+            self.push_u32_single_byte(value);
+            return;
+        }
         loop {
             let mut byte = value.to_le_bytes()[0] & 0x7F;
             value >>= 7;
@@ -90,7 +100,28 @@ impl Writer {
         }
     }
 
-    pub fn push_i32(&mut self, mut value: i32) {
+    fn push_u32_single_byte(&mut self, value: u32)
+        requires { value < 128 }
+        ensures { self.new ≡ self.old ++ [ value ] }
+    {
+        self.push_byte(value as u8);
+    }
+
+    pub fn push_i32(&mut self, mut value: i32)
+        ensures {
+            value ≥ℤ pos 0
+            → value <ℤ pos 64
+            → (encoded : ℕ)
+            → pos encoded ≡ value
+            → self.new ≡ self.old ++ [ encoded ]
+        }
+    {
+        if let Ok(encoded_value) = u32::try_from(value) {
+            if encoded_value < 64 {
+                self.push_u32(encoded_value);
+                return;
+            }
+        }
         loop {
             let mut byte = value.to_le_bytes()[0] & 0x7F;
             value >>= 7;
@@ -106,14 +137,24 @@ impl Writer {
         }
     }
 
-    pub fn write_section(&mut self, id: u8, payload: &[u8]) -> Result<(), Error> {
+    pub fn write_section(&mut self, id: u8, payload: &[u8]) -> Result<(), Error>
+        ensures {
+            result ≡ Ok tt
+            → length payload.now < 128
+            → self.new ≡ self.old ++ [ id, length payload.now ] ++ payload.now
+        }
+    {
         let length = match u32::try_from(payload.len()) {
             Ok(length) => length,
             Err(_) => return Err(Error::TooLarge),
         };
 
         self.push_byte(id);
-        self.push_u32(length);
+        if length < 128 {
+            self.push_u32_single_byte(length);
+        } else {
+            self.push_u32(length);
+        }
         self.push_bytes(payload);
         Ok(())
     }
@@ -353,6 +394,19 @@ fn emit_assignment(
     Ok(())
 }
 
+fn emit_call_instruction(code: &mut Writer, function_index: u32, local: u32)
+    ensures {
+        function_index < 128
+        → local < 128
+        → code.new ≡ code.old ++ [ 0x10, function_index, 0x21, local ]
+    }
+{
+    code.push_byte(0x10);
+    code.push_u32(function_index);
+    code.push_byte(0x21);
+    code.push_u32(local);
+}
+
 fn emit_call(
     code: &mut Writer,
     local: u32,
@@ -404,10 +458,7 @@ fn emit_call(
         Ok(index) => index,
         Err(_) => return Err(Error::TooLarge),
     };
-    code.push_byte(0x10);
-    code.push_u32(index);
-    code.push_byte(0x21);
-    code.push_u32(local);
+    emit_call_instruction(code, index, local);
     Ok(())
 }
 
@@ -1076,12 +1127,39 @@ fn operand_type(operand: Operand, function: &Function<'_>) -> Result<Ty, Error> 
     }
 }
 
+fn emit_i32_constant(code: &mut Writer, bits: u32) -> Result<(), Error>
+    ensures {
+        result ≡ Ok tt
+        → bits < 64
+        → code.new ≡ code.old ++ [ 0x41, bits ]
+    }
+{
+    code.push_byte(0x41);
+    code.push_i32(i32::from_le_bytes(bits.to_le_bytes()));
+    Ok(())
+}
+
 fn emit_operand(
     code: &mut Writer,
     operand: Operand,
     expected_ty: Ty,
     function: &Function<'_>,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures {
+        result ≡ Ok tt
+        → (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → bits < 64
+        → code.new ≡ code.old ++ [ 0x41, bits ]
+    }
+    ensures {
+        result ≡ Ok tt
+        → (local : ℕ)
+        → operand ≡ Operand_.Copy local
+        → local < 128
+        → code.new ≡ code.old ++ [ 0x20, local ]
+    }
+{
     match operand {
         Operand::Copy(local) => {
             if local_type(
@@ -1106,8 +1184,7 @@ fn emit_operand(
             if ty == Ty::Bool && bits > 1 {
                 return Err(Error::IllTypedMir);
             }
-            code.push_byte(0x41);
-            code.push_i32(i32::from_le_bytes(bits.to_le_bytes()));
+            emit_i32_constant(code, bits)?;
         }
         Operand::Constant(..) | Operand::WideConstant(..) => return Err(Error::IllTypedMir),
     }
