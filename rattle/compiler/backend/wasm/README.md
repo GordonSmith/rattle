@@ -105,8 +105,24 @@ model's writer theorem proves that the complete bytes in the shared
 `compile_module`'s checked `assignment_return_decodes` clause now proves that
 the actual output for a one-function `main` containing `x = x + x; return x`
 decodes to the fixture.
+The checked `two_parameter_assignment_return` and
+`two_parameter_assignment_return_decodes` clauses extend this bridge to one
+exported `main` with two i32 parameters and a separate result local:
+`result = parameter0 + parameter1` (wrapping), followed by returning local 2.
+The layout is `(2, 1, 3)` and the exact body is
+`[1,1,0x7F,0x20,0,0x20,1,0x6A,0x21,2,0x20,2,0x0B]`.
+Actual compiler output decodes to the model's
+`wrapping-add-two-parameters-module`, which validates and returns the wrapping
+sum for arbitrary inputs in six model steps. Checked cases include signed and
+unsigned overflow; a runtime test checks the complete `main` module bytes.
+`Representation.antt` also proves the initial local relation for two
+represented parameters and a zero-initialized result local, leaving unassigned
+source locals unconstrained. General initial states, body preservation and
+control/call simulation remain unproved. Changing the compiler decoder clause
+to claim the old nullary module is rejected by the proof gate.
 `validate_function` proves the counts for any successful layout, plus exact
-layouts for a nullary i32 function and a function with one i32 local.
+layouts for a nullary i32 function, a function with one i32 local, and two i32
+parameters plus one i32 local.
 `validate_definitions` proves the
 two-definition case with distinct IDs, where the first is unexported and the
 second exported.
@@ -164,6 +180,32 @@ initial-local-relation premises. The body invariant explicitly proves the
 assignment transition and remaining return parse. This still does not prove
 whole-body preservation for other MIR shapes. The proof gate rejects a changed
 local index and a changed decoding opcode.
+
+Wrapping i32 subtraction has a parallel, narrower proof slice:
+`Representation.antt` relates source subtraction evaluation and assignment to
+the model's `i32.sub` step and local update, with reads, typing, and successful
+write premises stated explicitly; it also composes the assignment with a
+source return and the corresponding Wasm control steps. `emit_rvalue` proves
+the copied-operand bytes `[0x20, left, 0x20, right, 0x6B]`; `emit_assignment`
+proves the full
+`local.get`, `local.get`, `i32.sub`, `local.set` bytes for two i32 parameters,
+one i32 local, and indices below 3. `Decode.antt` proves the opcode and
+instruction-sequence decoding. The model proves that the matching
+two-parameter subtraction module validates and executes for arbitrary inputs,
+including underflow and a signed-range result; `Writer.antt` proves the literal
+module bytes decode to it. An uncached runtime test checks that the compiler
+emits those exact bytes for assignment followed by return. Unlike the addition
+fixture, this subtraction shape is not yet composed through a checked
+`compile_module` clause with the model's validation and execution theorems.
+
+Wrapping i32 multiplication also has a `ValueRelated` proof, source
+assignment/Wasm local-state simulation, and exact copied-operand emission
+contracts: `emit_rvalue` proves the `i32.mul` opcode `0x6C`, while
+`emit_assignment` proves the complete local-get/local-get/i32.mul/local-set
+bytes for the two-parameter/one-local layout. The decoder proves that sequence
+reads as the modeled instructions. The simulation still assumes the source
+operand reads and types and the successful Wasm local write; it is not yet
+composed into a whole-body compiler theorem.
 
 The backend is not a target of the main `rattle` compiler yet. [`emit`](emit)
 has a separate program, `wasm_emit`, that compiles functions from the MIR of

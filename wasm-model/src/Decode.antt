@@ -457,6 +457,18 @@ pub decodes-i32-add : (recur : SequenceDecoder) (rest : List ℕ)
 unfolding decode-instruction binary-ops item-at decode-plain decode-numeric map-check
 decodes-i32-add recur rest = refl
 
+pub decodes-i32-sub : (recur : SequenceDecoder) (rest : List ℕ)
+    → decode-instruction recur 107 rest
+        ≡ accepted (decoded (basic (i32-binary sub-op)) rest)
+unfolding decode-instruction binary-ops item-at decode-plain decode-numeric map-check
+decodes-i32-sub recur rest = refl
+
+pub decodes-i32-mul : (recur : SequenceDecoder) (rest : List ℕ)
+    → decode-instruction recur 108 rest
+        ≡ accepted (decoded (basic (i32-binary mul-op)) rest)
+unfolding decode-instruction binary-ops item-at decode-plain decode-numeric map-check
+decodes-i32-mul recur rest = refl
+
 pub decodes-wrapping-i32-add : (recur : SequenceDecoder)
     (left right : ℕ) (rest : List ℕ)
     → left < 128
@@ -473,6 +485,84 @@ decodes-wrapping-i32-add recur left right rest left-small right-small =
     (decodes-one-byte-local-get recur left (32 ∷ right ∷ 106 ∷ rest) left-small,
       (decodes-one-byte-local-get recur right (106 ∷ rest) right-small,
         decodes-i32-add recur rest))
+
+pub decodes-wrapping-i32-sub : (recur : SequenceDecoder)
+    (left right : ℕ) (rest : List ℕ)
+    → left < 128
+    → right < 128
+    → (decode-instruction recur 32 (left ∷ 32 ∷ right ∷ 107 ∷ rest)
+        ≡ accepted (decoded (basic (local-get left)) (32 ∷ right ∷ 107 ∷ rest)))
+    × (
+        (decode-instruction recur 32 (right ∷ 107 ∷ rest)
+            ≡ accepted (decoded (basic (local-get right)) (107 ∷ rest)))
+        × (decode-instruction recur 107 rest
+            ≡ accepted (decoded (basic (i32-binary sub-op)) rest)
+          )
+      )
+decodes-wrapping-i32-sub recur left right rest left-small right-small =
+    (decodes-one-byte-local-get recur left (32 ∷ right ∷ 107 ∷ rest) left-small,
+      (decodes-one-byte-local-get recur right (107 ∷ rest) right-small,
+        decodes-i32-sub recur rest))
+
+pub decodes-wrapping-i32-sub-assignment : (recur : SequenceDecoder)
+    (left right destination : ℕ) (rest : List ℕ)
+    → left < 128
+    → right < 128
+    → destination < 128
+    → (decode-instruction recur 32
+        (left ∷ 32 ∷ right ∷ 107 ∷ 33 ∷ destination ∷ rest)
+        ≡ accepted (decoded (basic (local-get left))
+            (32 ∷ right ∷ 107 ∷ 33 ∷ destination ∷ rest)))
+    × (
+        (decode-instruction recur 32 (right ∷ 107 ∷ 33 ∷ destination ∷ rest)
+            ≡ accepted (decoded (basic (local-get right))
+                (107 ∷ 33 ∷ destination ∷ rest)))
+        × (
+            (decode-instruction recur 107 (33 ∷ destination ∷ rest)
+                ≡ accepted (decoded (basic (i32-binary sub-op))
+                    (33 ∷ destination ∷ rest)))
+            × (decode-instruction recur 33 (destination ∷ rest)
+                ≡ accepted (decoded (basic (local-set destination)) rest))
+          )
+      )
+decodes-wrapping-i32-sub-assignment recur left right destination rest
+    left-small right-small destination-small =
+    (decodes-one-byte-local-get recur left
+        (32 ∷ right ∷ 107 ∷ 33 ∷ destination ∷ rest) left-small,
+      (decodes-one-byte-local-get recur right (107 ∷ 33 ∷ destination ∷ rest)
+        right-small,
+        (decodes-i32-sub recur (33 ∷ destination ∷ rest),
+          decodes-one-byte-local-set recur destination rest destination-small)))
+
+pub decodes-wrapping-i32-mul-assignment : (recur : SequenceDecoder)
+    (left right destination : ℕ) (rest : List ℕ)
+    → left < 128
+    → right < 128
+    → destination < 128
+    → (decode-instruction recur 32
+        (left ∷ 32 ∷ right ∷ 108 ∷ 33 ∷ destination ∷ rest)
+        ≡ accepted (decoded (basic (local-get left))
+            (32 ∷ right ∷ 108 ∷ 33 ∷ destination ∷ rest)))
+    × (
+        (decode-instruction recur 32 (right ∷ 108 ∷ 33 ∷ destination ∷ rest)
+            ≡ accepted (decoded (basic (local-get right))
+                (108 ∷ 33 ∷ destination ∷ rest)))
+        × (
+            (decode-instruction recur 108 (33 ∷ destination ∷ rest)
+                ≡ accepted (decoded (basic (i32-binary mul-op))
+                    (33 ∷ destination ∷ rest)))
+            × (decode-instruction recur 33 (destination ∷ rest)
+                ≡ accepted (decoded (basic (local-set destination)) rest))
+          )
+      )
+decodes-wrapping-i32-mul-assignment recur left right destination rest
+    left-small right-small destination-small =
+    (decodes-one-byte-local-get recur left
+        (32 ∷ right ∷ 108 ∷ 33 ∷ destination ∷ rest) left-small,
+      (decodes-one-byte-local-get recur right (108 ∷ 33 ∷ destination ∷ rest)
+        right-small,
+        (decodes-i32-mul recur (33 ∷ destination ∷ rest),
+          decodes-one-byte-local-set recur destination rest destination-small)))
 
 pub decodes-wrapping-i32-add-assignment : (recur : SequenceDecoder)
     (left right destination : ℕ) (rest : List ℕ)

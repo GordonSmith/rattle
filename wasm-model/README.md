@@ -69,6 +69,21 @@ term. `src/Writer.antt` proves that the complete bytes in the shared
 `backend.ModuleBytes` specification decode to the same module. The compiler's
 checked `assignment_return_decodes` clause now connects its output for this
 one-function, one-i32-local assignment/return shape to this model fixture.
+The bridge also covers two i32 parameters and one result local at index 2.
+`Writer.antt` proves decoding of the shared-spec and literal bytes as
+`wrapping-add-two-parameters-module`; the backend's checked
+`two_parameter_assignment_return_decodes` clause connects its actual output
+to that module. `Module.antt` proves validation and six-step execution for
+arbitrary inputs, returning their wrapping i32 sum, with explicit signed and
+unsigned overflow checks. These remain fixed-shape proofs, not general
+MIR-to-Wasm preservation.
+The model also validates and executes a two-parameter `i32.sub` module for
+arbitrary inputs, including underflow, and `Writer.antt` proves that its
+literal module bytes decode to this model module. The backend runtime test
+checks those same complete bytes for subtraction assignment followed by
+return, but no checked `compile_module` clause yet connects that output to the
+subtraction fixture. The model decoder and emitter contracts also cover the
+two-parameter `i32.mul` assignment instruction sequence.
 `src/Writer.antt` proves `decodes-module-bytes`: the bytes that the
 backend's `module_bytes` writes, as the shared spec `backend.ModuleBytes`
 states them, decode as the module of its functions, whatever their number,

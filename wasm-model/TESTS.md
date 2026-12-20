@@ -55,6 +55,20 @@ local. `Writer.antt` also proves that the complete bytes in the shared
 checked `assignment_return_decodes` clause connects the actual
 `compile_module` output for this one-function shape to the fixture. These are
 narrow results, not general whole-body decoding or preservation.
+The two-parameter assignment/return fixture is checked too:
+`Writer.antt` decodes its complete shared-spec and literal module bytes,
+and the compiler's `two_parameter_assignment_return_decodes` clause connects
+actual output to `wrapping-add-two-parameters-module`. `Module.antt` proves
+that module validates and returns wrapping addition for arbitrary i32 inputs
+in six steps; separate cases cover unsigned wrap to zero and signed wrap to
+`0x80000000`. A compiler runtime test checks the complete exported `main`
+bytes. The proof gate rejects a decoder clause claiming the old nullary module.
+The model also proves validation and arbitrary-input execution for a
+two-parameter wrapping-subtraction module, including underflow, and proves that
+the literal module bytes decode to it. Its subtraction execution theorem is
+not yet connected to a checked backend `compile_module` clause. Additional
+theorems cover the wrapping-subtraction and wrapping-multiplication opcodes
+and their local-get/local-set instruction decoding.
 
 ## Official test files
 

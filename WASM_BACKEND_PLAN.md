@@ -16,7 +16,7 @@ implemented, not that the full compiler-correctness goal is proved.
    (`-64` through `63`). A general decoder, `wasm-model/src/Decode.antt`,
    reads any module of the model's profile from its bytes, and is proved to
    read both shapes as their modules. The spec reference is pinned to
-   `wg-3.0`; a no-cache check admits all 617 model declarations with no holes.
+   `wg-3.0`; a no-cache check admits all 629 model declarations with no holes.
    Comparing the
    control validator with wabt 1.0.36 and V8 found that it accepted five
    invalid functions and rejected three valid ones. A `return` inside a block,
@@ -405,6 +405,58 @@ implemented, not that the full compiler-correctness goal is proved.
    build //compiler/backend/wasm:wasm`) passes. This remains a narrow theorem
    for the fixed local-0 assignment/return shape, not a general refinement
    theorem.
+   **Done — two-parameter assignment/return extension.** The checked
+   `compile_module.two_parameter_assignment_return` clause now covers one
+   exported `main` with two i32 parameters, one i32 result local at index 2,
+   `Assign(2, Add Wrapping (Copy 0) (Copy 1))`, and `Return(Copy 2)`.
+   It proves `Ok (module_bytes_of 1 [2] [Some "main"] [body])`, where
+   `body` is `[1,1,0x7F,0x20,0,0x20,1,0x6A,0x21,2,0x20,2,0x0B]`.
+   The companion `two_parameter_assignment_return_decodes` clause proves
+   that these actual output bytes decode to
+   `WasmModel.Module.wrapping-add-two-parameters-module`.
+   That module validates and its `main` executes in six model steps for
+   arbitrary two i32 inputs, returning their wrapping sum. Separate checked
+   cases cover `0xffffffff + 1 = 0` and `0x7fffffff + 1 = 0x80000000`.
+   The compiler proof chain includes the `(2,1,3)` layout, parameter/local
+   lookup, operand and rvalue success, assignment bytes, exact function-body
+   emission, both definition-loop transitions and full module serialization.
+   Loop invariants retain the suffixes of the two-parameter list and the
+   assignment/return parser state; no contracts or proof gates were weakened.
+   `Representation.antt` also establishes `LocalsRelated` for a source entry
+   state with precisely two assigned parameters and a Wasm entry state with
+   those represented parameters and a zero-initialized result local. It does
+   not require unassigned source locals to equal zero.
+   **Additional verified subtraction slice.** `Representation.antt` proves
+   wrapping i32 subtraction evaluation, the Wasm `i32.sub` step, preservation
+   of `ValueRelated`, and a source assignment/Wasm local-state simulation for
+   copied operands and an arbitrary destination. It also composes that
+   assignment with a source return and the corresponding Wasm control steps.
+   The source and target assignment reads, result typing, and successful local
+   write remain explicit premises. `emit_rvalue` now proves the exact
+   `[0x20, left, 0x20, right,
+   0x6B]` bytes for copied locals below 128, and `emit_assignment` proves
+   `[0x20, left, 0x20, right, 0x6B, 0x21, destination]` for the two-i32-
+   parameter/one-i32-local layout with all indices below 3. `Decode.antt`
+   proves decoding of the subtraction opcode and the complete local-get,
+   local-get, i32.sub, local-set instruction sequence. The model also proves
+   that the corresponding two-parameter subtraction module validates and
+   executes for arbitrary inputs, including underflow and a signed-range
+   result; `Writer.antt` proves the literal complete module bytes decode to
+   that model module. An uncached runtime test checks that the compiler emits
+   those exact module bytes for a two-parameter wrapping-subtraction
+   assignment followed by return. This is still not a checked
+   `compile_module` clause connecting that output to the model's validated
+   execution theorem. Wrapping i32 multiplication now also has a proved
+   `ValueRelated` result, source assignment/Wasm local-state simulation, exact
+   copied-operand `emit_rvalue` and two-parameter `emit_assignment` byte
+   contracts (`i32.mul` opcode `0x6C`), and a decoder theorem for the complete
+   local-get, local-get, i32.mul, local.set sequence. Its premises likewise
+   state the reads, result typing, and successful local write.
+   **Remaining in TODO 4:** general body preservation, more arithmetic and
+   its end-to-end compiler/model composition, general initial-state
+   construction, control and call relations, and composition of the source
+   simulation with arbitrary compiler output.
+   This extension is not a general compiler-correctness theorem.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
@@ -510,8 +562,8 @@ implemented, not that the full compiler-correctness goal is proved.
   model packages, the Wasm runtime, and the 44-call source-to-Wasm test.
 - The final proof-gated Wasm library build and uncached `wasm_run` test pass.
   The backend proof gate includes the representation and emitter theorems.
-- `antt check --no-cache wasm-model/src` admits 617 declarations, with no
-  errors or holes. The backend proof gate also passes with all 18 representation
+- `antt check --no-cache wasm-model/src` admits 629 declarations, with no
+  errors or holes. The backend proof gate also passes with all 20 representation
   declarations, including the wrapping-add and assignment-then-return
   simulation theorems.
 - The documented 30-file official regression passes again: 1,524 assertions,
@@ -525,14 +577,27 @@ implemented, not that the full compiler-correctness goal is proved.
 - The assignment-then-return extension described under TODO 4 is retained:
   the proof-gated `//compiler/backend/wasm:wasm` build and uncached
   `//compiler/backend/wasm:wasm_run` test pass, and
-  `antt check --no-cache wasm-model/src` admits all 617 declarations with no
+  `antt check --no-cache wasm-model/src` admits all 629 declarations with no
   holes. The model also validates and executes the concrete one-local module
   whose body is this assignment-return sequence, and `Writer.antt` decodes its
-  complete shared-spec module bytes as that module. This remains separate from
-  a theorem about `compile_module`'s actual complete output. `git diff --check`
+  complete shared-spec module bytes as that module. The checked compiler
+  decoder clause now connects the actual complete output. `git diff --check`
   passes. Bazel lives at `~/.local/bin/bazel` (not on PATH); uncached
   `//compiler/backend/wasm/model:model_test` and `//compiler/backend/wasm:wasm_run`
   pass with this change. No unproved CLI integration was added.
+- The two-parameter extension passes the proof-gated Wasm build; all six
+  uncached tests pass: `wasm_run`, `model_test`, the 44-call
+  `scalars_wasm_test`, both native runtime tests and `x64_assemble_test`.
+  `antt check --no-cache wasm-model/src` admits all 629 declarations with
+  no errors or holes. A deliberate mutation making the two-parameter compiler
+  decoder clause claim the old nullary module fails the proof gate; the
+  correct clause was restored and the build passes.
+- TODO 5's main CLI adapter still needs to satisfy
+  `panics_only_if { AnttMayPanic }`; no unproved driver was substituted.
+  TODO 6's OCaml/dune/Menhir executables remain unavailable, and the
+  `examples/math:libarith.so` package remains absent. Independent native and
+  source-to-Wasm regressions were run rather than bypassing these blockers.
+  TODO 7 remains deferred: nothing was pushed, published or merged.
 
 ## Problem and agreed approach
 

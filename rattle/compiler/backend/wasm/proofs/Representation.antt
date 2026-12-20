@@ -2,17 +2,17 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The scalar and local-state relation used by the first source/model simulation steps.
-from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌
 from RattleDenotation.Context use Context, gives, has_type
 from RattleDenotation.Denotation use
     Flow, finish_with, normally, or_fault, returning, run_action, run_rvalue, run_statement, write
 from RattleDenotation.Expressions use Locals, evaluate, gives_in, read, read_as, update
-from RattleIntegers.Integer use ℤ, ◌+ℤ◌
-from RattleIntegers.Proofs.Modulo use modulo-add
+from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
+from RattleIntegers.Proofs.Modulo use modulo-add, modulo-sub, modulo-mul
 from RattleLanguage.Operators use binary_mode, binary_value, wrap
 from RattleLanguage.Proofs.Value use to_bits-from_bits, to_bits-lt
 from RattleLanguage.Syntax use
-    Ty, add, assign, binary, copy, i32, int as int_ty, return, u32, wrapping
+    Ty, add, assign, binary, copy, i32, int as int_ty, mul, return, sub, u32, wrapping
 from RattleLanguage.Value use Value as SourceValue, bool, int, to_bits
 from RattleTrees.Tree use pure
 from RattleTrees.Proofs.Tree use pure-bind
@@ -25,14 +25,15 @@ from WasmModel.Machine use
     local-write-step, locals-updated, read-local, rebuild-local, result-i32, state-stepped,
     write-local
 from WasmModel.Scalar use
-    Word, add as wasm-add, add-op, bool-to-i32, eval-binary, normalize, w32
+    Word, add as wasm-add, add-op, bool-to-i32, eval-binary, mul as wasm-mul, mul-op,
+    normalize, sub as wasm-sub, sub-op, w32
 from native.Bits use two-pow-pos
 from native.Bool use eqb
-from native.List use get_elem?
+from native.List use get_elem?, length, replicate
 from std.Bool use Bool, false, true
-from std.List use List, [], ◌∷◌
-from std.Option use some
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 from std.Logic use ◌≢◌
 
 pub data ValueRelated : SourceValue → Value → Type 0 where
@@ -49,6 +50,95 @@ LocalsRelated source target = (index : ℕ) (value : SourceValue)
     → source index ≡ some value
     → (encoded : Value) × (read-local index target ≡ local-value encoded)
         × ValueRelated value encoded
+
+abbrev pub two-parameter-source-locals : SourceValue → SourceValue → Locals
+two-parameter-source-locals left right index = get_elem? [ left, right ] index
+
+abbrev pub ParameterValuesRelated : List SourceValue → List Value → Type 0
+ParameterValuesRelated source target = (index : ℕ) (value : SourceValue)
+    → get_elem? source index ≡ some value
+    → (encoded : Value) × get_elem? target index ≡ some encoded
+        × ValueRelated value encoded
+
+pub value-index-below : (values : List Value) (index : ℕ) (value : Value)
+    → get_elem? values index ≡ some value
+    → index < length values
+unfolding get_elem? length
+value-index-below [] _ _ found = absurd (grind_qf only found)
+value-index-below (head ∷ rest) zero _ _ = omega
+value-index-below (head ∷ rest) (suc index) value found =
+    omega (value-index-below rest index value found)
+
+pub get_elem?-append-left : (prefix suffix : List Value) (index : ℕ)
+    → index < length prefix
+    → get_elem? (prefix ++ suffix) index ≡ get_elem? prefix index
+unfolding get_elem? length
+get_elem?-append-left [] _ _ bound = absurd (omega bound)
+get_elem?-append-left (head ∷ rest) _ zero _ = refl
+get_elem?-append-left (head ∷ rest) suffix (suc index) bound =
+    get_elem?-append-left rest suffix index (omega bound)
+
+pub read-local-is-get-elem? :
+    (locals : List Value) (index : ℕ) (value : Value)
+    → get_elem? locals index ≡ some value
+    → read-local index locals ≡ local-value value
+unfolding get_elem? read-local
+read-local-is-get-elem? [] _ _ found = absurd (grind_qf only found)
+read-local-is-get-elem? (head ∷ rest) zero value found =
+    let value-is : head ≡ value = cc found in
+    ap local-value value-is
+read-local-is-get-elem? (head ∷ rest) (suc index) value found =
+    read-local-is-get-elem? rest index value found
+
+pub initial-parameters-related :
+    (source : List SourceValue) (target : List Value) (local-count : ℕ)
+    → ParameterValuesRelated source target
+    → LocalsRelated (λ index. get_elem? source index)
+        (target ++ replicate local-count (i32-val (normalize w32 0)))
+unfolding LocalsRelated
+initial-parameters-related source target local-count related index value assigned =
+    let (encoded, target-assigned, value-related) = related index value assigned in
+    let index-in-target : index < length target =
+        value-index-below target index encoded target-assigned in
+    let assigned-with-locals :
+        get_elem? (target ++ replicate local-count (i32-val (normalize w32 0)))
+            index ≡ some encoded =
+        rw (get_elem?-append-left target
+            (replicate local-count (i32-val (normalize w32 0))) index index-in-target)
+            target-assigned in
+    (encoded, read-local-is-get-elem?
+        (target ++ replicate local-count (i32-val (normalize w32 0)))
+        index encoded assigned-with-locals, value-related)
+
+pub two-parameter-values-related :
+    (left right : SourceValue) (left-word right-word : Word w32)
+    → ValueRelated left (i32-val left-word)
+    → ValueRelated right (i32-val right-word)
+    → ParameterValuesRelated [ left, right ] [ i32-val left-word, i32-val right-word ]
+unfolding get_elem? ParameterValuesRelated
+two-parameter-values-related left right left-word right-word
+    left-related right-related zero value assigned =
+    let value-is : value ≡ left = grind_qf only assigned in
+    (i32-val left-word, refl, rw (sym value-is) at left-related)
+two-parameter-values-related left right left-word right-word
+    left-related right-related (suc zero) value assigned =
+    let value-is : value ≡ right = grind_qf only assigned in
+    (i32-val right-word, refl, rw (sym value-is) at right-related)
+two-parameter-values-related left right left-word right-word
+    left-related right-related (suc (suc index)) value assigned =
+    absurd (grind_qf only assigned)
+
+pub two-parameter-initial-locals-related :
+    (left right : SourceValue) (left-word right-word : Word w32)
+    → ValueRelated left (i32-val left-word)
+    → ValueRelated right (i32-val right-word)
+    → LocalsRelated (two-parameter-source-locals left right)
+        [ i32-val left-word, i32-val right-word, i32-val (normalize w32 0) ]
+unfolding read-local replicate
+two-parameter-initial-locals-related left right left-word right-word
+    left-related right-related =
+    initial-parameters-related [ left, right ] [ i32-val left-word, i32-val right-word ] 1
+      (two-parameter-values-related left right left-word right-word left-related right-related)
 
 pub copy-local-simulates :
     (context : Context) (source : Locals) (target : List Value) (stack : Stack)
@@ -272,6 +362,300 @@ wrapping-i32-add-simulates left right left-word right-word locals stack left-rel
     (evaluate-wrapping-i32-add left right, execute-wasm-i32-add left-word right-word locals stack,
       wrapping-i32-add-preserves-related left right left-word right-word left-related right-related)
 
+pub evaluate-wrapping-i32-sub :
+    (left right : ℤ)
+    → binary_value (sub wrapping) (int i32 left) (int i32 right)
+        ≡ some (int i32 (wrap i32 (left -ℤ right)))
+unfolding binary_value wrap
+evaluate-wrapping-i32-sub left right = refl
+
+pub evaluate-copy-wrapping-i32-sub :
+    (context : Context) (source : Locals) (left-index right-index : ℕ) (left right : ℤ)
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → evaluate context source
+        (binary (sub wrapping) (int_ty i32) (copy left-index) (copy right-index))
+      ≡ gives (int i32 (wrap i32 (left -ℤ right)))
+unfolding evaluate gives_in binary_mode
+evaluate-copy-wrapping-i32-sub context source left-index right-index left right left-read right-read =
+    rw (left-read, right-read) refl
+
+pub assign-wrapping-i32-sub-source :
+    (context : Context) (types : List Ty) (source : Locals)
+    (destination left-index right-index : ℕ) (left right : ℤ)
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context (int i32 (wrap i32 (left -ℤ right))) (int_ty i32) ≡ true
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → run_statement context types
+        (assign destination
+          (binary (sub wrapping) (int_ty i32) (copy left-index) (copy right-index)))
+        source
+      ≡ pure (normally
+          (update source destination (int i32 (wrap i32 (left -ℤ right))))
+        )
+unfolding run_statement run_rvalue evaluate gives_in binary_mode run_action or_fault finish_with write
+assign-wrapping-i32-sub-source context types source destination left-index right-index left right
+    destination-typed result-typed left-read right-read =
+    rw
+      (evaluate-copy-wrapping-i32-sub context source left-index right-index left right left-read right-read)
+      (rw
+        (pure-bind (int i32 (wrap i32 (left -ℤ right)))
+          (finish_with context types source destination),
+          destination-typed, result-typed) refl)
+
+pub wrapping-i32-sub-preserves-related :
+    (left right : ℤ) (left-word right-word : Word w32)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → ValueRelated (int i32 (wrap i32 (left -ℤ right)))
+        (i32-val (wasm-sub {w = w32} left-word right-word))
+unfolding wrap wasm-sub normalize to_bits
+wrapping-i32-sub-preserves-related left right left-word right-word
+    (signed-i32 _ _ left-bits) (signed-i32 _ _ right-bits) =
+    signed-i32 _ _ (bits-agree left right left-word right-word left-bits right-bits)
+  where
+    bits-agree :
+        (left right : ℤ) (left-word right-word : Word w32)
+        → to_bits i32 left ≡ left-word.0
+        → to_bits i32 right ≡ right-word.0
+        → to_bits i32 (wrap i32 (left -ℤ right))
+            ≡ (wasm-sub {w = w32} left-word right-word).0
+    bits-agree left right left-word right-word left-bits right-bits =
+        let subtraction-associates :
+            left-word.0 + (2 ^ 32 - right-word.0)
+              ≡ left-word.0 + 2 ^ 32 - right-word.0 = omega in
+        rw
+          (to_bits-from_bits i32 (to_bits i32 (left -ℤ right))
+            (to_bits-lt i32 (left -ℤ right)),
+            modulo-sub (2 ^ 32) (two-pow-pos 32) left right,
+            left-bits, right-bits,
+            ap (λ bits. bits % 2 ^ 32) subtraction-associates) refl
+
+pub execute-wasm-i32-sub :
+    (left right : Word w32) (locals : List Value) (stack : Stack)
+    → eval-state-step (i32-binary sub-op) locals
+        (i32-val right ∷ i32-val left ∷ stack)
+      ≡ state-stepped locals (i32-val (wasm-sub {w = w32} left right) ∷ stack)
+unfolding eval-state-step lift-step eval-step result-i32 eval-binary
+execute-wasm-i32-sub left right locals stack = refl
+
+pub wrapping-i32-sub-simulates :
+    (left right : ℤ) (left-word right-word : Word w32) (locals : List Value) (stack : Stack)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → (binary_value (sub wrapping) (int i32 left) (int i32 right)
+        ≡ some (int i32 (wrap i32 (left -ℤ right))))
+      × (eval-state-step (i32-binary sub-op) locals
+          (i32-val right-word ∷ i32-val left-word ∷ stack)
+          ≡ state-stepped locals
+              (i32-val (wasm-sub {w = w32} left-word right-word) ∷ stack))
+      × ValueRelated (int i32 (wrap i32 (left -ℤ right)))
+          (i32-val (wasm-sub {w = w32} left-word right-word))
+wrapping-i32-sub-simulates left right left-word right-word locals stack left-related right-related =
+    (evaluate-wrapping-i32-sub left right, execute-wasm-i32-sub left-word right-word locals stack,
+      wrapping-i32-sub-preserves-related left right left-word right-word left-related right-related)
+
+pub wrapping-i32-sub-assignment-simulates :
+    (context : Context) (types : List Ty) (source : Locals) (before after : List Value)
+    (destination left-index right-index : ℕ) (left right : ℤ)
+    (left-word right-word : Word w32) (stack : Stack)
+    → LocalsRelated source before
+    → source left-index ≡ some (int i32 left)
+    → source right-index ≡ some (int i32 right)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → read-local left-index before ≡ local-value (i32-val left-word)
+    → read-local right-index before ≡ local-value (i32-val right-word)
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context (int i32 (wrap i32 (left -ℤ right))) (int_ty i32) ≡ true
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → write-local destination
+        (i32-val (wasm-sub {w = w32} left-word right-word)) before
+        ≡ locals-updated after
+    → (run_statement context types
+          (assign destination
+            (binary (sub wrapping) (int_ty i32) (copy left-index) (copy right-index)))
+          source
+          ≡ pure (normally
+              (update source destination (int i32 (wrap i32 (left -ℤ right))))))
+      × (eval-state-step (local-get left-index) before stack
+          ≡ state-stepped before (i32-val left-word ∷ stack))
+      × (eval-state-step (local-get right-index) before (i32-val left-word ∷ stack)
+          ≡ state-stepped before (i32-val right-word ∷ i32-val left-word ∷ stack))
+      × (eval-state-step (i32-binary sub-op) before
+          (i32-val right-word ∷ i32-val left-word ∷ stack)
+          ≡ state-stepped before
+              (i32-val (wasm-sub {w = w32} left-word right-word) ∷ stack))
+      × LocalsRelated (update source destination (int i32 (wrap i32 (left -ℤ right)))) after
+      × (eval-state-step (local-set destination) before
+          (i32-val (wasm-sub {w = w32} left-word right-word) ∷ stack)
+          ≡ state-stepped after stack)
+unfolding eval-state-step local-read-step
+wrapping-i32-sub-assignment-simulates context types source before after destination left-index right-index
+    left right left-word right-word stack related left-assigned right-assigned left-related right-related
+    left-read right-read destination-typed result-typed left-value right-value written =
+    let (after-related, set-step) =
+        set-local-simulates source before after stack destination
+            (int i32 (wrap i32 (left -ℤ right)))
+            (i32-val (wasm-sub {w = w32} left-word right-word))
+            related
+            (wrapping-i32-sub-preserves-related left right left-word right-word left-related right-related)
+            written in
+    (assign-wrapping-i32-sub-source context types source destination left-index right-index left right
+        destination-typed result-typed left-value right-value,
+      rw left-read refl,
+      rw right-read refl,
+      execute-wasm-i32-sub left-word right-word before stack,
+      after-related,
+      set-step)
+
+pub evaluate-wrapping-i32-mul :
+    (left right : ℤ)
+    → binary_value (mul wrapping) (int i32 left) (int i32 right)
+        ≡ some (int i32 (wrap i32 (left *ℤ right)))
+unfolding binary_value wrap
+evaluate-wrapping-i32-mul left right = refl
+
+pub evaluate-copy-wrapping-i32-mul :
+    (context : Context) (source : Locals) (left-index right-index : ℕ) (left right : ℤ)
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → evaluate context source
+        (binary (mul wrapping) (int_ty i32) (copy left-index) (copy right-index))
+      ≡ gives (int i32 (wrap i32 (left *ℤ right)))
+unfolding evaluate gives_in binary_mode
+evaluate-copy-wrapping-i32-mul context source left-index right-index left right left-read right-read =
+    rw (left-read, right-read) refl
+
+pub assign-wrapping-i32-mul-source :
+    (context : Context) (types : List Ty) (source : Locals)
+    (destination left-index right-index : ℕ) (left right : ℤ)
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context (int i32 (wrap i32 (left *ℤ right))) (int_ty i32) ≡ true
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → run_statement context types
+        (assign destination
+          (binary (mul wrapping) (int_ty i32) (copy left-index) (copy right-index)))
+        source
+      ≡ pure (normally
+          (update source destination (int i32 (wrap i32 (left *ℤ right))))
+        )
+unfolding run_statement run_rvalue evaluate gives_in binary_mode run_action or_fault finish_with write
+assign-wrapping-i32-mul-source context types source destination left-index right-index left right
+    destination-typed result-typed left-read right-read =
+    rw
+      (evaluate-copy-wrapping-i32-mul context source left-index right-index left right left-read right-read)
+      (rw
+        (pure-bind (int i32 (wrap i32 (left *ℤ right)))
+          (finish_with context types source destination),
+          destination-typed, result-typed) refl)
+
+pub wrapping-i32-mul-preserves-related :
+    (left right : ℤ) (left-word right-word : Word w32)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → ValueRelated (int i32 (wrap i32 (left *ℤ right)))
+        (i32-val (wasm-mul {w = w32} left-word right-word))
+unfolding wrap wasm-mul normalize to_bits
+wrapping-i32-mul-preserves-related left right left-word right-word
+    (signed-i32 _ _ left-bits) (signed-i32 _ _ right-bits) =
+    signed-i32 _ _ (bits-agree left right left-word right-word left-bits right-bits)
+  where
+    bits-agree :
+        (left right : ℤ) (left-word right-word : Word w32)
+        → to_bits i32 left ≡ left-word.0
+        → to_bits i32 right ≡ right-word.0
+        → to_bits i32 (wrap i32 (left *ℤ right))
+            ≡ (wasm-mul {w = w32} left-word right-word).0
+    bits-agree left right left-word right-word left-bits right-bits =
+        rw
+          (to_bits-from_bits i32 (to_bits i32 (left *ℤ right))
+            (to_bits-lt i32 (left *ℤ right)),
+            modulo-mul (2 ^ 32) (two-pow-pos 32) left right,
+            left-bits, right-bits) refl
+
+pub execute-wasm-i32-mul :
+    (left right : Word w32) (locals : List Value) (stack : Stack)
+    → eval-state-step (i32-binary mul-op) locals
+        (i32-val right ∷ i32-val left ∷ stack)
+      ≡ state-stepped locals (i32-val (wasm-mul {w = w32} left right) ∷ stack)
+unfolding eval-state-step lift-step eval-step result-i32 eval-binary
+execute-wasm-i32-mul left right locals stack = refl
+
+pub wrapping-i32-mul-simulates :
+    (left right : ℤ) (left-word right-word : Word w32) (locals : List Value) (stack : Stack)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → (binary_value (mul wrapping) (int i32 left) (int i32 right)
+        ≡ some (int i32 (wrap i32 (left *ℤ right))))
+      × (eval-state-step (i32-binary mul-op) locals
+          (i32-val right-word ∷ i32-val left-word ∷ stack)
+          ≡ state-stepped locals
+              (i32-val (wasm-mul {w = w32} left-word right-word) ∷ stack))
+      × ValueRelated (int i32 (wrap i32 (left *ℤ right)))
+          (i32-val (wasm-mul {w = w32} left-word right-word))
+wrapping-i32-mul-simulates left right left-word right-word locals stack left-related right-related =
+    (evaluate-wrapping-i32-mul left right, execute-wasm-i32-mul left-word right-word locals stack,
+      wrapping-i32-mul-preserves-related left right left-word right-word left-related right-related)
+
+pub wrapping-i32-mul-assignment-simulates :
+    (context : Context) (types : List Ty) (source : Locals) (before after : List Value)
+    (destination left-index right-index : ℕ) (left right : ℤ)
+    (left-word right-word : Word w32) (stack : Stack)
+    → LocalsRelated source before
+    → source left-index ≡ some (int i32 left)
+    → source right-index ≡ some (int i32 right)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → read-local left-index before ≡ local-value (i32-val left-word)
+    → read-local right-index before ≡ local-value (i32-val right-word)
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context (int i32 (wrap i32 (left *ℤ right))) (int_ty i32) ≡ true
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → write-local destination
+        (i32-val (wasm-mul {w = w32} left-word right-word)) before
+        ≡ locals-updated after
+    → (run_statement context types
+          (assign destination
+            (binary (mul wrapping) (int_ty i32) (copy left-index) (copy right-index)))
+          source
+          ≡ pure (normally
+              (update source destination (int i32 (wrap i32 (left *ℤ right))))))
+      × (eval-state-step (local-get left-index) before stack
+          ≡ state-stepped before (i32-val left-word ∷ stack))
+      × (eval-state-step (local-get right-index) before (i32-val left-word ∷ stack)
+          ≡ state-stepped before (i32-val right-word ∷ i32-val left-word ∷ stack))
+      × (eval-state-step (i32-binary mul-op) before
+          (i32-val right-word ∷ i32-val left-word ∷ stack)
+          ≡ state-stepped before
+              (i32-val (wasm-mul {w = w32} left-word right-word) ∷ stack))
+      × LocalsRelated (update source destination (int i32 (wrap i32 (left *ℤ right)))) after
+      × (eval-state-step (local-set destination) before
+          (i32-val (wasm-mul {w = w32} left-word right-word) ∷ stack)
+          ≡ state-stepped after stack)
+unfolding eval-state-step local-read-step
+wrapping-i32-mul-assignment-simulates context types source before after destination left-index right-index
+    left right left-word right-word stack related left-assigned right-assigned left-related right-related
+    left-read right-read destination-typed result-typed left-value right-value written =
+    let (after-related, set-step) =
+        set-local-simulates source before after stack destination
+            (int i32 (wrap i32 (left *ℤ right)))
+            (i32-val (wasm-mul {w = w32} left-word right-word))
+            related
+            (wrapping-i32-mul-preserves-related left right left-word right-word left-related right-related)
+            written in
+    (assign-wrapping-i32-mul-source context types source destination left-index right-index left right
+        destination-typed result-typed left-value right-value,
+      rw left-read refl,
+      rw right-read refl,
+      execute-wasm-i32-mul left-word right-word before stack,
+      after-related,
+      set-step)
+
 pub wrapping-i32-assignment-simulates :
     (context : Context) (types : List Ty) (source : Locals) (before after : List Value)
     (destination left-index right-index : ℕ) (left right : ℤ)
@@ -362,7 +746,7 @@ return-local-finishes-function context types source target index value related a
 
 pub wrapping-i32-add-assignment-then-return-simulates :
     (context : Context) (types : List Ty) (source : Locals) (before after : List Value)
-    (left-index right-index : ℕ) (left right : ℤ)
+    (destination left-index right-index : ℕ) (left right : ℤ)
     (left-word right-word : Word w32)
     → LocalsRelated source before
     → source left-index ≡ some (int i32 left)
@@ -371,116 +755,243 @@ pub wrapping-i32-add-assignment-then-return-simulates :
     → ValueRelated (int i32 right) (i32-val right-word)
     → read-local left-index before ≡ local-value (i32-val left-word)
     → read-local right-index before ≡ local-value (i32-val right-word)
-    → get_elem? types 0 ≡ some (int_ty i32)
+    → get_elem? types destination ≡ some (int_ty i32)
     → has_type context (int i32 (wrap i32 (left +ℤ right))) (int_ty i32) ≡ true
     → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
     → read context source (copy right-index) ≡ some (int i32 right)
-    → write-local 0 (i32-val (wasm-add {w = w32} left-word right-word)) before
+    → write-local destination (i32-val (wasm-add {w = w32} left-word right-word)) before
         ≡ locals-updated after
     → (encoded : Value) × (
       (run_statement context types
-          (assign 0
+          (assign destination
             (binary (add wrapping) (int_ty i32) (copy left-index) (copy right-index)))
           source
         ≡ pure (normally
-            (update source 0 (int i32 (wrap i32 (left +ℤ right))))))
-      × (run_statement context types (return (copy 0))
-          (update source 0 (int i32 (wrap i32 (left +ℤ right))))
+            (update source destination (int i32 (wrap i32 (left +ℤ right))))))
+      × (run_statement context types (return (copy destination))
+          (update source destination (int i32 (wrap i32 (left +ℤ right))))
         ≡ pure (returning (int i32 (wrap i32 (left +ℤ right)))))
       × (control-step
           (control-state
             (sequence-cons (basic (local-get left-index))
               (sequence-cons (basic (local-get right-index))
                 (sequence-cons (basic (i32-binary add-op))
-                  (sequence-cons (basic (local-set 0))
-                    (sequence-cons (basic (local-get 0)) sequence-end)))))
+                  (sequence-cons (basic (local-set destination))
+                    (sequence-cons (basic (local-get destination)) sequence-end)))))
             [] before [])
         ≡ control-next
             (control-state
               (sequence-cons (basic (local-get right-index))
                 (sequence-cons (basic (i32-binary add-op))
-                  (sequence-cons (basic (local-set 0))
-                    (sequence-cons (basic (local-get 0)) sequence-end))))
+                  (sequence-cons (basic (local-set destination))
+                    (sequence-cons (basic (local-get destination)) sequence-end))))
               [] before [ i32-val left-word ]))
       × (control-step
           (control-state
             (sequence-cons (basic (local-get right-index))
               (sequence-cons (basic (i32-binary add-op))
-                (sequence-cons (basic (local-set 0))
-                  (sequence-cons (basic (local-get 0)) sequence-end))))
+                (sequence-cons (basic (local-set destination))
+                  (sequence-cons (basic (local-get destination)) sequence-end))))
             [] before [ i32-val left-word ])
         ≡ control-next
             (control-state
               (sequence-cons (basic (i32-binary add-op))
-                (sequence-cons (basic (local-set 0))
-                  (sequence-cons (basic (local-get 0)) sequence-end)))
+                (sequence-cons (basic (local-set destination))
+                  (sequence-cons (basic (local-get destination)) sequence-end)))
               [] before [ i32-val right-word, i32-val left-word ]))
       × (control-step
           (control-state
             (sequence-cons (basic (i32-binary add-op))
-              (sequence-cons (basic (local-set 0))
-                (sequence-cons (basic (local-get 0)) sequence-end)))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end)))
             [] before [ i32-val right-word, i32-val left-word ])
         ≡ control-next
             (control-state
-              (sequence-cons (basic (local-set 0))
-                (sequence-cons (basic (local-get 0)) sequence-end))
+              (sequence-cons (basic (local-set destination))
+                (sequence-cons (basic (local-get destination)) sequence-end))
               [] before [ i32-val (wasm-add {w = w32} left-word right-word) ]))
       × (control-step
           (control-state
-            (sequence-cons (basic (local-set 0))
-              (sequence-cons (basic (local-get 0)) sequence-end))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))
             [] before [ i32-val (wasm-add {w = w32} left-word right-word) ])
         ≡ control-next
             (control-state
-              (sequence-cons (basic (local-get 0)) sequence-end)
+              (sequence-cons (basic (local-get destination)) sequence-end)
               [] after []))
       × (control-step
           (control-state
-            (sequence-cons (basic (local-get 0)) sequence-end) [] after [])
+            (sequence-cons (basic (local-get destination)) sequence-end) [] after [])
         ≡ control-next (control-state sequence-end [] after [ encoded ]))
       × (control-step (control-state sequence-end [] after [ encoded ])
           ≡ control-finished after [ encoded ])
       × ValueRelated (int i32 (wrap i32 (left +ℤ right))) encoded)
 unfolding update
 wrapping-i32-add-assignment-then-return-simulates context types source before after
-    left-index right-index left right left-word right-word related left-assigned
+    destination left-index right-index left right left-word right-word related left-assigned
     right-assigned left-rep right-rep left-read right-read destination-typed result-typed
     left-value right-value written =
     let assignment =
-      wrapping-i32-assignment-simulates context types source before after 0
+      wrapping-i32-assignment-simulates context types source before after destination
         left-index right-index left right left-word right-word [] related left-assigned
         right-assigned left-rep right-rep left-read right-read destination-typed
         result-typed left-value right-value written in
     let (assignment-source, get-left, get-right, add-step, after-related, set-local) =
       assignment in
-    let updated-local : update source 0 (int i32 (wrap i32 (left +ℤ right))) 0
-        ≡ some (int i32 (wrap i32 (left +ℤ right))) = refl in
+    let updated-local :
+        update source destination (int i32 (wrap i32 (left +ℤ right))) destination
+        ≡ some (int i32 (wrap i32 (left +ℤ right))) = grind_qf in
     let returned =
       return-local-finishes-function context types
-        (update source 0 (int i32 (wrap i32 (left +ℤ right))))
-        after 0 (int i32 (wrap i32 (left +ℤ right))) after-related updated-local in
+        (update source destination (int i32 (wrap i32 (left +ℤ right))))
+        after destination (int i32 (wrap i32 (left +ℤ right))) after-related updated-local in
     let (encoded, assignment-return, get-result, finish, result-related) = returned in
     (encoded, (assignment-source, assignment-return,
       basic-control-step (local-get left-index)
         (sequence-cons (basic (local-get right-index))
           (sequence-cons (basic (i32-binary add-op))
-            (sequence-cons (basic (local-set 0))
-              (sequence-cons (basic (local-get 0)) sequence-end))))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))))
         [] before before [] [ i32-val left-word ] get-left,
       basic-control-step (local-get right-index)
         (sequence-cons (basic (i32-binary add-op))
-          (sequence-cons (basic (local-set 0))
-            (sequence-cons (basic (local-get 0)) sequence-end)))
+          (sequence-cons (basic (local-set destination))
+            (sequence-cons (basic (local-get destination)) sequence-end)))
         [] before before [ i32-val left-word ]
         [ i32-val right-word, i32-val left-word ] get-right,
       basic-control-step (i32-binary add-op)
-        (sequence-cons (basic (local-set 0))
-          (sequence-cons (basic (local-get 0)) sequence-end))
+        (sequence-cons (basic (local-set destination))
+          (sequence-cons (basic (local-get destination)) sequence-end))
         [] before before [ i32-val right-word, i32-val left-word ]
         [ i32-val (wasm-add {w = w32} left-word right-word) ] add-step,
-      basic-control-step (local-set 0)
-        (sequence-cons (basic (local-get 0)) sequence-end)
+      basic-control-step (local-set destination)
+        (sequence-cons (basic (local-get destination)) sequence-end)
         [] before after [ i32-val (wasm-add {w = w32} left-word right-word) ] []
+        set-local,
+      get-result, finish, result-related))
+
+pub wrapping-i32-sub-assignment-then-return-simulates :
+    (context : Context) (types : List Ty) (source : Locals) (before after : List Value)
+    (destination left-index right-index : ℕ) (left right : ℤ)
+    (left-word right-word : Word w32)
+    → LocalsRelated source before
+    → source left-index ≡ some (int i32 left)
+    → source right-index ≡ some (int i32 right)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → read-local left-index before ≡ local-value (i32-val left-word)
+    → read-local right-index before ≡ local-value (i32-val right-word)
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context (int i32 (wrap i32 (left -ℤ right))) (int_ty i32) ≡ true
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → write-local destination (i32-val (wasm-sub {w = w32} left-word right-word)) before
+        ≡ locals-updated after
+    → (encoded : Value) × (
+      (run_statement context types
+          (assign destination
+            (binary (sub wrapping) (int_ty i32) (copy left-index) (copy right-index)))
+          source
+        ≡ pure (normally
+            (update source destination (int i32 (wrap i32 (left -ℤ right))))))
+      × (run_statement context types (return (copy destination))
+          (update source destination (int i32 (wrap i32 (left -ℤ right))))
+        ≡ pure (returning (int i32 (wrap i32 (left -ℤ right)))))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (local-get left-index))
+              (sequence-cons (basic (local-get right-index))
+                (sequence-cons (basic (i32-binary sub-op))
+                  (sequence-cons (basic (local-set destination))
+                    (sequence-cons (basic (local-get destination)) sequence-end)))))
+            [] before [])
+        ≡ control-next
+            (control-state
+              (sequence-cons (basic (local-get right-index))
+                (sequence-cons (basic (i32-binary sub-op))
+                  (sequence-cons (basic (local-set destination))
+                    (sequence-cons (basic (local-get destination)) sequence-end))))
+              [] before [ i32-val left-word ]))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (local-get right-index))
+              (sequence-cons (basic (i32-binary sub-op))
+                (sequence-cons (basic (local-set destination))
+                  (sequence-cons (basic (local-get destination)) sequence-end))))
+            [] before [ i32-val left-word ])
+        ≡ control-next
+            (control-state
+              (sequence-cons (basic (i32-binary sub-op))
+                (sequence-cons (basic (local-set destination))
+                  (sequence-cons (basic (local-get destination)) sequence-end)))
+              [] before [ i32-val right-word, i32-val left-word ]))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (i32-binary sub-op))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end)))
+            [] before [ i32-val right-word, i32-val left-word ])
+        ≡ control-next
+            (control-state
+              (sequence-cons (basic (local-set destination))
+                (sequence-cons (basic (local-get destination)) sequence-end))
+              [] before [ i32-val (wasm-sub {w = w32} left-word right-word) ]))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))
+            [] before [ i32-val (wasm-sub {w = w32} left-word right-word) ])
+        ≡ control-next
+            (control-state
+              (sequence-cons (basic (local-get destination)) sequence-end)
+              [] after []))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (local-get destination)) sequence-end) [] after [])
+        ≡ control-next (control-state sequence-end [] after [ encoded ]))
+      × (control-step (control-state sequence-end [] after [ encoded ])
+          ≡ control-finished after [ encoded ])
+      × ValueRelated (int i32 (wrap i32 (left -ℤ right))) encoded)
+unfolding update
+wrapping-i32-sub-assignment-then-return-simulates context types source before after
+    destination left-index right-index left right left-word right-word related left-assigned
+    right-assigned left-rep right-rep left-read right-read destination-typed result-typed
+    left-value right-value written =
+    let assignment =
+      wrapping-i32-sub-assignment-simulates context types source before after destination
+        left-index right-index left right left-word right-word [] related left-assigned
+        right-assigned left-rep right-rep left-read right-read destination-typed
+        result-typed left-value right-value written in
+    let (assignment-source, get-left, get-right, sub-step, after-related, set-local) =
+      assignment in
+    let updated-local :
+        update source destination (int i32 (wrap i32 (left -ℤ right))) destination
+        ≡ some (int i32 (wrap i32 (left -ℤ right))) = grind_qf in
+    let returned =
+      return-local-finishes-function context types
+        (update source destination (int i32 (wrap i32 (left -ℤ right))))
+        after destination (int i32 (wrap i32 (left -ℤ right))) after-related updated-local in
+    let (encoded, assignment-return, get-result, finish, result-related) = returned in
+    (encoded, (assignment-source, assignment-return,
+      basic-control-step (local-get left-index)
+        (sequence-cons (basic (local-get right-index))
+          (sequence-cons (basic (i32-binary sub-op))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))))
+        [] before before [] [ i32-val left-word ] get-left,
+      basic-control-step (local-get right-index)
+        (sequence-cons (basic (i32-binary sub-op))
+          (sequence-cons (basic (local-set destination))
+            (sequence-cons (basic (local-get destination)) sequence-end)))
+        [] before before [ i32-val left-word ]
+        [ i32-val right-word, i32-val left-word ] get-right,
+      basic-control-step (i32-binary sub-op)
+        (sequence-cons (basic (local-set destination))
+          (sequence-cons (basic (local-get destination)) sequence-end))
+        [] before before [ i32-val right-word, i32-val left-word ]
+        [ i32-val (wasm-sub {w = w32} left-word right-word) ] sub-step,
+      basic-control-step (local-set destination)
+        (sequence-cons (basic (local-get destination)) sequence-end)
+        [] before after [ i32-val (wasm-sub {w = w32} left-word right-word) ] []
         set-local,
       get-result, finish, result-related))
