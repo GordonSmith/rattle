@@ -1,0 +1,7 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:antt.bzl", "antt_library")
+
+# What the backend's proofs and the Wasm model in ../model both name.
+antt_library(name = "shared-model")

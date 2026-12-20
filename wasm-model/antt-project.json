@@ -1,5 +1,5 @@
 {
-  "name": "wasm-model",
+  "name": "WasmModel",
   "mounts": {
     "std": "../antt/lib",
     "native": "../antt/lib/native",

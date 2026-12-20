@@ -2,13 +2,16 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
-# Makes MIR of the crate's source, compiles functions of it to one Wasm module, and runs each of them with wabt's
-# wasm-interp, which is another implementation of Wasm. wasm-interp prints an i32 as unsigned. The native program
-# makes the same calls, and each run's output has to match both it and the results written below.
+# Makes MIR of the crate's source, compiles functions of it to one Wasm module, and runs calls of them in two other
+# implementations of Wasm: wabt's wasm-interp, and V8 in Node. Both print an i32 as unsigned. The native program makes
+# the same calls, and each engine's output has to match both it and the results written below. Then the AnTT Wasm
+# model has to finish each call with the native program's result.
 set -euo pipefail
-CRATE={crate} CRATES={crates} PATHS={paths} LISTING={listing} EMIT={emit} NATIVE={native} out=$TEST_TMPDIR
-for tool in wasm-interp wasm-validate; do
-  command -v "$tool" > /dev/null || { echo "this test needs wabt's $tool on the PATH"; exit 1; }
+CRATE={crate} CRATES={crates} PATHS={paths} LISTING={listing} EMIT={emit} NATIVE={native} CALLS={calls}
+ANTT=$PWD/{antt} LAY_OUT={lay_out} LAYOUT=({layout}) MODEL={model} TRANSLATE={translate}
+out=$TEST_TMPDIR
+for tool in wasm-interp wasm-validate wasm-objdump node; do
+  command -v "$tool" > /dev/null || { echo "this test needs $tool on the PATH"; exit 1; }
 done
 
 tar c --format=ustar --dereference --hard-dereference -T "$PATHS" > "$out/sources"
@@ -16,53 +19,73 @@ mapfile -t crates < "$CRATES"
 library=$(sed -n 's|=library/.*||p' "$CRATES" | paste -sd,)
 "$LISTING" mir --threads 8 --library-crates "$library" "${crates[@]}" < "$out/sources" > "$out/mir"
 
-"$EMIT" "$CRATE" answer add twice larger grade is_even increment sum_to halve remainder shift \
-  reinterpret negate unsigned_divide bit_mix unsigned_ge signed_shift nested_exit \
-  < "$out/mir" > "$out/module.wasm"
+exports=(answer add twice larger grade is_even increment sum_to halve remainder shift reinterpret negate
+  unsigned_divide bit_mix unsigned_ge signed_shift nested_exit)
+"$EMIT" "$CRATE" "${exports[@]}" < "$out/mir" > "$out/module.wasm"
 wasm-validate "$out/module.wasm"
 
-run() {
-  local export=$1 arguments=()
-  shift
-  for value in "$@"; do arguments+=("--argument=i32:$value"); done
-  wasm-interp "$out/module.wasm" --run-export="$export" "${arguments[@]}"
-}
-{
-  run answer
-  run twice
-  run add 2 3
-  run add 2147483647 1
-  run larger 4294967291 3
-  run larger 7 3
-  for score in 0 1 2 3 9; do run grade "$score"; done
-  run is_even 7
-  run is_even 10
-  run increment 41
-  run increment 4294967294
-  for n in 0 1 4 100 100000; do run sum_to "$n"; done
-  run halve 4294967289
-  run halve 2147483648
-  run remainder 4294967286
-  run shift 1 33
-  run shift 3 31
-  run reinterpret 4294967295
-  run negate 2147483648
-  run negate 5
-  run unsigned_divide 10 3
-  run unsigned_divide 4294967295 3
-  run bit_mix 240 204
-  run unsigned_ge 4294967295 7
-  run unsigned_ge 7 4294967295
-  run signed_shift 4294967288 1
-  run signed_shift 4294967295 32
-  run nested_exit 0 5
-  run nested_exit 2 2
-  run nested_exit 4 5
-  run nested_exit 1 0
-} > "$out/runs"
+# The named functions are the module's first functions, exported in order. What they call isn't exported.
+wasm-objdump -x -j Export "$out/module.wasm" | sed -n 's/^ - func\[\([0-9]*\)\] .* -> "\(.*\)"$/\1 \2/p' \
+  > "$out/exports"
+diff -u <(for index in "${!exports[@]}"; do echo "$index ${exports[index]}"; done) "$out/exports"
+
+# Each line is an export and its arguments, with each i32 unsigned, since wasm-interp takes no negative numbers.
+cat > "$out/calls" <<'END'
+answer
+twice
+add 2 3
+add 2147483647 1
+larger 4294967291 3
+larger 7 3
+grade 0
+grade 1
+grade 2
+grade 3
+grade 9
+is_even 7
+is_even 10
+increment 41
+increment 4294967294
+sum_to 0
+sum_to 1
+sum_to 4
+sum_to 100
+sum_to 100000
+halve 4294967289
+halve 2147483648
+halve 4294967295
+remainder 4294967286
+remainder 2147483648
+shift 1 33
+shift 3 31
+shift 1 32
+reinterpret 4294967295
+negate 2147483648
+negate 5
+unsigned_divide 10 3
+unsigned_divide 4294967295 3
+bit_mix 240 204
+unsigned_ge 4294967295 7
+unsigned_ge 7 4294967295
+signed_shift 4294967288 1
+signed_shift 4294967295 32
+nested_exit 0 5
+nested_exit 2 2
+nested_exit 4 5
+nested_exit 1 0
+nested_exit 1 4294967295
+nested_exit 4294967295 3
+END
+while read -r -a call; do
+  arguments=()
+  for value in "${call[@]:1}"; do arguments+=("--argument=i32:$value"); done
+  wasm-interp "$out/module.wasm" --run-export="${call[0]}" "${arguments[@]}" < /dev/null
+done < "$out/calls" > "$out/wabt"
+node "$CALLS" "$out/module.wasm" < "$out/calls" > "$out/v8"
 "$NATIVE" > "$out/native"
-diff -u "$out/native" "$out/runs"
-diff -u - "$out/runs" <<'END'
+diff -u "$out/native" "$out/wabt"
+diff -u "$out/native" "$out/v8"
+diff -u - "$out/wabt" <<'END'
 answer() => i32:42
 twice() => i32:84
 add(i32:2, i32:3) => i32:5
@@ -85,9 +108,12 @@ sum_to(i32:100) => i32:5050
 sum_to(i32:100000) => i32:705082704
 halve(i32:4294967289) => i32:4294967293
 halve(i32:2147483648) => i32:3221225472
+halve(i32:4294967295) => i32:0
 remainder(i32:4294967286) => i32:4294967293
+remainder(i32:2147483648) => i32:4294967294
 shift(i32:1, i32:33) => i32:2
 shift(i32:3, i32:31) => i32:2147483648
+shift(i32:1, i32:32) => i32:1
 reinterpret(i32:4294967295) => i32:4294967295
 negate(i32:2147483648) => i32:2147483648
 negate(i32:5) => i32:4294967291
@@ -102,7 +128,20 @@ nested_exit(i32:0, i32:5) => i32:0
 nested_exit(i32:2, i32:2) => i32:4
 nested_exit(i32:4, i32:5) => i32:2
 nested_exit(i32:1, i32:0) => i32:0
+nested_exit(i32:1, i32:4294967295) => i32:2
+nested_exit(i32:4294967295, i32:3) => i32:2
 END
+
+# model.mjs decodes the module into the model's terms, and writes a theorem for each call: that the model validates
+# the module and finishes the call with the native program's result; and one, emitted-decodes, that the model's decoder
+# reads the module's bytes as those terms. antt checks them. sum_to 100000 takes about 2.5 million of the model's steps.
+# The theorems say only what the model does on these calls, and that model.mjs copied the module's bytes isn't checked.
+"$LAY_OUT" "$out/tree" "${LAYOUT[@]}"
+node "$TRANSLATE" "$out/module.wasm" "$out/tree/calls" 3000000 std=../antt/lib "WasmModel=../$MODEL" < "$out/native"
+theorems=$(grep -c '^pub call-' "$out/tree/calls/src/Calls.antt")
+[[ $theorems == $(wc -l < "$out/calls") ]] || { echo "expected a theorem for each call, not $theorems"; exit 1; }
+grep -q '^pub emitted-decodes :' "$out/tree/calls/src/Calls.antt" || { echo "expected a decoding theorem"; exit 1; }
+(cd "$out/tree" && "$ANTT" check --no-cache calls/src) > "$out/antt" 2>&1 || { cat "$out/antt"; exit 1; }
 
 # What the backend doesn't support fails the whole module, and says so.
 refuses() {

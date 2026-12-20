@@ -3,18 +3,26 @@ from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
-from wasm-model.Control use
+from WasmModel.Control use
     CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult, ResultType,
-    basic, block, branch, call-function, call-signature, control-finished, control-next,
-    control-returned, control-state, control-step, control-stuck, control-trap, i32-result,
-    i64-result, lift-control-step, no-result, reverse-types-into, sequence-cons, sequence-end,
-    validate-control-function, validate-control-function-with-calls
-from wasm-model.Machine use
-    Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, i32-ty, i32-val, i64-ty,
-    i64-val, local-get, local-get-reads-first-local, local-set, local-set-updates-first-local,
-    push-i32, push-i32-evaluates, push-i64, rejected, type-at, validate-local-get,
-    validate-local-set, validate-step
-from wasm-model.Scalar use normalize, w32, w64
+    apply-control-branch, basic, block, branch, branch-if, branch-if-result, call-function,
+    call-signature, choose-if-body, control-finished, control-next, control-returned,
+    control-state, control-step, control-stuck, control-trap, i32-result, i64-result,
+    lift-control-step, no-result, resolve-control-branch, return-control, reverse-types-into,
+    sequence-cons, sequence-end, unreachable-control, validate-control-function,
+    validate-control-function-with-calls
+from WasmModel.Machine use
+    Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, eval-state-step, eval-step,
+    i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get, local-get-reads-first-local,
+    local-read-step, local-set, local-set-updates-first-local, local-write-step, push-i32,
+    push-i32-evaluates, push-i64, read-local, rebuild-local, rejected, result-i32, result-i64,
+    type-at, validate-local-get, validate-local-set, validate-step, write-local
+from WasmModel.Scalar use
+    add, bit-and, bit-or, bit-xor, bool-to-i32, count-leading-zeros, count-leading-zeros-from,
+    count-ones, count-ones-from, count-trailing-zeros, count-trailing-zeros-from, eqz,
+    eval-binary, eval-compare, extend-i32-s-to-i64, extend-i32-u-to-i64, extend-narrow-signed,
+    is-negative, magnitude, mul, normalize, rotl, rotr, sdiv, sdiv-overflows, shift-amount, shl,
+    shr-s, shr-u, signed-word, slt, srem, sub, udiv, ult, urem, w32, w64, wrap-i64-to-i32
 
 pub data FunctionType : Type 0 where
   function-type : TypeStack → ResultType → FunctionType
@@ -253,6 +261,14 @@ extract-result-values i32-result [ i32-val value ] = result-values [ i32-val val
 extract-result-values i64-result [ i64-val value ] = result-values [ i64-val value ]
 extract-result-values _ _ = invalid-result-values
 
+-- `return`, and a branch to the function's label, take the result from the top
+-- of the stack and drop the values below it.
+pub returned-stack : ResultType → Stack → Stack
+returned-stack no-result _ = []
+returned-stack i32-result (value ∷ _) = [ value ]
+returned-stack i64-result (value ∷ _) = [ value ]
+returned-stack _ [] = []
+
 pub finish-top-level : ResultValues → ExecutionStepResult
 finish-top-level (result-values values) = execution-finished values
 finish-top-level invalid-result-values = execution-stuck
@@ -282,7 +298,8 @@ pub lift-control-result : ControlStepResult → ResultType → List CallFrame �
 lift-control-result (control-next state) result callers =
     execution-advanced (execution-state state result callers)
 lift-control-result (control-finished _ stack) result callers = resume-caller result stack callers
-lift-control-result (control-returned _ stack) result callers = resume-caller result stack callers
+lift-control-result (control-returned _ stack) result callers =
+    resume-caller result (returned-stack result stack) callers
 lift-control-result control-trap _ _ = execution-trap
 lift-control-result control-stuck _ _ = execution-stuck
 
@@ -345,6 +362,35 @@ pub run-execution-steps : ℕ → WasmModule → ExecutionState → ExecutionSte
 run-execution-steps zero _ state = execution-advanced state
 run-execution-steps (suc steps) wasm state =
     continue-execution (execution-step wasm state) (run-execution-steps steps wasm)
+
+-- Validates a module, starts one of its exports and runs it for at most `steps`
+-- steps; `execution-advanced` means the steps ran out, which decides nothing.
+-- Its unfolding line opens the validator and the interpreter, so a theorem in
+-- another library can compute a whole run by `refl` with `unfolding run-export`.
+unfoldable pub run-export : ℕ → WasmModule → List ℕ → List Value → Check ExecutionStepResult
+unfolding bind-check start-exported-execution start-export-lookup export-index-by-name
+    export-name-equal start-execution finish-start-execution validate-module
+    finish-module-validation validate-module-checks validate-module-functions
+    function-call-signatures resolve-call-signature function-type-at validate-functions
+    validate-function-with-calls validate-resolved-function validate-module-exports
+    function-exports-valid has-function function-at valid-export-name-bytes export-name-absent
+    start-from-call-setup prepare-entry prepare-call-from-arguments lookup-entry-function-type
+    finish-call-setup values-match-types default-locals default-value run-execution-steps
+    continue-execution execution-step continue-call-setup prepare-runtime-call
+    prepare-runtime-call-function prepare-runtime-call-type finish-extracted-call
+    extract-call-arguments lift-control-result resume-caller resume-caller-with-values
+    extract-result-values returned-stack finish-top-level validate-control-function-with-calls
+    control-step lift-control-step reverse-types-into resolve-control-branch apply-control-branch
+    choose-if-body branch-if-result eval-state-step local-read-step read-local local-write-step
+    write-local rebuild-local lift-step eval-step result-i32 result-i64 normalize eval-binary add
+    sub mul bit-and bit-or bit-xor udiv urem sdiv sdiv-overflows srem shl shr-u shr-s rotl rotr
+    shift-amount is-negative magnitude signed-word eval-compare ult slt eqz bool-to-i32
+    count-leading-zeros count-leading-zeros-from count-trailing-zeros count-trailing-zeros-from
+    count-ones count-ones-from wrap-i64-to-i32 extend-i32-u-to-i64 extend-i32-s-to-i64
+    extend-narrow-signed
+run-export steps wasm name arguments =
+    bind-check (start-exported-execution wasm name arguments)
+      λ state. accepted (run-execution-steps steps wasm state)
 
 pub identity-i32-type : FunctionType
 identity-i32-type = function-type [ i32-ty ] i32-result
@@ -434,7 +480,7 @@ direct-call-module =
           (sequence-cons (basic (push-i32 (normalize w32 7))) sequence-end) ]
       [ function-export [ 102, 111, 111 ] 0 ]
 
-pub emitted-direct-call-module : ℕ → WasmModule
+unfoldable pub emitted-direct-call-module : ℕ → WasmModule
 emitted-direct-call-module value =
     wasm-module [ function-type [] i32-result, function-type [] i32-result ]
       [ function-declaration 0 []
@@ -694,3 +740,57 @@ unfolding validate-module finish-module-validation validate-module-checks valida
     validate-module-functions function-call-signatures function-exports-valid has-function
     function-at bind-check validate-functions
 module-rejects-export-name-outside-byte-range = refl
+
+-- `return`, and a branch to the function's label, drop the values below the
+-- result, as in Core; V8 and wabt 1.0.36's `wasm-interp` return the same value
+-- from each run below.
+pub return-above-other-values-module : WasmModule
+return-above-other-values-module =
+    wasm-module [ function-type [] i32-result ]
+      [ function-declaration 0 [] (
+          sequence-cons (basic (push-i64 (normalize w64 1))) (
+            sequence-cons (basic (push-i32 (normalize w32 2)))
+              (sequence-cons return-control sequence-end))) ]
+      [ function-export [ 102 ] 0 ]
+
+pub return-drops-the-values-below-the-result :
+    run-export 4 return-above-other-values-module [ 102 ] []
+    ≡ accepted (execution-finished [ i32-val (normalize w32 2) ])
+unfolding run-export return-above-other-values-module
+return-drops-the-values-below-the-result = refl
+
+pub function-label-branch-module : WasmModule
+function-label-branch-module =
+    wasm-module [ function-type [ i32-ty ] i32-result ]
+      [ function-declaration 0 [] (
+          sequence-cons
+            (block (
+              sequence-cons (basic (push-i32 (normalize w32 1))) (
+                sequence-cons (basic (push-i32 (normalize w32 7)))
+                  (sequence-cons (branch 1) sequence-end))))
+            (sequence-cons unreachable-control sequence-end)),
+        function-declaration 0 [] (
+          sequence-cons (basic (push-i32 (normalize w32 7))) (
+            sequence-cons (basic (local-get 0)) (
+              sequence-cons (branch-if 0) (
+                sequence-cons (basic drop-value)
+                  (sequence-cons (basic (push-i32 (normalize w32 9))) sequence-end))))) ]
+      [ function-export [ 98 ] 0, function-export [ 99 ] 1 ]
+
+pub branch-to-the-function-label-returns-the-top-value :
+    run-export 5 function-label-branch-module [ 98 ] [ i32-val (normalize w32 0) ]
+    ≡ accepted (execution-finished [ i32-val (normalize w32 7) ])
+unfolding run-export function-label-branch-module
+branch-to-the-function-label-returns-the-top-value = refl
+
+pub taken-conditional-branch-to-the-function-label-returns :
+    run-export 4 function-label-branch-module [ 99 ] [ i32-val (normalize w32 1) ]
+    ≡ accepted (execution-finished [ i32-val (normalize w32 7) ])
+unfolding run-export function-label-branch-module
+taken-conditional-branch-to-the-function-label-returns = refl
+
+pub untaken-conditional-branch-to-the-function-label-falls-through :
+    run-export 6 function-label-branch-module [ 99 ] [ i32-val (normalize w32 0) ]
+    ≡ accepted (execution-finished [ i32-val (normalize w32 9) ])
+unfolding run-export function-label-branch-module
+untaken-conditional-branch-to-the-function-label-falls-through = refl

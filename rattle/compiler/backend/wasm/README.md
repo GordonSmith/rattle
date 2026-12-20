@@ -49,6 +49,10 @@ through five bytes over `[-64, 63]`, `[-8192, -65] ∪ [64, 8191]`,
 `[-2147483648, -134217729] ∪ [134217728, 2147483647]`. Checked contracts
 connect each range through i32 constant and operand emission. The uncached
 runtime test covers all signed-LEB width transitions and both i32 extrema.
+The model's decoder, in `wasm-model/src/Decode.antt`, is proved to read the
+bytes of each width of `push_u32` and `push_i32`, followed by any others, back
+as the number written, and the bytes of each width of `write_section` back as
+the section of its payload.
 Operand copies also have a checked byte contract when their local index is below
 128. Direct-call instruction emission has a checked byte contract for function
 and local indices below 128. `emit_function_body` proves success and exact
@@ -64,6 +68,28 @@ section-length contract.
 exported as `main`, including the existing `[0, 63]` fixture and a first body
 containing the signed-LEB encoding of `-1`; its serialization contract also
 handles any one-byte negative immediate from `0x40` through `0x7f`.
+Its `general` contract covers any definitions: if the first number of each
+layout is its definition's parameter count, the bytes of each `Ok` that it
+returns are `module-bytes`, from the spec
+[`shared-model/src/ModuleBytes.antt`](shared-model/src/ModuleBytes.antt), of
+the number of functions, the definitions' parameter counts and export names,
+and the bodies; that each payload is shorter than 2^32 bytes; that every byte
+is below 256, since each payload is a `&[u8]`; and that the export names are
+UTF-8 as the model reads them, since it calls `as_bytes` on each, which
+ensures that a string is UTF-8. `passes-utf8` in
+[`proofs/Writing.antt`](proofs/Writing.antt) shows that Rattle's test of UTF-8
+passes only what the model's takes. Under it, `push_u32`
+states its bytes as that spec's `u32-bytes`, and `write_section` as its
+`section-bytes`. The crate's `logic` target mounts that spec as `backend` and
+the Wasm model as `WasmModel`, so contracts can name the model's decoder.
+`compile_module`'s own `general` contract passes the clause on: the bytes of
+each `Ok` that it returns are `module-bytes` of the number of its definitions,
+their parameter counts and export names, and some bodies, as many as the
+definitions. With the model's `decodes-written-module`, it also proves that
+`decode-module` reads those bytes as `written-module` of the definitions'
+parameter counts and export names and the bodies' codes, if each body decodes
+as its code. No theorem yet says that `emit_function_body`'s bodies decode, so
+that stays a hypothesis.
 `validate_function` proves the counts for any successful layout, plus exact
 layouts for a nullary i32 function and a function with one i32 local.
 `validate_definitions` proves the
@@ -88,7 +114,8 @@ the module result equals the shared direct-call bytes with immediate `byte`.
 The `i32 -1` clause (`byte = 127`) is kept as a named special case. The model
 separately proves that the full one-byte signed-LEB range decodes to valid
 modules and executes, so every compiler output in this one-byte fixture shape
-now has a checked module-level correspondence with the model.
+now has a checked module-level correspondence with the model. The model's
+general decoder, `decode-module`, is proved to read these bytes the same way.
 The uncached `wasm_run` test also checks compiler output at runtime. These are
 fixture-level connections, not general MIR-to-Wasm preservation or module
 validity proofs.
@@ -96,7 +123,8 @@ validity proofs.
 The backend is not a target of the main `rattle` compiler yet. [`emit`](emit)
 has a separate program, `wasm_emit`, that compiles functions from the MIR of
 real Rattle source, and a `wasm_test` rule that runs its output in wabt's
-`wasm-interp` and compares it with native code.
+`wasm-interp`, in V8 and in the AnTT Wasm model, and compares it with native
+code.
 
 The encoder is not connected to a compiler-correctness theorem. Backend and
 model tests check supported shapes, bytes, and abstract Wasm execution; they do

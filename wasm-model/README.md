@@ -14,10 +14,16 @@ function signatures and indexes to control validation, validates function
 exports, and implements module execution with an explicit call stack. Calls
 consume arguments in signature order, initialize declared locals to zero,
 restore the caller continuation and result, and allow recursion to continue
-stepping without mapping a fuel limit to success or a trap. The module entry
+stepping without mapping a fuel limit to success or a trap. A `return`, or a
+branch to the function's own label, keeps only the function's result values,
+as in Core. The module entry
 point can be selected by function index or export name.
 The bounded `run-execution-steps` helper returns the still-advanced state when
-its budget expires.
+its budget expires. `run-export steps module name arguments` validates a
+module, starts the named export and runs it for at most `steps` steps, where
+`execution-advanced` decides nothing. It is `unfoldable pub`, so a theorem in
+another library can compute a whole run by `refl` with `unfolding run-export`;
+the scripts below write such theorems.
 
 `src/Binary.antt` adds a deliberately narrow checked byte slice. It round-trips
 a canonical module with one nullary `i32` function exported as `answer` and a
@@ -33,31 +39,82 @@ two-function bytes for every direct-call fixture in this one-byte range: bits
 immediate `byte` for `byte` in `[64, 127]`. Neither slice is a general Wasm
 binary encoder, decoder, or validation theorem.
 
+`src/Decode.antt` is a decoder of the binary format (Core 2, chapter 5) for
+the whole profile below. `decode-module` reads a module's bytes as the model's
+`WasmModule`, or rejects them as malformed or as a module outside the profile.
+It reads LEB128 numbers as Core does, padding included, checks that export
+names are UTF-8, and takes the type, function, export and code sections, each
+at most once and in that order; it rejects custom sections and all others. It
+is `unfoldable pub`, so a theorem in another library can compute a decoding by
+`refl` with `unfolding decode-module`. `src/Binary.antt` proves that it reads
+the answer and direct-call bytes above, for every constant in their ranges, as
+the modules that they encode. Fifteen lemmas prove that its LEB128 readers
+read back what the backend's `push_u32` and `push_i32` write: for each width
+that their contracts state, the contract's bytes, followed by anything, read as
+the number written. Lemmas on sections build on them: for the bytes of each
+clause of `write_section`'s contract, the section reads as what its contents
+reader reads from exactly the payload. Then `decodes-after-header` and
+`decodes-four-sections` decode a module made of the header and the type,
+function, export and code sections to the module of what their payloads read
+as. `src/Writer.antt` proves `decodes-module-bytes`: the bytes that the
+backend's `module_bytes` writes, as the shared spec `backend.ModuleBytes`
+states them, decode as the module of its functions, whatever their number,
+parameter counts, export names and bodies. It assumes that the counts,
+parameter counts, lengths and payload sizes are below 2^32, that the names
+are UTF-8, that each body decodes as its code and that every byte is below
+256. Function `i` then has type `i`, from its parameter count of i32s to one
+i32, with its code's locals and body, and each named function is exported
+under its name at its index. `decodes-written-module` restates it for the
+writer: if each payload is shorter than 2^32 bytes, so are the count, the
+parameter counts and the names, and the module is `written-module` of the
+parameter counts, names and codes. From `all-bytes-of-items` to
+`module-in-range`, lemmas prove that the bytes are bytes if each payload's are.
+The backend's `module_bytes` has a contract, `general`, that the bytes of each
+`Ok` that it returns are the spec's, that each payload is shorter than 2^32
+bytes, that every byte is below 256, and that the export names are UTF-8 as
+`is-utf8` reads them, since Rattle's strings are UTF-8. `compile_module` passes
+it on, for some bodies, as many as its definitions, and adds that, if those
+bodies decode as codes, `decode-module` reads its bytes as `written-module` of
+its definitions' parameter counts and export names and those codes. There is
+no general encoder, and no theorem yet that the bodies which `compile_module`
+writes decode as code that does what their MIR does.
+
 ## Supported profile and limits
 
-The model covers integer-only functions with `i32`/`i64` parameters, locals,
-and zero or one scalar result; constants; modeled integer arithmetic,
-comparisons, shifts, rotations, bit counts and conversions; direct calls;
-no-result blocks, loops and `if` arms; depth-zero static branches; return;
-`unreachable`; and function exports. Exports are represented by byte sequences;
-validation checks byte range, unique names, and function indexes, and assumes
-the names are valid UTF-8.
+The model covers integer-only functions with `i32`/`i64` parameters, locals, and
+zero or one scalar result; constants; modeled integer arithmetic, comparisons,
+shifts, rotations, bit counts and conversions; direct calls; no-result blocks,
+loops and `if` arms; branches and conditional branches to enclosing labels and
+to the function's own label; return; `unreachable`; and function exports.
+Exports are represented by byte sequences; the decoder checks that they are
+valid UTF-8, and validation checks byte range, unique names, and function
+indexes, and assumes that they are.
 
 This is deliberately not full Core 3.0 validation. It excludes floats,
-multi-value results and result-bearing control labels, indirect calls,
-`select`, `br_table`, imports, memory, tables, globals, references, and general
-binary decoding/encoding. The static control validator is conservative: labels
-must enter with an empty stack and have no results, only depth-zero branches are
-accepted, and terminal instructions must end their sequence. The interpreter
-can execute outer-depth branches, but the validator rejects them. See
-[`TESTS.md`](./TESTS.md) for checked cases, official test references, and
-explicitly unsupported cases.
+multi-value results and result-bearing control labels, indirect calls, `select`,
+`br_table`, `local.tee`, imports, memory, tables, globals, references, and
+binary encoding. For the instructions it has, the static
+control validator follows the algorithm in the appendix of the Core
+specification. Code after `unreachable`, `return` or a branch is typed on a
+stack-polymorphic stack, so popping below the values pushed since then gives any
+type. A block, loop or `if` can be entered above other values, which its body
+can't pop. `return`, and a branch to the function's own label, may leave other
+values below the result. A conditional branch to the function's label pops and
+pushes back the result. Branch depths count enclosing labels outward from the
+innermost one, and every label has its declared `[] → []` type, even when its
+body never falls through. Dead code tracks only the types pushed since it became
+dead, and a dead basic instruction is tried on them with up to two values of
+unknown type below, which is enough because no modeled basic instruction pops
+more than two. These verdicts are checked by theorems and by official test
+files, not proved equal to Core's. See [`TESTS.md`](./TESTS.md) for checked
+cases, official test runs, and explicitly unsupported cases.
 
 The nested `spec` submodule is pinned to WebAssembly/spec commit
-`9d36019973201a19f9c9ebb0f10828b2fe2374aa` (`wg-3.0`). The official reference
-interpreter and its complete `.wast` harness have not been run; the tests here
-are checked AnTT cases informed by selected official test files, not a complete
-suite pass. The specification repository's `document/` tree uses the W3C
+`9d36019973201a19f9c9ebb0f10828b2fe2374aa` (`wg-3.0`). Its OCaml reference
+interpreter isn't run here, since it needs OCaml 4.12+, dune and Menhir.
+Instead, [`official.mjs`](./official.mjs) runs the assertions of official
+`.wast` files in this model, as described in [`TESTS.md`](./TESTS.md). The
+specification repository's `document/` tree uses the W3C
 Software and Document License, and its `interpreter/` and `test/` trees use
 Apache-2.0; this model copies none of those sources. A narrow `compile_module`
 theorem proves the backend emits the shared two-function direct-call bytes for
@@ -72,3 +129,11 @@ Then, from `wasm-model`, set `ANTT_HOME` to the absolute path of the repository'
 ```sh
 ANTT_HOME=/path/to/rattle/antt /path/to/rattle/antt/target/release/antt check src --no-cache
 ```
+
+In the Rattle workspace, `//compiler/backend/wasm/model` checks the same
+sources through a link to `src`, and its `model_test` passes if they check.
+`//compiler/backend/wasm/shared-model` holds the definitions that the model and
+the backend's proofs both name. The backend's `wasm_test` rule also checks a
+theorem for each call of an emitted module in this model, and one that the
+model's decoder reads the module's bytes as the module of those theorems; see
+the [`emit` README](../rattle/compiler/backend/wasm/emit/README.md).

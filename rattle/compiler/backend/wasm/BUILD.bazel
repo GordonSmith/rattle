@@ -1,12 +1,24 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
+load("//bazel:proofs.bzl", "rattle_logic")
 load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# The compiler's logic, with the spec of the bytes that the backend writes, which the Wasm model also names, and the
+# model, so that a contract can say what the model's decoder reads them as.
+rattle_logic(
+    name = "logic",
+    base = "//compiler:front_logic",
+    libraries = {
+        "//compiler/backend/wasm/shared-model": "backend",
+        "//compiler/backend/wasm/model": "WasmModel",
+    },
+)
 
 rattle_library(
     name = "wasm",
     const_eval = True,
-    logic = "//compiler:front_logic",
+    logic = ":logic",
     threads = 8,
     unproved_tests = ["tests"],
     deps = [

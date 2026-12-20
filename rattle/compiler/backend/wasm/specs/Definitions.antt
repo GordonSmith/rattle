@@ -1,0 +1,30 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The arguments of `module_bytes` as the shared spec ModuleBytes names them.
+from Prim.Native.Nat use ℕ
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from RattleOwnership.References use RefValue
+from Rattle.wasm.types use FunctionDef
+
+-- How many parameters each function has.
+abbrev pub parameter-counts : List FunctionDef → List ℕ
+parameter-counts [] = []
+parameter-counts (definition ∷ rest) =
+    length definition.function.now.parameters ∷ parameter-counts rest
+
+-- The first number of each layout, which `module_bytes` writes as its function's parameter count.
+abbrev pub layout-counts : List (ℕ × ℕ × ℕ) → List ℕ
+layout-counts [] = []
+layout-counts (layout ∷ rest) = layout.0 ∷ layout-counts rest
+
+abbrev pub name-bytes : Option (RefValue (List ℕ)) → Option (List ℕ)
+name-bytes none = none
+name-bytes (some name) = some name.now
+
+-- The bytes of each function's export name, or `none` for one that isn't exported.
+abbrev pub export-names : List FunctionDef → List (Option (List ℕ))
+export-names [] = []
+export-names (definition ∷ rest) = name-bytes definition.export_name ∷ export-names rest

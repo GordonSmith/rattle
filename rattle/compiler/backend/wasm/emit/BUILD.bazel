@@ -19,3 +19,10 @@ rattle_binary(
         "//library/std",
     ],
 )
+
+# For wasm_test: calls.mjs runs calls of a module's exports in Node, and model.mjs writes them as theorems of the
+# AnTT Wasm model.
+exports_files([
+    "calls.mjs",
+    "model.mjs",
+])

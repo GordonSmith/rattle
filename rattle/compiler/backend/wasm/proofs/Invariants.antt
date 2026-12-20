@@ -14,9 +14,13 @@ from Rattle.mir.types use
     item-Entry as Entry_variants_, body-Statement as Statement_,
     rvalue-FunctionRef as FunctionRef_variants,
     rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
-from native.List use get_elem?
+from native.List use get_elem?, replicate
 from RattleLanguage.Target use address_space
 from RattleIntegers.Integer use floor_div, modulo, negsuc
+from backend.ModuleBytes use
+  code-entries, export-count, export-entries, index-entries, type-entries, u32-bytes
+from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-counts
+from WasmModel.Writer use names-utf8
 
 from Rattle.wasm.crate.given use module_bytes-given
 from Rattle.wasm.crate.given use compile_module-given
@@ -154,7 +158,13 @@ impl-Writer-push_i32 = record {
 abbrev pub module_bytes {𝓁} : module_bytes-given {𝓁, _}
 module_bytes = record {
   loop-definition = λ now.
-    (first second : _)
+    (layout-counts now.args.layouts.now ≡ parameter-counts now.args.definitions.now
+      → (layout-counts now.definition-iterator.right
+          ≡ parameter-counts now.definition-iterator.left)
+        × (now.types ++ type-entries (parameter-counts now.definition-iterator.left)
+          ≡ u32-bytes now.args.function_count
+            ++ type-entries (parameter-counts now.args.definitions.now)))
+    × ((first second : _)
     → now.args.function_count ≡ 2
     → length now.args.definitions.now ≡ 2
     → get_elem? now.args.definitions.now 0 ≡ Some first
@@ -170,18 +180,25 @@ module_bytes = record {
           × now.types ≡ [ 2, 0x60, 0, 1, 0x7F ])
         ⊎ (now.definition-iterator.left ≡ []
           × now.definition-iterator.right ≡ []
-          × now.types ≡ [ 2, 0x60, 0, 1, 0x7F, 0x60, 0, 1, 0x7F ])));
+          × now.types ≡ [ 2, 0x60, 0, 1, 0x7F, 0x60, 0, 1, 0x7F ]))));
   loop-types = λ now.
-    now.definition.now.function.now.parameters ≡ []
-    → (now.iterator ≡ [] × now.types ≡ now.types-initial);
+    (now.types ++ replicate (length now.iterator) 127
+      ≡ now.types-initial
+        ++ replicate (length now.definition.now.function.now.parameters) 127)
+    × (now.definition.now.function.now.parameters ≡ []
+      → (now.iterator ≡ [] × now.types ≡ now.types-initial));
   loop-index = λ now.
-    now.args.function_count ≡ 2
+    (now.index ≤ now.args.function_count
+      × now.functions ≡ u32-bytes now.args.function_count ++ index-entries 0 now.index)
+    × (now.args.function_count ≡ 2
     → ((now.index ≡ 0 × now.functions ≡ [ 2 ])
       ⊎ ((now.index ≡ 1 × now.functions ≡ [ 2, 0 ])
-        ⊎ (now.index ≡ 2 × now.functions ≡ [ 2, 0, 1 ])));
+        ⊎ (now.index ≡ 2 × now.functions ≡ [ 2, 0, 1 ]))));
   loop-export_definition = λ now.
     (now.export_count + length now.export_definition-iterator
       < address_space now.target)
+    × (now.export_count + export-count (export-names now.export_definition-iterator)
+      ≡ export-count (export-names now.args.definitions.now))
     × ((first second : _)
       → now.args.function_count ≡ 2
       → length now.args.definitions.now ≡ 2
@@ -196,7 +213,15 @@ module_bytes = record {
           ⊎ (now.export_definition-iterator ≡ []
             × now.export_count ≡ 1))));
   loop-index-2 = λ now.
-    (first second : _)
+    (now.index-iterator.count + length now.index-iterator.source
+        ≡ length now.args.definitions.now
+      × now.exports
+          ++ export-entries now.index-iterator.count (export-names now.index-iterator.source)
+        ≡ u32-bytes (export-count (export-names now.args.definitions.now))
+          ++ export-entries 0 (export-names now.args.definitions.now)
+      × (names-utf8 (export-names now.index-iterator.source)
+        → names-utf8 (export-names now.args.definitions.now)))
+    × ((first second : _)
     → now.args.function_count ≡ 2
     → length now.args.definitions.now ≡ 2
     → get_elem? now.args.definitions.now 0 ≡ Some first
@@ -211,9 +236,11 @@ module_bytes = record {
           × now.exports ≡ [ 1 ])
         ⊎ (now.index-iterator.source ≡ []
           × now.index-iterator.count ≡ 2
-          × now.exports ≡ [ 1, 4, 109, 97, 105, 110, 0, 1 ])));
+          × now.exports ≡ [ 1, 4, 109, 97, 105, 110, 0, 1 ]))));
   loop-body = λ now.
-    ((bits : ℕ) → bits < 64
+    (now.code ++ code-entries now.body-iterator
+      ≡ u32-bytes now.args.function_count ++ code-entries now.args.bodies.now)
+    × ((bits : ℕ) → bits < 64
       → now.args.function_count ≡ 2
       → now.args.bodies.now ≡ [
           [ 0, 0x41, bits, 0x0B ],
@@ -268,7 +295,10 @@ module_bytes = record {
 abbrev pub compile_module {𝓁} : compile_module-given {𝓁, _}
 compile_module = record {
   loop-definition = λ now.
-    (bits byte : ℕ)
+    (layout-counts now.layouts ++ parameter-counts now.definition-iterator
+        ≡ parameter-counts now.args.definitions.now
+      × length now.layouts + length now.definition-iterator ≡ length now.args.definitions.now)
+    × ((bits byte : ℕ)
     → (bits < 64 ⊎ (64 ≤ byte × byte < 128 × bits ≡ 4294967168 + byte))
     → (first second : _)
     → length now.args.definitions.now ≡ 2
@@ -307,9 +337,12 @@ compile_module = record {
       ⊎ ((now.definition-iterator ≡ [ second ]
             × now.layouts ≡ [ (0, 0, 0) ])
         ⊎ (now.definition-iterator ≡ []
-          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ])));
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))));
   loop-definition-2 = λ now.
-    (bits byte : ℕ)
+    (length now.function_bodies + length now.definition-iterator.left
+        ≡ length now.args.definitions.now
+      × length now.definition-iterator.left ≡ length now.definition-iterator.right)
+    × ((bits byte : ℕ)
     → (bits < 64 ⊎ (64 ≤ byte × byte < 128 × bits ≡ 4294967168 + byte))
     → (first second : _)
     → length now.args.definitions.now ≡ 2
@@ -368,7 +401,7 @@ compile_module = record {
               × now.function_bodies ≡ [
                   [ 0, 0x41, byte, 0x0B ],
                   [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
-                ])))));
+                ]))))));
 }
 
 abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}

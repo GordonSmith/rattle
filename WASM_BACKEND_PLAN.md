@@ -13,11 +13,53 @@ implemented, not that the full compiler-correctness goal is proved.
    integer operations, control, modules and direct-call execution. Its checked
    byte codecs cover two canonical module shapes; the fixed direct-call shape
    decodes, validates and executes for the full one-byte signed-LEB range
-   (`-64` through `63`). The spec reference is pinned to `wg-3.0`; a no-cache
-   check admits all 347 model declarations with no holes. Its full `.wast`
-   harness has not been run:
-   the interpreter README requires OCaml 4.12+, dune and Menhir, while this
-   environment has no `ocaml` or `dune` executable and no built interpreter.
+   (`-64` through `63`). A general decoder, `wasm-model/src/Decode.antt`,
+   reads any module of the model's profile from its bytes, and is proved to
+   read both shapes as their modules. The spec reference is pinned to
+   `wg-3.0`; a no-cache check admits all 581 model declarations with no holes.
+   Comparing the
+   control validator with wabt 1.0.36 and V8 found that it accepted five
+   invalid functions and rejected three valid ones. A `return` inside a block,
+   loop or `if` arm was checked against no result instead of the function's,
+   and a label whose body never falls through was itself treated as never
+   falling through, instead of having its declared `[] → []` type. So, for
+   example, `(func (result i32) (loop (br 0)))` was accepted. Both are fixed,
+   and nine new theorems pin the corrected verdicts; reverting any of the six
+   changed clauses fails at least one of them. The validator also accepted only
+   depth-zero branches, though the emitted scalars module branches to outer
+   labels (`br 2`, `br 6`). Branch depths now count enclosing labels outward,
+   as in Core and as the interpreter already resolved them. Six more theorems
+   cover branches to outer blocks and loops, including from an `if` arm, and a
+   branch past the outermost label; four mutations of the new clause each fail
+   at least one of them. The validator also rejected valid Core code: code
+   after `unreachable`, `return` or a branch, labels entered above other
+   values, a `return` above other values, and branches to the function's own
+   label. It now follows the algorithm in Core's validation appendix for the
+   modeled instructions, threading a flag like Core's unreachable flag, and the
+   interpreter's `return` and function-label branches keep only the result
+   values, as in Core. Nineteen validation theorems pin verdicts that wabt
+   1.0.36 and V8 share; two control-step theorems and four `run-export`
+   theorems cover the new execution paths, and the `run-export` results match
+   V8 and `wasm-interp`. Each of 20 mutations of the new clauses fails at least
+   one theorem. `run-export` validates a module, starts an export and runs it
+   for a bounded number of steps; it is `unfoldable pub`, so other libraries
+   compute whole runs by `refl`. The pinned OCaml reference interpreter is
+   still not run: its README requires OCaml 4.12+, dune and Menhir, and this
+   environment has no `ocaml` or `dune` executable. Instead,
+   `wasm-model/official.mjs` runs official `.wast` assertions in the model,
+   through wabt's `wast2json` and the unproved `emit/model.mjs`, and checks
+   `model.mjs`'s decoding with the model's decoder. On 30 integer, control,
+   call and binary-format files, it passes 1,524 assertions, validates 39
+   modules and 15 slices, and rejects 133 invalid modules and 877 malformed
+   ones with no disagreement. The model's decoder reads 172 whole modules as
+   `model.mjs` does, and rejects the 455 that `model.mjs` can't decode. It
+   counts, without running, the 1,284 assertions, 47 modules and 393 invalid
+   modules that reach features outside the model. Each of 40 mutations of the
+   decoder fails at least one of its theorems. `br_if.wast` uses typed
+   references that wabt 1.0.36's `wast2json`
+   can't read. Before the validator followed Core, the model rejected the
+   `unreachable.wast`, `unwind.wast` and `return.wast` slices. These runs are
+   tests, not certificates; `wasm-model/TESTS.md` has the per-file counts.
 3. **In progress — connect compiler output to the model.** The backend now
    models the writer as its emitted byte list and proves contracts for module
    headers, byte/slice appends, and finishing the writer. Successful section
@@ -132,6 +174,27 @@ implemented, not that the full compiler-correctness goal is proved.
    execution proofs through the shared `direct-call-bytes` definition. This
    remains a fixed direct-call fixture, not general MIR-to-Wasm behavioral
    preservation or a general module validity theorem.
+   The model's general decoder, `wasm-model/src/Decode.antt`, reads LEB128
+   numbers as Core does, checks that export names are UTF-8, and takes the
+   type, function, export and code sections in order; it rejects other
+   sections, including custom ones, and other types and instructions.
+   `Binary.antt` proves that it reads the answer bytes and the direct-call
+   bytes, for every constant in their ranges, as the modules whose validation
+   and execution are proved, so the compiler-output theorems above reach it.
+   Fifteen lemmas of `Decode.antt` prove that its LEB128 readers read back
+   what `push_u32` and `push_i32` write: for each width that their contracts
+   state, the contract's bytes, followed by anything, read as the number
+   written. Lemmas on sections and modules build on them: what
+   `write_section` writes, for each width of its contract, reads as the
+   section of its payload, and the header and four sections decode to the
+   module of what their payloads read as. `Writer.antt` proves that it reads
+   the bytes which the shared spec `backend.ModuleBytes` says `module_bytes`
+   writes, for any functions, as their module, and `module_bytes`'s `general`
+   contract proves that it writes those bytes. `compile_module`'s `general`
+   contract proves that the decoder reads its output as the module of its
+   definitions' types and export names and the codes that its bodies decode
+   as. No theorem yet says that those bodies decode, as code that does what
+   their MIR does (TODO 4).
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits. The
@@ -140,14 +203,125 @@ implemented, not that the full compiler-correctness goal is proved.
    simulation. `rattle/compiler/mir/specs/Bodies.antt` maps MIR bodies and
    statements to `RattleLanguage.Syntax`; `rattle/logic/semantics/denotation/src/Denotation.antt`
    gives that syntax a computation-tree denotation. The Wasm model instead
-   defines and executes its own instruction and control-state semantics, and
-   `wasm-model/src/Binary.antt` decodes only fixed answer/direct-call module
-   shapes. Its direct-call slice covers the full one-byte signed-LEB range,
-   while its answer slice remains `[0, 63]`; the compiler-output theorem now
-   matches the full direct-call slice. A proved refinement relation across those
-   representations, plus broader byte decoder/encoder correspondence for the
-   supported subset, remains necessary before claiming broader preservation or
-   generated module validity.
+   defines and executes its own instruction and control-state semantics.
+   `wasm-model/src/Binary.antt` decodes fixed answer/direct-call module
+   shapes, and `wasm-model/src/Decode.antt` decodes any module of the model's
+   profile; `Binary.antt` proves that the two agree on both shapes. Its
+   direct-call slice covers the full one-byte signed-LEB range, while its
+   answer slice remains `[0, 63]`; the compiler-output theorem now matches the
+   full direct-call slice. A proved refinement relation across those
+   representations, plus a theorem that the general decoder reads each
+   supported `compile_module` output as the intended module, remains necessary
+   before claiming broader preservation or generated module validity.
+   Partly done for that theorem: `Decode.antt` proves that `read-unsigned 32`
+   reads each of the five widths of `push_u32`'s contract, and
+   `read-signed (2 ^ 32) 32` each of the ten widths of `push_i32`'s, as the
+   number written, whatever bytes follow; a width's lower bound isn't needed,
+   since padded numbers read the same. The contracts' bytes are copied as they
+   are, except that a negative `push_i32` value is stated as `negsuc n`, with
+   the bytes that its `modulo` and `floor_div` reduce to, and reads as the
+   word `4294967295 - n`. Each of 14 mutations of these statements (a bound,
+   a byte, the width, the modulus or the result) is refused. A scratch library
+   that mounted both `RattleIntegers` and the model restated all ten
+   `push_i32` clauses with the contract's own ℤ hypotheses and terms, read as
+   `modulo value 4294967296`, and proved them from these lemmas; it is not
+   kept, since the model mounts no Rattle library. The backend crate's
+   `logic` target, which mounts the model beside Rattle's libraries, is now
+   such a library. On the decoder's
+   side, sections and modules are now done too. `reads-section` proves that
+   a section whose size bytes read as its payload's length reads as what its
+   contents reader reads from exactly the payload, and six lemmas give that
+   for the bytes of each clause of `write_section`'s contract, the
+   `[ id, 128, 1 ]` one included. `decodes-after-header` and
+   `decodes-four-sections` prove that the header, then the type, function,
+   export and code sections, decode to the module of what their payloads
+   read as, if each size reads as its payload's length and each payload reads
+   to its end. Each of 24 mutations of these ten statements is refused, and a
+   test decodes a module whose code section's size takes two bytes by these
+   lemmas and the LEB ones alone, with no reader unfolded. The payloads are
+   done as well. The shared spec
+   `rattle/compiler/backend/wasm/shared-model/src/ModuleBytes.antt` states
+   the bytes that `module_bytes` writes for any functions, from each one's
+   parameter count, export name or none, and body: `push_u32`'s bytes for
+   each width of its contract, and each section as `write_section` writes
+   it, in the writer's order. `wasm-model/src/Writer.antt` proves
+   `decodes-module-bytes`. If there are as many parameter counts, names and
+   bodies as functions; the number of functions, each parameter count, and
+   the length of each name, body and payload are below 2^32; the names are
+   UTF-8; each body decodes as its code; and every byte is below 256: then
+   those bytes decode as the module in which function `i` has type `i`, from
+   its parameter count of i32s to one i32, with its code's locals and body,
+   and each named function is exported under its name at its index. Its
+   lemmas read each part on the way, from `push_u32`'s bytes to each
+   section's vector. Two tests tie it to the backend. The bytes that
+   `module_bytes`'s contract states for the direct-call fixture are
+   `module-bytes` of its two functions, for every immediate, and for each
+   immediate below 64 the theorem decodes them as
+   `emitted-direct-call-module`, as `Binary.antt` computes directly. A
+   function of 200 parameters takes the two-byte widths. Each of 58
+   mutations, of the theorem, its lemmas, the spec and the tests, makes a
+   statement false, and is refused at that statement. `module_bytes` now has
+   a general contract, `general`: if the first number of each layout is its
+   definition's parameter count, the bytes of any `Ok` that it returns are
+   `module-bytes` of the number of functions, the definitions' parameter
+   counts and export names, and the bodies. The backend's
+   `specs/Definitions.antt` reads those counts and names from the
+   definitions. The crate's `logic` target mounts the shared spec as
+   `backend` and the model, whose library is now named `WasmModel`, under
+   that name, so the contract imports `backend.ModuleBytes`, and it and
+   `decodes-module-bytes` name one definition.
+   Under it, `push_u32` states its bytes as the spec's `u32-bytes` of any
+   value, and `write_section`, when it returns `Ok`, that the payload is
+   shorter than 2^32 bytes and that it wrote the spec's `section-bytes`.
+   Each of `module_bytes`'s six loops has an invariant that what it has
+   written, followed by the spec's entries for the elements still to come,
+   is the spec's whole payload; they are proved in `proofs/Lib.antt`, with
+   lemmas in `proofs/Writing.antt`, beside the fixture invariants. The
+   proof-gated build refuses a spec whose export section has id 8, and a
+   body that writes 0x7E (i64) for each parameter, which the fixtures, whose
+   functions take no parameters, never reach. `compile_module` passes it on
+   in its own `general` contract: the bytes of any `Ok` that it returns are
+   `module-bytes` of the number of its definitions, their parameter counts
+   and export names, and some bodies, as many as the definitions. Its
+   layouts loop has an invariant that the layouts' parameter counts,
+   followed by those of the definitions still to come, are the definitions',
+   with `layout-counts-snoc` in `proofs/Writing.antt` for each step. Its
+   bodies loop has one that the bodies and the definitions still to come
+   number as many as the definitions. The proof-gated build refuses the
+   contract with one function too many, and with one body too many. The
+   decoding of each supported `compile_module` output is now proved too, but
+   for one hypothesis. `module_bytes`'s `general` adds that each payload is
+   shorter than 2^32 bytes, from `write_section`, and that every byte of the
+   module is below 256: each payload is a `&[u8]`, whose facts bound its
+   items, and the model's `all-bytes-of-items`, `u32-bytes-in-range`,
+   `section-in-range` and `module-in-range` lift that to the module. It also
+   adds that the export names are UTF-8 as the model reads them
+   (`names-utf8`). Rattle's `&str` facts give only a name's length, but
+   `as_bytes` ensures `IsUtf8`, and the exports loop calls it on each name.
+   The loop's invariant carries that, if the names of the definitions still
+   to come are UTF-8, so are all of them. In `proofs/Writing.antt`,
+   `passes-utf8` proves that Rattle's own test of UTF-8, which core's
+   `test_in` derives from `IsUtf8`, passes only bytes that the model's
+   `utf8-from` takes, since both read the same ranges from a character's
+   first byte. The model's `decodes-written-module` derives the other bounds
+   of `decodes-module-bytes` from the payloads' (the count from the function
+   section's, each parameter count from the type section's and each name's
+   length from the export section's), and states the module as
+   `written-module` of the parameter counts, names and codes.
+   `compile_module`'s `general` adds, for the bodies of its bytes equation,
+   that if each body decodes as its code (`bodies-decode`), `decode-module`
+   reads its bytes as `written-module` of the definitions' parameter counts
+   and export names and those codes. It shares the bodies with the bytes
+   equation, since a separate claim about some bodies would hold of bodies
+   that never decode. The proof-gated build refuses the contract with the
+   list of codes repeated, and `module_bytes`'s with a byte 256 after the
+   module. It refuses `passes-utf8` with each continuation byte's lower
+   bound one higher, and an exports invariant that the names are UTF-8
+   before the loop has read any, at the loop's start. The model refuses
+   `all-bytes-of-items` for items below 257 and `u32-bytes-in-range` for
+   values below 2^37. The hypothesis remains open: each body that
+   `emit_function_body` writes must decode as code that does what its MIR
+   does, which is the general preservation proof above.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
@@ -189,15 +363,32 @@ implemented, not that the full compiler-correctness goal is proved.
    `+` under `requires`, a `while` loop, signed `/` and `%`, `wrapping_shl`,
    `cast_unsigned`, `wrapping_neg`, unsigned division and comparison, bitwise
    operations, signed right shift, and a labeled exit from a nested loop),
-   validates it with `wasm-validate`, runs 40 calls with `wasm-interp`, including
-   i32 extrema, `MIN / 2`, negative remainders, shift counts above 31, and
-   nested-loop exit paths, and diffs them against both a native Rattle program
-   making the same calls and hand-written results. It also checks that `widen`
+   validates it with `wasm-validate`, checks that exactly those 18 functions are
+   exported, in order, and runs the same 44 calls in two independent engines,
+   wabt's `wasm-interp` and V8 in Node 22 (`emit/calls.mjs`). The calls include
+   i32 extrema, `MIN / 2`, `-1 / 2`, negative remainders including `MIN % 7`,
+   shift counts of 32 and above, and nested-loop exit paths. Both engines'
+   results are diffed against a native Rattle program making the same calls,
+   and wabt's against hand-written results. It also checks that `widen`
    (a `u64` result), `narrow` (u8 parameters/results), `unit` (a unit result), a
    module containing an unsupported function, and a missing function are
-   refused with no module. A changed expected value and a changed native call
-   each made the test fail. The `.wast` reference-interpreter harness is still
-   blocked on OCaml, dune and Menhir.
+   refused with no module. A changed expected value, a changed native call and
+   a changed V8 result each made the test fail. The same module also runs in
+   the AnTT model: `emit/model.mjs` decodes it into the model's terms and
+   writes a theorem for each of the 44 calls, that the model validates the
+   module and ends the call with the native result within 3,000,000 steps, and
+   `antt` must check them all (`sum_to 100000` takes about 2.5 million steps).
+   A changed result makes `antt` refuse that call's theorem. In Bazel,
+   `//compiler/backend/wasm/model:model_test` checks every model theorem, and
+   `//compiler/backend/wasm/shared-model` checks the definitions that the
+   backend proofs share with it. `model.mjs` is unproved, but its decoding is
+   checked: it also writes the module's bytes and a theorem, `emitted-decodes`,
+   that the model's decoder reads them as the terms of the call theorems, and
+   the test fails without it. That those bytes are the emitted module's, which
+   `model.mjs` copies, is unchecked, and the theorems say only what the model
+   does on these calls. The OCaml
+   reference interpreter is still blocked on OCaml, dune and Menhir; official
+   `.wast` assertions run in the model instead (see TODO 2).
    Compile a real Rattle source program through the target, execute its output
    in an independent Wasm engine, run the relevant reference tests and native
    regressions, and verify unsupported cases fail explicitly.
@@ -314,6 +505,11 @@ Primary references:
 - Add relevant official scalar, control-flow, call and validation cases, including
   invalid modules; report unsupported official tests explicitly.
 - Keep host imports, WASI and the Component Model out of this first model.
+- Status: `run-export` is the executable runner, and its `execution-advanced`
+  result for exhausted steps decides nothing. `wasm-model/official.mjs` runs
+  the assertions, invalid modules and malformed modules of 30 official files
+  in the model, checks `model.mjs`'s decoding with the model's decoder, and
+  counts unsupported ones by reason (TODO 2).
 
 ### 4. Implement direct code generation and binary encoding
 
@@ -346,6 +542,26 @@ Primary references:
   the latter requires the complete scoped theorem, not only operation lemmas.
 - Document interpreter/engine and proof-kernel assumptions; the x86 theorem is
   unchanged and does not certify the new output.
+- Status: `//compiler/backend/wasm/model:model_test` and
+  `//compiler/backend/wasm/shared-model:shared-model_test` fail on any
+  unadmitted model declaration, as the backend's proof-gated builds do on
+  unchecked obligations. The scalars module's model theorems and the official
+  runs check `model.mjs`'s decoding with the model's decoder, but depend on its
+  unproved copy of each module's bytes and, for slices, on its unchecked
+  slicing, so they are tests, not certificates. The model's decoder is proved
+  to read back every LEB128 width that `push_u32`'s and `push_i32`'s contracts
+  state, and every width of `write_section`'s, and to decode the header and
+  four sections from what their payloads read as. It is also proved to decode
+  the bytes that the shared spec of `module_bytes` states, for any functions,
+  as their module, and `module_bytes`'s `general` contract proves that it
+  writes those bytes when each layout gives its definition's parameter count.
+  `compile_module`'s `general` contract passes that on, with as many bodies as
+  definitions, and proves that the model's `decode-module` reads its bytes as
+  the module of the definitions' parameter counts and export names and the
+  bodies' codes, if each body decodes as its code. The bounds and byte range
+  come from the writer's contracts and the slices' facts, and the names' UTF-8
+  from `as_bytes`. Each body's decoding needs general preservation, which
+  remains open (TODO 4).
 
 ### 6. Integrate compiler, Bazel and bindgen tooling
 
@@ -379,16 +595,18 @@ Primary references:
 - Publish fork commits before updating the parent submodule pin. Preserve the
   independent wit-bindgen staged changes and avoid unrelated cleanup.
 
-The source-to-Wasm differential test currently covers the supported i32/u32
-profile's wrapping arithmetic, strict addition under its precondition, signed
-and unsigned division/comparison, bitwise operations, shifts, one
-same-width signedness conversion, boolean results, direct calls, branches,
-loops and nested exits. It explicitly rejects u8, u64 and unit-return
-functions. Saturating casts, a broader conversion matrix, an AnTT-model
-differential run, narrow-width normalization, module validity beyond the
-independent engine's validator, and a pinned Core 3.0 reference-interpreter run
-remain open; the present results are not a complete supported-profile
-verification.
+The source-to-Wasm differential test runs each call in two independent engines,
+wabt's interpreter and V8, and in the AnTT model, and currently covers the
+supported i32/u32 profile's wrapping arithmetic, strict addition under its
+precondition, signed and unsigned division/comparison, bitwise operations,
+shifts, one same-width signedness conversion, boolean results, direct calls,
+branches, loops and nested exits. It explicitly rejects u8, u64 and unit-return
+functions. Saturating casts, a broader conversion matrix, narrow-width
+normalization, module validity beyond the independent engine's validator, and a
+pinned Core 3.0 reference-interpreter run remain open. Official `.wast`
+assertions run in the AnTT model instead, through an unproved translator whose
+decoding the model's decoder checks; the present results are not a complete
+supported-profile verification.
 
 ## Deferred expansion
 

@@ -1,0 +1,186 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the shared spec ModuleBytes says that `push_u32` writes, by width, how each step of
+-- `module_bytes`'s loops extends the bytes that the spec gives, and why the model reads each export
+-- name that it writes.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from native.List use length, replicate
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌≡◌
+from RattleOwnership.References use RefValue
+from Rattle.core.specs.Lemmas.Text.Str use test_in
+from Rattle.core.specs.Text.Str use following, highest_after, lowest_after, passes
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.wasm.specs.Definitions use
+  export-names, layout-counts, name-bytes, parameter-counts
+from Rattle.wasm.types use FunctionDef
+from backend.ModuleBytes use
+  code-entries, code-payload, export-count, export-entries, export-payload, function-payload,
+  index-entries, module-bytes, section-bytes, type-entries, type-payload, u32-bytes
+from WasmModel.Decode use decode-module, is-utf8, utf8-from
+from WasmModel.Writer use names-utf8
+
+pub u32-bytes-one : (value : ℕ) → value < 128 → u32-bytes value ≡ [ value ]
+unfolding u32-bytes
+u32-bytes-one value below = grind
+
+pub u32-bytes-two : (value : ℕ) → 128 ≤ value → value < 16384
+    → u32-bytes value ≡ [ value % 128 + 128, value / 128 ]
+unfolding u32-bytes
+u32-bytes-two value low high = grind
+
+pub u32-bytes-three : (value : ℕ) → 16384 ≤ value → value < 2097152
+    → u32-bytes value ≡ [ value % 128 + 128, value / 128 % 128 + 128, value / 16384 ]
+unfolding u32-bytes
+u32-bytes-three value low high = grind
+
+pub u32-bytes-four : (value : ℕ) → 2097152 ≤ value → value < 268435456
+    → u32-bytes value
+      ≡ [ value % 128 + 128, value / 128 % 128 + 128, value / 16384 % 128 + 128,
+          value / 2097152 ]
+unfolding u32-bytes
+u32-bytes-four value low high = grind
+
+pub u32-bytes-five : (value : ℕ) → 268435456 ≤ value
+    → u32-bytes value
+      ≡ [ value % 128 + 128, value / 128 % 128 + 128, value / 16384 % 128 + 128,
+          value / 2097152 % 128 + 128, value / 268435456 ]
+unfolding u32-bytes
+u32-bytes-five value low = grind
+
+-- One more 0x7F for a parameter.
+pub replicate-step : (types : List ℕ) (count : ℕ)
+    → types ++ [ 127 ] ++ replicate count 127 ≡ types ++ replicate (suc count) 127
+unfolding replicate
+replicate-step types count = grind (append_assoc)
+
+-- A function type, in the order in which `module_bytes` writes its bytes.
+pub type-entries-step : (types : List ℕ) (count : ℕ) (rest : List ℕ)
+    → types ++ [ 96 ] ++ u32-bytes count ++ replicate count 127 ++ [ 1 ] ++ [ 127 ]
+        ++ type-entries rest
+      ≡ types ++ type-entries (count ∷ rest)
+unfolding type-entries
+type-entries-step types count rest = grind (append_assoc)
+
+-- One more function's type index.
+pub index-entries-snoc : (start count : ℕ)
+    → index-entries start (suc count) ≡ index-entries start count ++ u32-bytes (start + count)
+unfolding index-entries
+index-entries-snoc start zero = grind (append-nil)
+index-entries-snoc start (suc count) = grind (index-entries-snoc (suc start) count, append_assoc)
+
+-- A function with an export name counts, by what `is_some` says of the name.
+pub export-count-named : (name : Option (RefValue (List ℕ))) (rest : List (Option (List ℕ)))
+    → elim name [ some _ ↦ true | none ↦ false ] ≡ true
+    → export-count (name-bytes name ∷ rest) ≡ suc (export-count rest)
+unfolding export-count
+export-count-named none rest is = absurd (false≢true is)
+export-count-named (some name) rest is = refl
+
+pub export-count-unnamed : (name : Option (RefValue (List ℕ))) (rest : List (Option (List ℕ)))
+    → elim name [ some _ ↦ true | none ↦ false ] ≡ false
+    → export-count (name-bytes name ∷ rest) ≡ export-count rest
+unfolding export-count
+export-count-unnamed none rest is = refl
+export-count-unnamed (some name) rest is = absurd (false≢true (sym is))
+
+-- A function without an export name writes no export.
+pub export-entries-unnamed :
+    (index : ℕ) (name : Option (RefValue (List ℕ))) (rest : List (Option (List ℕ)))
+    → name ≡ none
+    → export-entries index (name-bytes name ∷ rest) ≡ export-entries (suc index) rest
+unfolding export-entries
+export-entries-unnamed index name rest is = rw is refl
+
+-- An export, in the order in which `module_bytes` writes its bytes.
+pub export-entries-named :
+    (exports : List ℕ) (index : ℕ) (option : Option (RefValue (List ℕ)))
+    (name : RefValue (List ℕ)) (rest : List (Option (List ℕ)))
+    → option ≡ some name
+    → exports ++ u32-bytes (length name.now) ++ name.now ++ [ 0 ] ++ u32-bytes index
+        ++ export-entries (suc index) rest
+      ≡ exports ++ export-entries index (name-bytes option ∷ rest)
+unfolding export-entries
+export-entries-named exports index option name rest is = rw is (grind (append_assoc))
+
+-- A code entry, in the order in which `module_bytes` writes its bytes.
+pub code-entries-step : (code body : List ℕ) (rest : List (List ℕ))
+    → code ++ u32-bytes (length body) ++ body ++ code-entries rest
+      ≡ code ++ code-entries (body ∷ rest)
+unfolding code-entries
+code-entries-step code body rest = grind (append_assoc)
+
+-- The module, from what each section's payload is.
+pub module-bytes-is :
+    (count : ℕ) (parameters : List ℕ) (names : List (Option (List ℕ))) (bodies : List (List ℕ))
+    (types functions exports code : List ℕ)
+    → types ≡ u32-bytes count ++ type-entries parameters
+    → functions ≡ u32-bytes count ++ index-entries 0 count
+    → exports ≡ u32-bytes (export-count names) ++ export-entries 0 names
+    → code ≡ u32-bytes count ++ code-entries bodies
+    → [ 0, 97, 115, 109, 1, 0, 0, 0 ] ++ section-bytes 1 types ++ section-bytes 3 functions
+        ++ section-bytes 7 exports ++ section-bytes 10 code
+      ≡ module-bytes count parameters names bodies
+unfolding module-bytes type-payload function-payload export-payload code-payload
+module-bytes-is count parameters names bodies types functions exports code
+    types-is functions-is exports-is code-is =
+  rw (types-is, functions-is, exports-is, code-is) refl
+
+-- What a layout that `compile_module` pushes adds to the counts of its layouts.
+pub layout-counts-snoc : (layouts : List (ℕ × ℕ × ℕ)) (layout : ℕ × ℕ × ℕ)
+    → layout-counts (layouts ++ [ layout ]) ≡ layout-counts layouts ++ [ layout.0 ]
+layout-counts-snoc [] layout = grind
+layout-counts-snoc (first ∷ rest) layout = grind (layout-counts-snoc rest layout)
+
+-- `compile_module` has a parameter count and an export name for each definition.
+pub parameter-counts-length : (definitions : List FunctionDef)
+    → length (parameter-counts definitions) ≡ length definitions
+parameter-counts-length [] = refl
+parameter-counts-length (definition ∷ rest) = grind (parameter-counts-length rest)
+
+pub export-names-length : (definitions : List FunctionDef)
+    → length (export-names definitions) ≡ length definitions
+export-names-length [] = refl
+export-names-length (definition ∷ rest) = grind (export-names-length rest)
+
+both-true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both-true true b is = (refl, is)
+both-true false b is = absurd (false≢true is)
+
+-- Rattle's test of UTF-8 passes only bytes that the model's reader of names takes. From a
+-- character's first byte both read how many bytes follow it and in what range the next one lies.
+pub passes-utf8 : (bytes : List ℕ) (count previous : ℕ)
+    → passes bytes count previous ≡ true
+    → utf8-from count (lowest_after previous) (highest_after previous) bytes ≡ true
+unfolding decode-module
+passes-utf8 [] zero previous passed = refl
+passes-utf8 [] (suc count) previous passed = grind
+passes-utf8 (byte ∷ rest) zero previous passed =
+  let parts = both-true _ _ passed in
+  grind (parts.0, passes-utf8 rest (following byte) byte parts.1)
+passes-utf8 (byte ∷ rest) (suc count) previous passed =
+  let rest-passed : passes rest count byte ≡ true = grind (passed) in
+  grind (passed, passes-utf8 rest count byte rest-passed)
+
+-- The bytes of a `str`, which Rattle keeps UTF-8, are a name that the model reads.
+pub utf8-of-str : (bytes : List ℕ) → IsUtf8 bytes → is-utf8 bytes ≡ true
+unfolding decode-module
+utf8-of-str bytes utf8 = passes-utf8 bytes 0 0 (test_in {bytes = bytes} utf8)
+
+-- What each function's export name adds to the names that the model reads.
+pub names-utf8-named : (option : Option (RefValue (List ℕ))) (name : RefValue (List ℕ))
+    (rest : List (Option (List ℕ)))
+    → option ≡ some name
+    → IsUtf8 name.now
+    → names-utf8 rest
+    → names-utf8 (name-bytes option ∷ rest)
+names-utf8-named option name rest is utf8 names = rw is (utf8-of-str name.now utf8, names)
+
+pub names-utf8-unnamed : (option : Option (RefValue (List ℕ))) (rest : List (Option (List ℕ)))
+    → option ≡ none
+    → names-utf8 rest
+    → names-utf8 (name-bytes option ∷ rest)
+names-utf8-unnamed option rest is names = rw is names

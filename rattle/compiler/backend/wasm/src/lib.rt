@@ -16,6 +16,23 @@ ghost { from RattleGenerated.Logic use natural };
 ghost { from Rattle.core.specs.Numbers.Int use signed };
 ghost { from Rattle.wasm.specs.DirectCallBytes use direct-call-bytes as direct_call_bytes };
 ghost {
+    from backend.ModuleBytes use
+        code-payload as code_payload, export-payload as export_payload,
+        function-payload as function_payload, module-bytes as module_bytes_of,
+        section-bytes as section_bytes, type-payload as type_payload, u32-bytes as u32_bytes
+};
+ghost { from WasmModel.Decode use Code, all-bytes as all_bytes, decode-module as decode_module };
+ghost { from WasmModel.Machine use accepted };
+ghost {
+    from WasmModel.Writer use
+        bodies-decode as bodies_decode, names-utf8 as names_utf8, written-module as written_module
+};
+ghost {
+    from Rattle.wasm.specs.Definitions use
+        export-names as export_names, layout-counts as layout_counts,
+        parameter-counts as parameter_counts
+};
+ghost {
     from Rattle.mir.types use
         item-Entry as Entry_variants_, body-Statement as Statement_,
         rvalue-FunctionRef as FunctionRef_variants,
@@ -119,6 +136,7 @@ impl Writer {
                     value / 16384 % 128 + 128, value / 2097152 % 128 + 128,
                     value / 268435456 ]
         }
+        ensures written { self.new ≡ self.old ++ u32_bytes value }
     {
         if value < 128 {
             self.push_u32_single_byte(value);
@@ -296,6 +314,11 @@ impl Writer {
                         length payload.now / 2097152 % 128 + 128,
                         length payload.now / 268435456 ] ++ payload.now)
         }
+        ensures written {
+            result ≡ Ok tt
+            → length payload.now < 4294967296
+            × self.new ≡ self.old ++ section_bytes id payload.now
+        }
     {
         let length = match u32::try_from(payload.len()) {
             Ok(length) => length,
@@ -445,6 +468,20 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             (Statement_.Return (Operand_.Copy 0))
             call-rest []
         → result ≡ Ok (direct_call_bytes byte)
+    }
+    ensures general {
+        (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bodies : List (List ℕ))
+            × length bodies ≡ length definitions.now
+            × bytes ≡ module_bytes_of (length definitions.now) (parameter_counts definitions.now)
+                (export_names definitions.now) bodies
+            × ((codes : List Code)
+                → bodies_decode bodies codes
+                → decode_module bytes
+                    ≡ accepted
+                        (written_module (parameter_counts definitions.now)
+                            (export_names definitions.now) codes))
     }
 {
     if definitions.is_empty() {
@@ -1995,6 +2032,19 @@ fn module_bytes(
             [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
         ]
         → result ≡ Ok (direct_call_bytes byte)
+    }
+    ensures general {
+        layout_counts layouts.now ≡ parameter_counts definitions.now
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of function_count (parameter_counts definitions.now)
+                (export_names definitions.now) bodies.now)
+            × length (type_payload function_count (parameter_counts definitions.now)) < 4294967296
+            × length (function_payload function_count) < 4294967296
+            × length (export_payload (export_names definitions.now)) < 4294967296
+            × length (code_payload function_count bodies.now) < 4294967296
+            × all_bytes bytes ≡ true
+            × names_utf8 (export_names definitions.now)
     }
 {
     let mut module = Writer::module();

@@ -31,17 +31,39 @@ function if one isn't there.
 ## Tests
 
 `wasm_test` in [defs.bzl](defs.bzl) runs a script with the sources of a crate,
-`listing`, `wasm_emit` and a native program. [tests/scalars](tests/scalars) makes
-a module of 18 functions, validates it, and runs 40 calls in wabt's
-`wasm-interp`, another implementation of Wasm. The supported examples cover
-arithmetic, signedness, bitwise operations, shifts, branches, direct calls,
-loops and nested exits. Each result must match both the same call in native
-Rattle and the script's expected output. It also checks that u8, u64 and unit
-functions, a module containing an unsupported function, and a missing function
-fail without writing a module. It needs wabt on the `PATH`, so it's `manual`:
+`listing`, `wasm_emit`, a native program, [calls.mjs](calls.mjs),
+[model.mjs](model.mjs), `antt` and the
+[AnTT Wasm model](../../../../../wasm-model). [tests/scalars](tests/scalars)
+makes a module of 18 functions, validates it, checks that it exports just those
+functions, in order, and runs 44 calls in two other implementations of Wasm:
+wabt's `wasm-interp`, and V8 in Node, through `calls.mjs`. The supported
+examples cover arithmetic, signedness, bitwise operations, shifts, branches,
+direct calls, loops and nested exits. Each engine's results must match the same
+calls in native Rattle, and wabt's must match the script's expected output. Then
+`model.mjs` decodes the module into the model's terms and writes a theorem for
+each call: that the model validates the module and ends the call with the native
+program's result within 3,000,000 steps. It also writes the module's bytes and a
+theorem, `emitted-decodes`, that the model's own decoder, `decode-module`, reads
+them as those terms. `antt` must check them all; `sum_to 100000` takes about
+2.5 million steps. It also checks that u8, u64 and
+unit functions, a module containing an unsupported function, and a missing
+function fail without writing a module. It needs wabt and `node` on the `PATH`,
+so it's `manual`:
 
 ```sh
 bazelisk test //compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test
 ```
 
-These are tests, not proofs that the module does what the source does.
+These are tests, not proofs that the module does what the source does. `antt`
+checks the decoding, but not that the bytes in the theorem are those of the
+module, which `model.mjs` copies into it; and each theorem says only what the
+model does with the module on one call.
+
+`model.mjs --slice` writes only the functions that the calls reach, and skips
+each call that reaches what the model doesn't have. Its decoding of the slice
+isn't checked; instead, when the whole module isn't the model's, a theorem,
+`emitted-does-not-decode`, says that `decode-module` rejects its bytes. Given a
+line `undecodable` instead of calls, `model.mjs` writes only the bytes and that
+theorem. The model's [official.mjs](../../../../../wasm-model/official.mjs) uses
+both for official test modules, which mix in features that the model lacks, and
+for malformed ones.

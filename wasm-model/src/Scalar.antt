@@ -80,7 +80,7 @@ rotr {w} value count =
     let amount = shift-amount count in
     normalize w (value.0 / (2 ^ amount) + (value.0 % (2 ^ amount)) * 2 ^ (width w - amount))
 
-pub count-leading-zeros-from : ℕ → ℕ → ℕ
+unfoldable pub count-leading-zeros-from : ℕ → ℕ → ℕ
 count-leading-zeros-from zero _ = 0
 count-leading-zeros-from (suc bits) value =
     cond (ltb value (2 ^ bits)) (suc (count-leading-zeros-from bits value))
@@ -89,7 +89,7 @@ count-leading-zeros-from (suc bits) value =
 unfoldable pub count-leading-zeros : {w : Width} → Word w → ℕ
 count-leading-zeros {w} value = count-leading-zeros-from (width w) value.0
 
-pub count-trailing-zeros-from : ℕ → ℕ → ℕ
+unfoldable pub count-trailing-zeros-from : ℕ → ℕ → ℕ
 count-trailing-zeros-from zero _ = 0
 count-trailing-zeros-from (suc bits) value =
     cond (eqb (value % 2) 0) (suc (count-trailing-zeros-from bits (value / 2))) 0
@@ -97,7 +97,7 @@ count-trailing-zeros-from (suc bits) value =
 unfoldable pub count-trailing-zeros : {w : Width} → Word w → ℕ
 count-trailing-zeros {w} value = count-trailing-zeros-from (width w) value.0
 
-pub count-ones-from : ℕ → ℕ → ℕ
+unfoldable pub count-ones-from : ℕ → ℕ → ℕ
 count-ones-from zero _ = 0
 count-ones-from (suc bits) value = value % 2 + count-ones-from bits (value / 2)
 

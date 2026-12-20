@@ -41,9 +41,12 @@ fn main() -> ExitCode {
     }
     call(&mut lines, "halve", &[4294967289], scalars::halve(-7) as u32);
     call(&mut lines, "halve", &[2147483648], scalars::halve(i32::MIN) as u32);
+    call(&mut lines, "halve", &[4294967295], scalars::halve(-1) as u32);
     call(&mut lines, "remainder", &[4294967286], scalars::remainder(-10) as u32);
+    call(&mut lines, "remainder", &[2147483648], scalars::remainder(i32::MIN) as u32);
     call(&mut lines, "shift", &[1, 33], scalars::shift(1, 33));
     call(&mut lines, "shift", &[3, 31], scalars::shift(3, 31));
+    call(&mut lines, "shift", &[1, 32], scalars::shift(1, 32));
     call(&mut lines, "reinterpret", &[4294967295], scalars::reinterpret(-1));
     call(&mut lines, "negate", &[2147483648], scalars::negate(i32::MIN) as u32);
     call(&mut lines, "negate", &[5], scalars::negate(5) as u32);
@@ -63,6 +66,8 @@ fn main() -> ExitCode {
     call(&mut lines, "nested_exit", &[2, 2], scalars::nested_exit(2, 2));
     call(&mut lines, "nested_exit", &[4, 5], scalars::nested_exit(4, 5));
     call(&mut lines, "nested_exit", &[1, 0], scalars::nested_exit(1, 0));
+    call(&mut lines, "nested_exit", &[1, 4294967295], scalars::nested_exit(1, u32::MAX));
+    call(&mut lines, "nested_exit", &[4294967295, 3], scalars::nested_exit(u32::MAX, 3));
     match std::io::stdout().write_all(lines.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,

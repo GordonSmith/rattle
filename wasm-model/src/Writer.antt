@@ -1,0 +1,589 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from native.List use get_elem?, length, length-append, length-replicate, replicate
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from WasmModel.Control use basic, call-function, i32-result, sequence-cons, sequence-end
+from WasmModel.Decode use
+    Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
+    decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
+    read-code, read-export, read-function-type, read-index, read-items, read-unsigned,
+    read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32, reads-one-byte-u32,
+    reads-three-byte-u32, reads-two-byte-u32, splits-off-prefix, wasm-header
+from WasmModel.Machine use Check, accepted, i32-ty, local-get, local-set, push-i32
+from WasmModel.Module use
+    Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
+    function-declaration, function-export, function-type, wasm-module
+from WasmModel.Scalar use normalize, w32
+from backend.DirectCallBytes use direct-call-bytes, direct-call-prefix, direct-call-suffix
+from backend.ModuleBytes use
+    code-entries, code-payload, export-count, export-entries, export-payload, function-payload,
+    index-entries, module-bytes, section-bytes, type-entries, type-payload, u32-bytes
+
+-- What the backend's `module_bytes` writes, as backend.ModuleBytes states it, decodes as the
+-- module of its functions, whatever their number, parameter counts, export names and bodies:
+-- `decodes-module-bytes`. The lemmas before it read each part that the writer writes, from the
+-- numbers of `push_u32` to each section's payload, by the LEB and section lemmas of Decode.antt.
+
+pub reads-u32 : (value : ℕ) (rest : List ℕ)
+    → value < 4294967296
+    → read-unsigned 32 (u32-bytes value ++ rest) ≡ accepted (decoded value rest)
+unfolding u32-bytes
+reads-u32 value rest below =
+    grind_qf (reads-one-byte-u32 value rest, reads-two-byte-u32 value rest,
+      reads-three-byte-u32 value rest, reads-four-byte-u32 value rest,
+      reads-five-byte-u32 value rest)
+
+abbrev pub all-below : ℕ → List ℕ → Type 0
+all-below _ [] = Unit
+all-below bound (value ∷ rest) = (value < bound) × all-below bound rest
+
+pub function-types : List ℕ → List FunctionType
+function-types [] = []
+function-types (parameters ∷ rest) =
+    function-type (replicate parameters i32-ty) i32-result ∷ function-types rest
+
+pub reads-i32-types : (count : ℕ) (rest : List ℕ)
+    → read-items read-value-type count (replicate count 127 ++ rest)
+      ≡ accepted (decoded (replicate count i32-ty) rest)
+unfolding decode-module replicate
+reads-i32-types zero rest = refl
+reads-i32-types (suc count) rest = rw (reads-i32-types count rest) refl
+
+pub reads-u32-vector : {A : Type 0} (read-item : List ℕ → Check (Decoded A)) (count : ℕ)
+    (rest : List ℕ)
+    → count < 4294967296
+    → read-vector read-item (u32-bytes count ++ rest) ≡ read-items read-item count rest
+unfolding decode-module
+reads-u32-vector read-item count rest below = rw (reads-u32 count rest below) refl
+
+pub reads-type-entries : (parameters rest : List ℕ)
+    → all-below 4294967296 parameters
+    → read-items read-function-type (length parameters) (type-entries parameters ++ rest)
+      ≡ accepted (decoded (function-types parameters) rest)
+unfolding decode-module type-entries function-types
+reads-type-entries [] rest below = refl
+reads-type-entries (count ∷ parameters) rest below =
+    let types = replicate count 127 in
+    let entries = type-entries parameters in
+    let after = [ 1, 127 ] ++ (entries ++ rest) in
+    rw (append_assoc (u32-bytes count ++ types ++ [ 1, 127 ]) entries rest,
+        append_assoc (u32-bytes count ++ types) [ 1, 127 ] (entries ++ rest),
+        append_assoc (u32-bytes count) types after,
+        reads-u32-vector read-value-type count (replicate count 127 ++ after) below.0,
+        reads-i32-types count after,
+        reads-type-entries parameters rest below.1) refl
+
+-- The numbers from `index`, `count` of them.
+pub count-from : ℕ → ℕ → List ℕ
+count-from _ zero = []
+count-from index (suc count) = index ∷ count-from (suc index) count
+
+pub reads-index-entries : (index count : ℕ) (rest : List ℕ)
+    → index + count ≤ 4294967296
+    → read-items read-index count (index-entries index count ++ rest)
+      ≡ accepted (decoded (count-from index count) rest)
+unfolding decode-module index-entries count-from
+reads-index-entries index zero rest bound = refl
+reads-index-entries index (suc count) rest bound =
+    rw (append_assoc (u32-bytes index) (index-entries (suc index) count) rest,
+        reads-u32 index (index-entries (suc index) count ++ rest) grind,
+        reads-index-entries (suc index) count rest grind) refl
+
+pub reads-name-bytes : (name rest : List ℕ)
+    → read-items read-byte (length name) (name ++ rest) ≡ accepted (decoded name rest)
+unfolding decode-module
+reads-name-bytes [] rest = refl
+reads-name-bytes (byte ∷ name) rest = rw (reads-name-bytes name rest) refl
+
+-- Each exported name is shorter than 2^32 bytes and is UTF-8.
+abbrev pub names-fit : List (Option (List ℕ)) → Type 0
+names-fit [] = Unit
+names-fit (none ∷ rest) = names-fit rest
+names-fit (some name ∷ rest) = (length name < 4294967296) × (is-utf8 name ≡ true) × names-fit rest
+
+-- The exports of the functions from `index` on that have a name.
+pub exports-from : ℕ → List (Option (List ℕ)) → List FunctionExport
+exports-from _ [] = []
+exports-from index (none ∷ rest) = exports-from (suc index) rest
+exports-from index (some name ∷ rest) = function-export name index ∷ exports-from (suc index) rest
+
+pub reads-export-entries : (index : ℕ) (names : List (Option (List ℕ))) (rest : List ℕ)
+    → index + length names ≤ 4294967296
+    → names-fit names
+    → read-items read-export (export-count names) (export-entries index names ++ rest)
+      ≡ accepted (decoded (exports-from index names) rest)
+unfolding decode-module export-count export-entries exports-from
+reads-export-entries index [] rest bound fit = refl
+reads-export-entries index (none ∷ names) rest bound fit =
+    reads-export-entries (suc index) names rest grind fit
+reads-export-entries index (some name ∷ names) rest bound fit =
+    let after = export-entries (suc index) names ++ rest in
+    rw (append_assoc (u32-bytes (length name) ++ name ++ [ 0 ] ++ u32-bytes index)
+          (export-entries (suc index) names) rest,
+        append_assoc (u32-bytes (length name) ++ name ++ [ 0 ]) (u32-bytes index) after,
+        append_assoc (u32-bytes (length name) ++ name) [ 0 ] (u32-bytes index ++ after),
+        append_assoc (u32-bytes (length name)) name ([ 0 ] ++ (u32-bytes index ++ after)),
+        reads-u32-vector read-byte (length name) (name ++ ([ 0 ] ++ (u32-bytes index ++ after)))
+          fit.0,
+        reads-name-bytes name ([ 0 ] ++ (u32-bytes index ++ after)),
+        fit.1,
+        reads-u32 index after grind,
+        reads-export-entries (suc index) names rest grind fit.2) refl
+
+-- Each body is shorter than 2^32 bytes and decodes as the code beside it.
+abbrev pub bodies-decode : List (List ℕ) → List Code → Type 0
+bodies-decode [] [] = Unit
+bodies-decode (body ∷ bodies) (code ∷ codes) =
+    (length body < 4294967296) × (decode-code body ≡ accepted code) × bodies-decode bodies codes
+bodies-decode _ _ = ⊥
+
+pub reads-code-entries : (bodies : List (List ℕ)) (codes : List Code) (rest : List ℕ)
+    → bodies-decode bodies codes
+    → read-items read-code (length bodies) (code-entries bodies ++ rest)
+      ≡ accepted (decoded codes rest)
+unfolding decode-module code-entries
+reads-code-entries [] [] rest fit = refl
+reads-code-entries [] (_ ∷ _) _ fit = absurd fit
+reads-code-entries (_ ∷ _) [] _ fit = absurd fit
+reads-code-entries (body ∷ bodies) (code ∷ codes) rest fit =
+    rw (append_assoc (u32-bytes (length body) ++ body) (code-entries bodies) rest,
+        append_assoc (u32-bytes (length body)) body (code-entries bodies ++ rest),
+        reads-u32 (length body) (body ++ (code-entries bodies ++ rest)) fit.0,
+        splits-off-prefix body (code-entries bodies ++ rest),
+        fit.1,
+        reads-code-entries bodies codes rest fit.2) refl
+
+-- The functions of `codes`, from `index` on, each of the type of its own index.
+pub declared-from : ℕ → List Code → List Function
+declared-from _ [] = []
+declared-from index (function-code locals body ∷ rest) =
+    function-declaration index locals body ∷ declared-from (suc index) rest
+
+pub declares-from : (index : ℕ) (codes : List Code)
+    → declare-functions (count-from index (length codes)) codes
+      ≡ accepted (declared-from index codes)
+unfolding decode-module count-from declared-from
+declares-from index [] = refl
+declares-from index (function-code locals body ∷ codes) = rw (declares-from (suc index) codes) refl
+
+pub same-length : (bodies : List (List ℕ)) (codes : List Code)
+    → bodies-decode bodies codes
+    → length codes ≡ length bodies
+same-length [] [] fit = refl
+same-length [] (_ ∷ _) fit = absurd fit
+same-length (_ ∷ _) [] fit = absurd fit
+same-length (_ ∷ bodies) (_ ∷ codes) fit = rw (same-length bodies codes fit.2) refl
+
+pub declares-module :
+    (types : List FunctionType) (exports : List FunctionExport) (count : ℕ) (codes : List Code)
+    → length codes ≡ count
+    → map-check (λ functions. wasm-module types functions exports)
+        (declare-functions (count-from 0 count) codes)
+      ≡ accepted (wasm-module types (declared-from 0 codes) exports)
+unfolding decode-module
+declares-module types exports count codes same = rw (sym same, declares-from 0 codes) refl
+
+-- Each payload reads to its end as the vector of what it was written from.
+pub reads-type-payload : (count : ℕ) (parameters : List ℕ)
+    → length parameters ≡ count
+    → count < 4294967296
+    → all-below 4294967296 parameters
+    → read-vector read-function-type (type-payload count parameters)
+      ≡ accepted (decoded (function-types parameters) [])
+unfolding type-payload
+reads-type-payload count parameters same short below =
+    rw (reads-u32-vector read-function-type count (type-entries parameters) short, sym same)
+      (subst (λ bytes. read-items read-function-type (length parameters) bytes
+          ≡ accepted (decoded (function-types parameters) []))
+        (append-nil (type-entries parameters)) (reads-type-entries parameters [] below))
+
+pub reads-function-payload : (count : ℕ)
+    → count < 4294967296
+    → read-vector read-index (function-payload count)
+      ≡ accepted (decoded (count-from 0 count) [])
+unfolding function-payload
+reads-function-payload count short =
+    rw (reads-u32-vector read-index count (index-entries 0 count) short)
+      (subst (λ bytes. read-items read-index count bytes
+          ≡ accepted (decoded (count-from 0 count) []))
+        (append-nil (index-entries 0 count)) (reads-index-entries 0 count [] grind))
+
+pub export-count-at-most : (names : List (Option (List ℕ))) → export-count names ≤ length names
+unfolding export-count
+export-count-at-most [] = grind
+export-count-at-most (none ∷ names) = grind (export-count-at-most names)
+export-count-at-most (some _ ∷ names) = grind (export-count-at-most names)
+
+pub reads-export-payload : (names : List (Option (List ℕ)))
+    → length names < 4294967296
+    → names-fit names
+    → read-vector read-export (export-payload names)
+      ≡ accepted (decoded (exports-from 0 names) [])
+unfolding export-payload
+reads-export-payload names short fit =
+    rw (reads-u32-vector read-export (export-count names) (export-entries 0 names)
+          (grind (export-count-at-most names)))
+      (subst (λ bytes. read-items read-export (export-count names) bytes
+          ≡ accepted (decoded (exports-from 0 names) []))
+        (append-nil (export-entries 0 names)) (reads-export-entries 0 names [] grind fit))
+
+pub reads-code-payload : (count : ℕ) (bodies : List (List ℕ)) (codes : List Code)
+    → length bodies ≡ count
+    → count < 4294967296
+    → bodies-decode bodies codes
+    → read-vector read-code (code-payload count bodies) ≡ accepted (decoded codes [])
+unfolding code-payload
+reads-code-payload count bodies codes same short fit =
+    rw (reads-u32-vector read-code count (code-entries bodies) short, sym same)
+      (subst (λ bytes. read-items read-code (length bodies) bytes ≡ accepted (decoded codes []))
+        (append-nil (code-entries bodies)) (reads-code-entries bodies codes [] fit))
+
+-- A section's size, as `write_section` writes it, reads as its payload's length.
+pub reads-size : (payload rest : List ℕ)
+    → length payload < 4294967296
+    → read-unsigned 32 (u32-bytes (length payload) ++ payload ++ rest)
+      ≡ accepted (decoded (length payload) (payload ++ rest))
+reads-size payload rest short =
+    rw (append_assoc (u32-bytes (length payload)) payload rest)
+      (reads-u32 (length payload) (payload ++ rest) short)
+
+pub module-bytes-in-sections :
+    (count : ℕ) (parameters : List ℕ) (names : List (Option (List ℕ))) (bodies : List (List ℕ))
+    → module-bytes count parameters names bodies
+      ≡ wasm-header
+        ++ (section-bytes 1 (type-payload count parameters)
+          ++ (section-bytes 3 (function-payload count)
+            ++ (section-bytes 7 (export-payload names)
+              ++ section-bytes 10 (code-payload count bodies))))
+unfolding module-bytes decode-module
+module-bytes-in-sections count parameters names bodies =
+    let types = section-bytes 1 (type-payload count parameters) in
+    let functions = section-bytes 3 (function-payload count) in
+    let exports = section-bytes 7 (export-payload names) in
+    let code = section-bytes 10 (code-payload count bodies) in
+    rw (append_assoc (types ++ functions) exports code,
+        append_assoc types functions (exports ++ code)) refl
+
+pub sections-in-range : (sections : List ℕ)
+    → all-bytes (wasm-header ++ sections) ≡ true
+    → all-bytes sections ≡ true
+unfolding decode-module
+sections-in-range sections in-range = in-range
+
+-- What `module-bytes` writes decodes as the module of its functions: each of the type of its own
+-- index, which takes its parameter count of i32s to one i32, with the locals and body that its
+-- code decodes as, and exported under its name if it has one.
+pub decodes-module-bytes :
+    (count : ℕ) (parameters : List ℕ) (names : List (Option (List ℕ))) (bodies : List (List ℕ))
+    (codes : List Code)
+    → length parameters ≡ count
+    → length names ≡ count
+    → length bodies ≡ count
+    → count < 4294967296
+    → all-below 4294967296 parameters
+    → names-fit names
+    → bodies-decode bodies codes
+    → length (type-payload count parameters) < 4294967296
+    → length (function-payload count) < 4294967296
+    → length (export-payload names) < 4294967296
+    → length (code-payload count bodies) < 4294967296
+    → all-bytes (module-bytes count parameters names bodies) ≡ true
+    → decode-module (module-bytes count parameters names bodies)
+      ≡ accepted
+          (wasm-module (function-types parameters) (declared-from 0 codes) (exports-from 0 names))
+unfolding section-bytes
+decodes-module-bytes count parameters names bodies codes typed named coded short below fit decodes
+    types-short functions-short exports-short code-short in-range =
+    let types = type-payload count parameters in
+    let functions = function-payload count in
+    let exports = export-payload names in
+    let code = code-payload count bodies in
+    let sections =
+        section-bytes 1 types
+          ++ (section-bytes 3 functions ++ (section-bytes 7 exports ++ section-bytes 10 code)) in
+    let split : module-bytes count parameters names bodies ≡ wasm-header ++ sections =
+        module-bytes-in-sections count parameters names bodies in
+    let sections-range : all-bytes sections ≡ true =
+        sections-in-range sections (subst (λ bytes. all-bytes bytes ≡ true) split in-range) in
+    rw split
+      (decodes-after-header sections sections-range
+        ∙ decodes-four-sections (u32-bytes (length types)) types (u32-bytes (length functions))
+            functions (u32-bytes (length exports)) exports (u32-bytes (length code)) code
+            (function-types parameters) (count-from 0 count) (exports-from 0 names) codes
+            (λ rest. reads-size types rest types-short)
+            (reads-type-payload count parameters typed short below)
+            (λ rest. reads-size functions rest functions-short)
+            (reads-function-payload count short)
+            (λ rest. reads-size exports rest exports-short)
+            (reads-export-payload names (rw named short) fit)
+            (λ rest. reads-size code rest code-short)
+            (reads-code-payload count bodies codes coded short decodes)
+        ∙ declares-module (function-types parameters) (exports-from 0 names) count codes
+            (same-length bodies codes decodes ∙ coded))
+
+-- The writer bounds each payload below 2^32 bytes, and these bounds bound what the payloads hold:
+-- the number of functions, each parameter count and each export name's length. So the module that
+-- it writes decodes if its names are UTF-8, its bodies decode and its bytes are bytes.
+pub u32-bytes-nonempty : (value : ℕ) → 1 ≤ length (u32-bytes value)
+unfolding u32-bytes
+u32-bytes-nonempty value = grind
+
+pub index-entries-long : (index count : ℕ) → count ≤ length (index-entries index count)
+unfolding index-entries
+index-entries-long index zero = grind
+index-entries-long index (suc count) =
+    grind (index-entries-long (suc index) count, u32-bytes-nonempty index,
+      length-append (u32-bytes index) (index-entries (suc index) count))
+
+pub count-fits : (count : ℕ) → length (function-payload count) < 4294967296 → count < 4294967296
+unfolding function-payload
+count-fits count short =
+    grind (index-entries-long 0 count, length-append (u32-bytes count) (index-entries 0 count))
+
+pub type-entries-fit : (parameters : List ℕ) (bound : ℕ)
+    → length (type-entries parameters) < bound
+    → all-below bound parameters
+unfolding type-entries
+type-entries-fit [] bound short = tt
+type-entries-fit (first ∷ rest) bound short =
+    let entry = u32-bytes first ++ replicate first 127 ++ [ 1, 127 ] in
+    let lengths : length (entry ++ type-entries rest) ≡ length (u32-bytes first) + first + 2
+          + length (type-entries rest) =
+        grind (length-append entry (type-entries rest),
+          length-append (u32-bytes first ++ replicate first 127) [ 1, 127 ],
+          length-append (u32-bytes first) (replicate first 127),
+          length-replicate {A = ℕ} first 127) in
+    (grind (lengths), type-entries-fit rest bound (grind (lengths)))
+
+pub parameters-fit : (count : ℕ) (parameters : List ℕ)
+    → length (type-payload count parameters) < 4294967296
+    → all-below 4294967296 parameters
+unfolding type-payload
+parameters-fit count parameters short =
+    type-entries-fit parameters 4294967296
+      (grind (length-append (u32-bytes count) (type-entries parameters)))
+
+-- Each exported name is UTF-8.
+abbrev pub names-utf8 : List (Option (List ℕ)) → Type 0
+names-utf8 [] = Unit
+names-utf8 (none ∷ rest) = names-utf8 rest
+names-utf8 (some name ∷ rest) = (is-utf8 name ≡ true) × names-utf8 rest
+
+pub export-entries-fit : (index : ℕ) (names : List (Option (List ℕ)))
+    → length (export-entries index names) < 4294967296
+    → names-utf8 names
+    → names-fit names
+unfolding export-entries
+export-entries-fit index [] short utf8 = tt
+export-entries-fit index (none ∷ rest) short utf8 = export-entries-fit (suc index) rest short utf8
+export-entries-fit index (some name ∷ rest) short utf8 =
+    let entry = u32-bytes (length name) ++ name ++ [ 0 ] ++ u32-bytes index in
+    let lengths : length (entry ++ export-entries (suc index) rest)
+          ≡ length (u32-bytes (length name)) + length name + 1 + length (u32-bytes index)
+            + length (export-entries (suc index) rest) =
+        grind (length-append entry (export-entries (suc index) rest),
+          length-append (u32-bytes (length name) ++ name ++ [ 0 ]) (u32-bytes index),
+          length-append (u32-bytes (length name) ++ name) [ 0 ],
+          length-append (u32-bytes (length name)) name) in
+    (grind (lengths), utf8.0, export-entries-fit (suc index) rest (grind (lengths)) utf8.1)
+
+pub names-fit-of : (names : List (Option (List ℕ)))
+    → length (export-payload names) < 4294967296
+    → names-utf8 names
+    → names-fit names
+unfolding export-payload
+names-fit-of names short utf8 =
+    export-entries-fit 0 names
+      (grind (length-append (u32-bytes (export-count names)) (export-entries 0 names))) utf8
+
+-- The module of functions with these parameter counts, export names and codes, as
+-- `decodes-module-bytes` states it.
+abbrev pub written-module : List ℕ → List (Option (List ℕ)) → List Code → WasmModule
+written-module parameters names codes =
+    wasm-module (function-types parameters) (declared-from 0 codes) (exports-from 0 names)
+
+pub decodes-written-module :
+    (count : ℕ) (parameters : List ℕ) (names : List (Option (List ℕ))) (bodies : List (List ℕ))
+    (codes : List Code)
+    → length parameters ≡ count
+    → length names ≡ count
+    → length bodies ≡ count
+    → names-utf8 names
+    → bodies-decode bodies codes
+    → length (type-payload count parameters) < 4294967296
+    → length (function-payload count) < 4294967296
+    → length (export-payload names) < 4294967296
+    → length (code-payload count bodies) < 4294967296
+    → all-bytes (module-bytes count parameters names bodies) ≡ true
+    → decode-module (module-bytes count parameters names bodies)
+      ≡ accepted (written-module parameters names codes)
+decodes-written-module count parameters names bodies codes typed named coded utf8 decodes
+    types-short functions-short exports-short code-short in-range =
+    decodes-module-bytes count parameters names bodies codes typed named coded
+      (count-fits count functions-short) (parameters-fit count parameters types-short)
+      (names-fit-of names exports-short utf8) decodes types-short functions-short exports-short
+      code-short in-range
+
+-- What the writer writes is bytes if each payload is, since each number that it writes, below
+-- 2^32, takes bytes. The backend has each payload as a `&[u8]`, whose items are below 256, and
+-- `all-bytes-of-items` reads that.
+pub all-bytes-of-items : (bytes : List ℕ)
+    → ((index item : ℕ) → get_elem? bytes index ≡ some item → item < 256)
+    → all-bytes bytes ≡ true
+unfolding decode-module
+all-bytes-of-items [] items = refl
+all-bytes-of-items (byte ∷ rest) items =
+    grind (items 0 byte refl, all-bytes-of-items rest (λ index item at. items (suc index) item at))
+
+pub all-bytes-append : (first second : List ℕ)
+    → all-bytes first ≡ true
+    → all-bytes second ≡ true
+    → all-bytes (first ++ second) ≡ true
+unfolding decode-module
+all-bytes-append [] second in-first in-second = in-second
+all-bytes-append (byte ∷ rest) second in-first in-second =
+    grind (in-first, all-bytes-append rest second (grind (in-first)) in-second)
+
+pub u32-bytes-in-range : (value : ℕ) → value < 4294967296 → all-bytes (u32-bytes value) ≡ true
+unfolding decode-module u32-bytes
+u32-bytes-in-range value below = grind
+
+pub byte-in-range : (byte : ℕ) → byte < 256 → all-bytes [ byte ] ≡ true
+unfolding decode-module
+byte-in-range byte below = grind
+
+pub header-in-range : all-bytes [ 0, 97, 115, 109, 1, 0, 0, 0 ] ≡ true
+unfolding decode-module
+header-in-range = refl
+
+pub section-in-range : (id : ℕ) (payload : List ℕ)
+    → id < 256
+    → length payload < 4294967296
+    → all-bytes payload ≡ true
+    → all-bytes (section-bytes id payload) ≡ true
+unfolding section-bytes
+section-in-range id payload byte short in-range =
+    all-bytes-append ([ id ] ++ u32-bytes (length payload)) payload
+      (all-bytes-append [ id ] (u32-bytes (length payload)) (byte-in-range id byte)
+        (u32-bytes-in-range (length payload) short))
+      in-range
+
+pub module-in-range :
+    (count : ℕ) (parameters : List ℕ) (names : List (Option (List ℕ))) (bodies : List (List ℕ))
+    → length (type-payload count parameters) < 4294967296
+    → length (function-payload count) < 4294967296
+    → length (export-payload names) < 4294967296
+    → length (code-payload count bodies) < 4294967296
+    → all-bytes (type-payload count parameters) ≡ true
+    → all-bytes (function-payload count) ≡ true
+    → all-bytes (export-payload names) ≡ true
+    → all-bytes (code-payload count bodies) ≡ true
+    → all-bytes (module-bytes count parameters names bodies) ≡ true
+unfolding module-bytes
+module-in-range count parameters names bodies types-short functions-short exports-short
+    code-short types-range functions-range exports-range code-range =
+    let header = [ 0, 97, 115, 109, 1, 0, 0, 0 ] in
+    let types = section-bytes 1 (type-payload count parameters) in
+    let functions = section-bytes 3 (function-payload count) in
+    let exports = section-bytes 7 (export-payload names) in
+    let code = section-bytes 10 (code-payload count bodies) in
+    all-bytes-append (header ++ types ++ functions ++ exports) code
+      (all-bytes-append (header ++ types ++ functions) exports
+        (all-bytes-append (header ++ types) functions
+          (all-bytes-append header types header-in-range
+            (section-in-range 1 (type-payload count parameters) grind types-short types-range))
+          (section-in-range 3 (function-payload count) grind functions-short functions-range))
+        (section-in-range 7 (export-payload names) grind exports-short exports-range))
+      (section-in-range 10 (code-payload count bodies) grind code-short code-range)
+
+-- Tests. The backend's direct-call fixture, whose bytes the `module_bytes` contract states, is
+-- what `module-bytes` writes for its two functions, and `decodes-module-bytes` decodes it as the
+-- module that `emitted-direct-call-decodes`, in Binary.antt, computes it to be.
+pub direct-call-fixture-is-module-bytes : (bits : ℕ)
+    → direct-call-bytes bits
+      ≡ module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+          [ [ 0, 65, bits, 11 ], [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ] ]
+unfolding direct-call-bytes direct-call-prefix direct-call-suffix module-bytes section-bytes
+    type-payload function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-fixture-is-module-bytes bits = refl
+
+pub direct-call-codes : ℕ → List Code
+direct-call-codes bits =
+    [ function-code [] (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end),
+      function-code [ i32-ty ]
+        (sequence-cons (call-function 0)
+          (sequence-cons (basic (local-set 0))
+            (sequence-cons (basic (local-get 0)) sequence-end))) ]
+
+pub direct-call-names-fit : names-fit [ none, some [ 109, 97, 105, 110 ] ]
+unfolding decode-module
+direct-call-names-fit = (grind, refl, tt)
+
+pub direct-call-bodies-decode : (bits : ℕ)
+    → bits < 64
+    → bodies-decode [ [ 0, 65, bits, 11 ], [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ] ]
+        (direct-call-codes bits)
+unfolding decode-module direct-call-codes
+direct-call-bodies-decode bits small =
+    let is-small : ltb bits 64 ≡ true = grind in
+    let in-range : ltb bits 2147483648 ≡ true = grind in
+    (grind, rw (is-small, in-range) refl, (grind, refl, tt))
+
+pub direct-call-bytes-in-range : (bits : ℕ)
+    → bits < 64
+    → all-bytes
+        (module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+          [ [ 0, 65, bits, 11 ], [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ] ])
+      ≡ true
+unfolding decode-module module-bytes section-bytes type-payload function-payload export-payload
+    code-payload u32-bytes type-entries index-entries export-count export-entries code-entries
+    replicate
+direct-call-bytes-in-range bits small =
+    let is-byte : ltb bits 256 ≡ true = grind in
+    rw is-byte refl
+
+pub decodes-direct-call-fixture : (bits : ℕ)
+    → bits < 64
+    → decode-module (direct-call-bytes bits) ≡ accepted (emitted-direct-call-module bits)
+unfolding type-payload function-payload export-payload code-payload u32-bytes type-entries
+    index-entries export-count export-entries code-entries replicate function-types declared-from
+    exports-from direct-call-codes emitted-direct-call-module
+decodes-direct-call-fixture bits small =
+    rw (direct-call-fixture-is-module-bytes bits)
+      (decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+        [ [ 0, 65, bits, 11 ], [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ] ] (direct-call-codes bits)
+        refl refl refl grind (grind, (grind, tt)) direct-call-names-fit
+        (direct-call-bodies-decode bits small) grind grind grind grind
+        (direct-call-bytes-in-range bits small))
+
+-- A function of 200 parameters, whose count and type section's size take two bytes each, and
+-- which returns its last parameter.
+pub last-parameter-code : Code
+last-parameter-code = function-code [] (sequence-cons (basic (local-get 199)) sequence-end)
+
+pub last-parameter-facts :
+    (is-utf8 [ 102 ] ≡ true)
+    × (decode-code [ 0, 32, 199, 1, 11 ] ≡ accepted last-parameter-code)
+    × (all-bytes (module-bytes 1 [ 200 ] [ some [ 102 ] ] [ [ 0, 32, 199, 1, 11 ] ]) ≡ true)
+unfolding decode-module last-parameter-code module-bytes section-bytes type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries export-count
+    export-entries code-entries replicate
+last-parameter-facts = (refl, refl, refl)
+
+pub decodes-function-of-200-parameters :
+    decode-module (module-bytes 1 [ 200 ] [ some [ 102 ] ] [ [ 0, 32, 199, 1, 11 ] ])
+    ≡ accepted
+        (wasm-module [ function-type (replicate 200 i32-ty) i32-result ]
+          [ function-declaration 0 [] (sequence-cons (basic (local-get 199)) sequence-end) ]
+          [ function-export [ 102 ] 0 ])
+unfolding type-payload function-payload export-payload code-payload u32-bytes type-entries
+    index-entries export-count export-entries code-entries replicate function-types declared-from
+    exports-from last-parameter-code
+decodes-function-of-200-parameters =
+    decodes-module-bytes 1 [ 200 ] [ some [ 102 ] ] [ [ 0, 32, 199, 1, 11 ] ]
+      [ last-parameter-code ] refl refl refl grind (grind, tt) (grind, last-parameter-facts.0, tt)
+      (grind, last-parameter-facts.1, tt) grind grind grind grind last-parameter-facts.2

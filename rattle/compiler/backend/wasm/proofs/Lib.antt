@@ -2,12 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod DirectCallBytes
+pub mod Writing
 
 from RattleGenerated.Prelude use
-  Some, [], inl, inr, refl, length, pos, ℕ, ℤ, ◌<◌, ◌≤◌, ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌,
+  Some, [], inl, inr, refl, length, pos, true, ℕ, ℤ, ◌<◌, ◌≤◌, ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌,
   ◌≥ℤ◌, ◌<ℤ◌, ◌%◌, ◌+◌, ◌/◌, ◌^◌, ◌*◌
 from RattleGenerated.Logic use natural
-from std.List use append_assoc
+from std.List use append-nil, append_assoc, head-eq_of_cons-eq, tail-eq_of_cons-eq
 from std.Path use ap, sym, ◌∙◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 from Rattle.core.specs.Numbers.Int use signed
@@ -28,12 +29,29 @@ from Rattle.mir.specs.Internal.Parser use Bytes, Parser, Reads
 use Rattle.mir.specs.Internal.Grammar
 from Rattle.wasm.specs.DirectCallBytes use
   direct-call-bytes, direct-call-prefix, direct-call-suffix
-from native.List use get_elem?, get_elem?-eq-none
+from backend.ModuleBytes use
+  code-entries, code-payload, export-count, export-entries, export-payload, function-payload,
+  index-entries, module-bytes, section-bytes, type-entries, type-payload, u32-bytes
+from WasmModel.Decode use all-bytes
+from WasmModel.Writer use all-bytes-of-items, decodes-written-module, module-in-range
+from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-counts
+from Rattle.wasm.crate.proofs.Writing use
+  u32-bytes-one, u32-bytes-two, u32-bytes-three, u32-bytes-four, u32-bytes-five
+from Rattle.wasm.crate.proofs.Writing use
+  code-entries-step, export-count-named, export-count-unnamed, export-entries-named,
+  export-entries-unnamed, export-names-length, index-entries-snoc, layout-counts-snoc,
+  module-bytes-is, names-utf8-named, names-utf8-unnamed, parameter-counts-length, replicate-step,
+  type-entries-step
+from native.List use get_elem?, get_elem?-eq-none, length-append, replicate
 from Rattle.wasm.crate.invariants use emit_function_body
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Rattle.wasm.crate.needs use impl-Writer-write_section-returns-goal
+from Rattle.wasm.crate.needs use impl-Writer-write_section-returns-clause-written-goal
 from Rattle.wasm.crate.needs use impl-Writer-push_u32-returns-goal
+from Rattle.wasm.crate.needs use
+  impl-Writer-push_u32-returns-then-value-lt128-clause-written-goal,
+  impl-Writer-push_u32-returns-clause-written-goal
 from Rattle.wasm.crate.needs use
   impl-Writer-push_u32-loop-value-preserved-goal,
   impl-Writer-push_u32-returns-clause-two_byte-goal,
@@ -71,6 +89,11 @@ from Rattle.wasm.crate.needs use
   find_function_index-returns-then-to_bits-to_bits-clause-first-goal,
   find_function_index-returns-clause-first-goal
 from Rattle.wasm.crate.needs use
+  module_bytes-loop-definition-preserved-goal, module_bytes-loop-index-init-goal,
+  module_bytes-loop-index-preserved-goal, module_bytes-loop-export_definition-preserved-goal,
+  module_bytes-loop-index-2-preserved-goal, module_bytes-loop-index-2-preserved-2-goal,
+  module_bytes-loop-body-preserved-goal, module_bytes-returns-clause-general-goal
+from Rattle.wasm.crate.needs use
   module_bytes-loop-index-2-init-goal, module_bytes-loop-types-preserved-goal,
   module_bytes-returns-clause-direct_call-goal,
   module_bytes-returns-clause-direct_call_one_byte_negative-goal,
@@ -86,7 +109,8 @@ from Rattle.wasm.crate.needs use
   compile_module-returns-clause-direct_call_negative_one-goal,
   compile_module-returns-in_err-validate_function-clause-direct_call_one_byte_negative-goal,
   compile_module-returns-in_err-emit_function_body-clause-direct_call_one_byte_negative-goal,
-  compile_module-returns-clause-direct_call_one_byte_negative-goal
+  compile_module-returns-clause-direct_call_one_byte_negative-goal,
+  compile_module-returns-clause-general-goal
 
 Reads-deterministic :
     {A : Type 0} → (parser : Parser A) → (value other : A) → (bytes rest other-rest : Bytes)
@@ -538,11 +562,12 @@ compile_module-returns-in_err-validate_function-clause-direct_call known bits bi
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let before = known.loop-definition.invariant bits 0 (inl bits-small) first second definitions-length
-      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
-      first-result first-entry first-parameters first-variables first-body-count first-body-read
-      second-result second-generics-count second-generics-terms second-entry second-parameters
-      second-variables second-body-count id id-first call-rest call-read return-read in
+  let before = known.loop-definition.invariant.1 bits 0 (inl bits-small) first second
+      definitions-length first-at second-at distinct first-export second-export first-generics-count
+      first-generics-terms first-result first-entry first-parameters first-variables
+      first-body-count first-body-read second-result second-generics-count second-generics-terms
+      second-entry second-parameters second-variables second-body-count id id-first call-rest
+      call-read return-read in
   grind (before, known.next.ensures.value.lower,
     known.validate_function.ensures.nullary_i32,
     known.validate_function.ensures.one_i32_local)
@@ -550,19 +575,31 @@ compile_module-returns-in_err-validate_function-clause-direct_call known bits bi
 pub compile_module-loop-definition-preserved {𝓁} :
   compile_module-loop-definition-preserved-goal {𝓁}
 unfolding YieldsFirstRef
-compile_module-loop-definition-preserved known bits byte bits-small first second definitions-length
-    first-at second-at distinct first-export second-export first-generics-count first-generics-terms
-    first-result first-entry first-parameters first-variables first-body-count first-body-read
-    second-result second-generics-count second-generics-terms second-entry second-parameters
-    second-variables second-body-count id id-first call-rest call-read return-read =
-  let before = known.loop-definition.invariant bits byte bits-small first second definitions-length
-      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
-      first-result first-entry first-parameters first-variables first-body-count first-body-read
-      second-result second-generics-count second-generics-terms second-entry second-parameters
-      second-variables second-body-count id id-first call-rest call-read return-read in
-  grind (before, known.next.ensures.value.lower, known.push.ensures.value,
-    known.validate_function.ensures.nullary_i32,
-    known.validate_function.ensures.one_i32_local)
+compile_module-loop-definition-preserved known =
+  (let before = known.loop-definition.invariant.0 in
+    let step = rw known.in-Some.is at known.next.ensures.value in
+    let layout = known.in_ok-validate_function.field-0 in
+    let counts = known.validate_function.ensures.counts layout.0 layout.1 layout.2
+        known.in_ok-validate_function.is in
+    (grind (before.0, step.lower, known.push.ensures.value, counts.0,
+        layout-counts-snoc known.loop-definition.layouts layout, append_assoc),
+      grind (before.1, step.lower, known.push.ensures.value,
+        length-append known.loop-definition.layouts [ layout ])),
+    (λ bits byte bits-small first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry
+        second-parameters second-variables second-body-count id id-first call-rest call-read
+        return-read.
+      let before = known.loop-definition.invariant.1 bits byte bits-small first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)))
 
 pub compile_module-returns-in_err-emit_function_body-clause-direct_call {𝓁} :
   compile_module-returns-in_err-emit_function_body-clause-direct_call-goal {𝓁}
@@ -573,11 +610,12 @@ compile_module-returns-in_err-emit_function_body-clause-direct_call known bits b
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let before = known.loop-definition-2.invariant bits 0 (inl bits-small) first second definitions-length
-      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
-      first-result first-entry first-parameters first-variables first-body-count first-body-read
-      second-result second-generics-count second-generics-terms second-entry second-parameters
-      second-variables second-body-count id id-first call-rest call-read return-read in
+  let before = known.loop-definition-2.invariant.1 bits 0 (inl bits-small) first second
+      definitions-length first-at second-at distinct first-export second-export first-generics-count
+      first-generics-terms first-result first-entry first-parameters first-variables
+      first-body-count first-body-read second-result second-generics-count second-generics-terms
+      second-entry second-parameters second-variables second-body-count id id-first call-rest
+      call-read return-read in
   let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
   let current-head :
       (known.in-Some-next.field-0.0.now ≡ first
@@ -635,17 +673,25 @@ compile_module-returns-in_err-emit_function_body-clause-direct_call known bits b
 pub compile_module-loop-definition-2-preserved {𝓁} :
   compile_module-loop-definition-2-preserved-goal {𝓁}
 unfolding Zips YieldsFirstRef
-compile_module-loop-definition-2-preserved known bits byte bits-small
-    first second definitions-length first-at second-at distinct first-export second-export
-    first-generics-count first-generics-terms first-result first-entry first-parameters
-    first-variables first-body-count first-body-read second-result second-generics-count
-    second-generics-terms second-entry second-parameters second-variables second-body-count
-    id id-first call-rest call-read return-read =
-  let before = known.loop-definition-2.invariant bits byte bits-small first second definitions-length
-      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
-      first-result first-entry first-parameters first-variables first-body-count first-body-read
-      second-result second-generics-count second-generics-terms second-entry second-parameters
-      second-variables second-body-count id id-first call-rest call-read return-read in
+compile_module-loop-definition-2-preserved known =
+  (let before = known.loop-definition-2.invariant.0 in
+    let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    (grind only (before.0, zip-step.0.lower, known.push-2.ensures.value,
+        length-append known.loop-definition-2.function_bodies
+          [ known.in_ok-emit_function_body.field-0 ]),
+      grind (before.1, zip-step.0.lower, zip-step.1.lower)),
+    (λ bits byte bits-small first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry
+        second-parameters second-variables second-body-count id id-first call-rest call-read
+        return-read.
+  let before = known.loop-definition-2.invariant.1 bits byte bits-small first second
+      definitions-length first-at second-at distinct first-export second-export first-generics-count
+      first-generics-terms first-result first-entry first-parameters first-variables
+      first-body-count first-body-read second-result second-generics-count second-generics-terms
+      second-entry second-parameters second-variables second-body-count id id-first call-rest
+      call-read return-read in
   let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
   elim bits-small [
     | inl small ↦ elim before [
@@ -770,7 +816,7 @@ compile_module-loop-definition-2-preserved known bits byte bits-small
               ]
           ]
         ]
-      ]
+      ]))
 
 pub compile_module-returns-clause-direct_call {𝓁} :
   compile_module-returns-clause-direct_call-goal {𝓁}
@@ -781,16 +827,18 @@ compile_module-returns-clause-direct_call known bits bits-small
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let layouts = known.loop-definition.invariant bits 0 (inl bits-small) first second definitions-length
-      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
-      first-result first-entry first-parameters first-variables first-body-count first-body-read
-      second-result second-generics-count second-generics-terms second-entry second-parameters
-      second-variables second-body-count id id-first call-rest call-read return-read in
-  let bodies = known.loop-definition-2.invariant bits 0 (inl bits-small) first second definitions-length
-      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
-      first-result first-entry first-parameters first-variables first-body-count first-body-read
-      second-result second-generics-count second-generics-terms second-entry second-parameters
-      second-variables second-body-count id id-first call-rest call-read return-read in
+  let layouts = known.loop-definition.invariant.1 bits 0 (inl bits-small) first second
+      definitions-length first-at second-at distinct first-export second-export first-generics-count
+      first-generics-terms first-result first-entry first-parameters first-variables
+      first-body-count first-body-read second-result second-generics-count second-generics-terms
+      second-entry second-parameters second-variables second-body-count id id-first call-rest
+      call-read return-read in
+  let bodies = known.loop-definition-2.invariant.1 bits 0 (inl bits-small) first second
+      definitions-length first-at second-at distinct first-export second-export first-generics-count
+      first-generics-terms first-result first-entry first-parameters first-variables
+      first-body-count first-body-read second-result second-generics-count second-generics-terms
+      second-entry second-parameters second-variables second-body-count id id-first call-rest
+      call-read return-read in
   grind (layouts, bodies, bits-small, known.next.ensures.value.lower,
     known.next-2.ensures.value, known.module_bytes.ensures.direct_call)
 
@@ -802,7 +850,7 @@ compile_module-returns-in_err-validate_function-clause-direct_call_negative_one 
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let before = known.loop-definition.invariant 4294967295 127 (inr (omega, omega, omega))
+  let before = known.loop-definition.invariant.1 4294967295 127 (inr (omega, omega, omega))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
       first-variables first-body-count first-body-read second-result second-generics-count
@@ -821,7 +869,7 @@ compile_module-returns-in_err-emit_function_body-clause-direct_call_negative_one
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let before = known.loop-definition-2.invariant 4294967295 127 (inr (omega, omega, omega))
+  let before = known.loop-definition-2.invariant.1 4294967295 127 (inr (omega, omega, omega))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
       first-variables first-body-count first-body-read second-result second-generics-count
@@ -885,13 +933,13 @@ compile_module-returns-clause-direct_call_negative_one known
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let layouts = known.loop-definition.invariant 4294967295 127 (inr (omega, omega, omega))
+  let layouts = known.loop-definition.invariant.1 4294967295 127 (inr (omega, omega, omega))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
       first-variables first-body-count first-body-read second-result second-generics-count
       second-generics-terms second-entry second-parameters second-variables second-body-count
       id id-first call-rest call-read return-read in
-  let bodies = known.loop-definition-2.invariant 4294967295 127 (inr (omega, omega, omega))
+  let bodies = known.loop-definition-2.invariant.1 4294967295 127 (inr (omega, omega, omega))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
       first-variables first-body-count first-body-read second-result second-generics-count
@@ -909,7 +957,7 @@ compile_module-returns-in_err-validate_function-clause-direct_call_one_byte_nega
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let before = known.loop-definition.invariant (4294967168 + byte) byte
+  let before = known.loop-definition.invariant.1 (4294967168 + byte) byte
       (inr (at-least, below, refl))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
@@ -930,7 +978,7 @@ compile_module-returns-in_err-emit_function_body-clause-direct_call_one_byte_neg
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let before = known.loop-definition-2.invariant (4294967168 + byte) byte
+  let before = known.loop-definition-2.invariant.1 (4294967168 + byte) byte
       (inr (at-least, below, refl))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
@@ -998,14 +1046,14 @@ compile_module-returns-clause-direct_call_one_byte_negative known
     first-variables first-body-count first-body-read second-result second-generics-count
     second-generics-terms second-entry second-parameters second-variables second-body-count
     id id-first call-rest call-read return-read =
-  let layouts = known.loop-definition.invariant (4294967168 + byte) byte
+  let layouts = known.loop-definition.invariant.1 (4294967168 + byte) byte
       (inr (at-least, below, refl))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
       first-variables first-body-count first-body-read second-result second-generics-count
       second-generics-terms second-entry second-parameters second-variables second-body-count
       id id-first call-rest call-read return-read in
-  let bodies = known.loop-definition-2.invariant (4294967168 + byte) byte
+  let bodies = known.loop-definition-2.invariant.1 (4294967168 + byte) byte
       (inr (at-least, below, refl))
       first second definitions-length first-at second-at distinct first-export second-export
       first-generics-count first-generics-terms first-result first-entry first-parameters
@@ -1015,6 +1063,49 @@ compile_module-returns-clause-direct_call_one_byte_negative known
   grind (layouts, bodies, at-least, below, known.next.ensures.value.lower,
     known.next-2.ensures.value,
     known.module_bytes.ensures.direct_call_one_byte_negative byte at-least below)
+
+pub compile_module-returns-clause-general {𝓁} :
+  compile_module-returns-clause-general-goal {𝓁}
+unfolding Zips YieldsFirstRef
+compile_module-returns-clause-general known bytes is-ok =
+  let layouts = known.loop-definition.invariant.0 in
+  let layouts-done = rw known.in-None.is at known.next.ensures.value in
+  let same-counts :
+      layout-counts known.loop-definition.layouts ≡ parameter-counts known.args.definitions.now =
+    grind (layouts.0, layouts-done.lower.0, append-nil) in
+  let bodies = known.loop-definition-2.invariant.0 in
+  let bodies-done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let bodies-length :
+      length known.loop-definition-2.function_bodies ≡ length known.args.definitions.now =
+    elim bodies-done [
+      | inl left-done ↦ grind (bodies.0, left-done.0.lower.0)
+      | inr right-done ↦ absurd (grind (bodies.1, right-done.1.lower, right-done.2.lower.0))
+    ] in
+  let written = known.module_bytes.ensures.general
+      (grind (same-counts, known.deref-2.ensures.value)) bytes is-ok in
+  let definitions = known.args.definitions.now in
+  let count = length definitions in
+  let parameters = parameter-counts definitions in
+  let names = export-names definitions in
+  let emitted = known.deref-3.result.now in
+  let emitted-length : length emitted ≡ count =
+    grind (bodies-length, known.deref-3.ensures.value) in
+  let bytes-are : bytes ≡ module-bytes count parameters names emitted =
+    grind (written.0, known.try_from.ensures.value, known.in-Ok.is, known.len.ensures.value) in
+  let types-short : length (type-payload count parameters) < 4294967296 =
+    grind (written.1, known.try_from.ensures.value, known.in-Ok.is, known.len.ensures.value) in
+  let functions-short : length (function-payload count) < 4294967296 =
+    grind (written.2, known.try_from.ensures.value, known.in-Ok.is, known.len.ensures.value) in
+  let code-short : length (code-payload count emitted) < 4294967296 =
+    grind (written.4, known.try_from.ensures.value, known.in-Ok.is, known.len.ensures.value) in
+  let in-range : all-bytes (module-bytes count parameters names emitted) ≡ true =
+    grind (bytes-are, written.5) in
+  (emitted, emitted-length, bytes-are,
+    λ codes decodes.
+      grind (bytes-are,
+        decodes-written-module count parameters names emitted codes
+          (parameter-counts-length definitions) (export-names-length definitions) emitted-length
+          written.6 decodes types-short functions-short written.3 code-short in-range))
 
 pub impl-Writer-write_section-returns {𝓁} :
   impl-Writer-write_section-returns-goal {𝓁}
@@ -1164,6 +1255,59 @@ impl-Writer-push_u32-returns-clause-five_byte known =
     known.byte.is, known.value.is, known.end-self,
     bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
 
+pub impl-Writer-push_u32-returns-then-value-lt128-clause-written {𝓁} :
+  impl-Writer-push_u32-returns-then-value-lt128-clause-written-goal {𝓁}
+impl-Writer-push_u32-returns-then-value-lt128-clause-written known =
+  grind (known.push_u32_single_byte.ensures.value,
+    u32-bytes-one known.args.value known.if-value-lt128.is)
+
+-- Past the first byte, each width is that of a clause above.
+pub impl-Writer-push_u32-returns-clause-written {𝓁} :
+  impl-Writer-push_u32-returns-clause-written-goal {𝓁}
+impl-Writer-push_u32-returns-clause-written known =
+  let value = known.args.value in
+  let widths : ((128 ≤ value × value < 16384)
+      ⊎ ((16384 ≤ value × value < 2097152)
+        ⊎ ((2097152 ≤ value × value < 268435456)
+          ⊎ (268435456 ≤ value × value < 4294967296)))) =
+    omega (known.if-value-lt128.is, known.ranges.value) in
+  elim widths [
+    | inl two ↦
+      grind (impl-Writer-push_u32-returns-clause-two_byte known two.0 two.1,
+        u32-bytes-two value two.0 two.1)
+    | inr wider ↦ elim wider [
+      | inl three ↦
+        grind (impl-Writer-push_u32-returns-clause-three_byte known three.0 three.1,
+          u32-bytes-three value three.0 three.1)
+      | inr wider ↦ elim wider [
+        | inl four ↦
+          grind (impl-Writer-push_u32-returns-clause-four_byte known four.0 four.1,
+            u32-bytes-four value four.0 four.1)
+        | inr five ↦
+          grind (impl-Writer-push_u32-returns-clause-five_byte known five.0 five.1,
+            u32-bytes-five value five.0)
+      ]
+    ]
+  ]
+
+pub impl-Writer-write_section-returns-clause-written {𝓁} :
+  impl-Writer-write_section-returns-clause-written-goal {𝓁}
+unfolding section-bytes
+impl-Writer-write_section-returns-clause-written known _ =
+  let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+    grind_qf only (known.try_from.ensures.value.0,
+      known.in-Ok.is, known.len.ensures.value) in
+  (omega (length-is, known.ranges-length.length),
+    elim known.if-length-lt128.branch [
+      | inl way ↦ grind (length-is, known.push_byte.ensures.value,
+          way.push_u32_single_byte.ensures.value, known.push_bytes.ensures.value,
+          way.self-is, append_assoc,
+          u32-bytes-one known.in-Ok.field-0 way.if-length-lt128.is)
+      | inr way ↦ grind (length-is, known.push_byte.ensures.value,
+          way.push_u32.ensures.written, known.push_bytes.ensures.value,
+          way.self-is, append_assoc)
+    ])
+
 pub impl-Writer-push_i32-loop-done-preserved {𝓁} :
   impl-Writer-push_i32-loop-done-preserved-goal {𝓁}
 impl-Writer-push_i32-loop-done-preserved known =
@@ -1252,11 +1396,227 @@ impl-Writer-push_i32-returns-clause-two_byte_negative known =
 
 pub module_bytes-loop-types-preserved {𝓁} :
   module_bytes-loop-types-preserved-goal {𝓁}
-module_bytes-loop-types-preserved known = grind
+module_bytes-loop-types-preserved known =
+  (grind (known.loop-types.invariant.0, known.next-2.ensures.value, known.in-Some-next.is,
+      known.push_byte-2.ensures.value,
+      replicate-step known.loop-types.types (length known.borrow-next-2.new)),
+    grind)
 
 pub module_bytes-loop-index-2-init {𝓁} :
   module_bytes-loop-index-2-init-goal {𝓁}
+unfolding export-count
 module_bytes-loop-index-2-init known = grind
+
+pub module_bytes-loop-definition-preserved {𝓁} :
+  module_bytes-loop-definition-preserved-goal {𝓁}
+unfolding Zips YieldsFirstRef replicate
+module_bytes-loop-definition-preserved known =
+  ((λ same-counts.
+      let before = known.loop-definition.invariant.0 same-counts in
+      let zip-step = rw known.in-Some.is at known.next.ensures.value in
+      let inner-done = rw known.in-None.is at known.next-2.ensures.value in
+      let counts :
+          known.in-Some.field-0.1.now.0 ∷ layout-counts known.borrow-next.new.right
+            ≡ length known.in-Some.field-0.0.now.function.now.parameters
+              ∷ parameter-counts known.borrow-next.new.left =
+        rw (zip-step.0.lower, zip-step.1.lower) at before.0 in
+      let parameters :
+          known.loop-types.types
+            ≡ known.borrow-push_u32-2.new
+              ++ replicate (length known.in-Some.field-0.0.now.function.now.parameters) 127 =
+        grind (known.loop-types.invariant.0, inner-done.lower.0, append-nil) in
+      (tail-eq_of_cons-eq counts,
+        grind (before.1, zip-step.0.lower, parameters, head-eq_of_cons-eq counts,
+          known.push_byte.ensures.value, known.push_u32-2.ensures.written,
+          known.push_u32-3.ensures.value.0 omega, known.push_byte-3.ensures.value,
+          type-entries-step known.loop-definition.types
+            (length known.in-Some.field-0.0.now.function.now.parameters)
+            (parameter-counts known.borrow-next.new.left)))),
+    grind)
+
+pub module_bytes-loop-index-init {𝓁} :
+  module_bytes-loop-index-init-goal {𝓁}
+unfolding index-entries
+module_bytes-loop-index-init known =
+  ((omega, grind (known.push_u32-4.ensures.written, known.new-functions.ensures.value, append-nil)),
+    grind)
+
+pub module_bytes-loop-index-preserved {𝓁} :
+  module_bytes-loop-index-preserved-goal {𝓁}
+module_bytes-loop-index-preserved known =
+  ((grind (known.loop-index-test.is, known.ranges.function_count),
+      grind (known.loop-index.invariant.0, known.push_u32-5.ensures.written,
+        index-entries-snoc 0 known.loop-index.index, append_assoc, known.loop-index-test.is,
+        known.ranges.function_count)),
+    grind)
+
+pub module_bytes-loop-export_definition-preserved {𝓁} :
+  module_bytes-loop-export_definition-preserved-goal {𝓁}
+unfolding YieldsFirstRef
+module_bytes-loop-export_definition-preserved known =
+  let step = rw known.in-Some-next-2.is at known.next-3.ensures.value in
+  let before = known.loop-export_definition.invariant.1 in
+  (grind,
+    elim known.if-is_some.branch [
+      | inl way ↦
+        grind (before, step.lower, way.export_count.is, way.export_count-is,
+          export-count-named known.in-Some-next-2.field-0.now.export_name
+            (export-names known.borrow-next-3.new)
+            (sym known.is_some.ensures.value ∙ way.if-is_some.is))
+      | inr way ↦
+        grind (before, step.lower, way.export_count-is,
+          export-count-unnamed known.in-Some-next-2.field-0.now.export_name
+            (export-names known.borrow-next-3.new)
+            (sym known.is_some.ensures.value ∙ way.if-is_some.is))
+    ],
+    grind)
+
+pub module_bytes-loop-index-2-preserved {𝓁} :
+  module_bytes-loop-index-2-preserved-goal {𝓁}
+unfolding YieldsFirstRef
+module_bytes-loop-index-2-preserved known =
+  let step = rw known.in-Some-next-3.is at known.next-4.ensures.value in
+  let before = known.loop-index-2.invariant.0 in
+  let count : known.borrow-next-4.new.count ≡ known.loop-index-2.index-iterator.count + 1 =
+    elim step.2 [
+      | inl sum ↦ sum
+      | inr overflow ↦
+        absurd (grind (overflow, before.0, step.0.lower, known.ranges.definitions-length,
+          known.target-width))
+    ] in
+  ((grind (before.0, step.0.lower, count),
+      grind (before.1, step.0.lower, count,
+        export-entries-unnamed known.loop-index-2.index-iterator.count
+          known.in-Some-next-3.field-0.1.now.export_name
+          (export-names known.borrow-next-4.new.source) known.in-None-export_name.is),
+      λ names.
+        before.2
+          (rw step.0.lower
+            (names-utf8-unnamed known.in-Some-next-3.field-0.1.now.export_name
+              (export-names known.borrow-next-4.new.source) known.in-None-export_name.is names))),
+    grind)
+
+pub module_bytes-loop-index-2-preserved-2 {𝓁} :
+  module_bytes-loop-index-2-preserved-2-goal {𝓁}
+unfolding YieldsFirstRef
+module_bytes-loop-index-2-preserved-2 known =
+  let step = rw known.in-Some-next-3.is at known.next-4.ensures.value in
+  let before = known.loop-index-2.invariant.0 in
+  let count : known.borrow-next-4.new.count ≡ known.loop-index-2.index-iterator.count + 1 =
+    elim step.2 [
+      | inl sum ↦ sum
+      | inr overflow ↦
+        absurd (grind (overflow, before.0, step.0.lower, known.ranges.definitions-length,
+          known.target-width))
+    ] in
+  ((grind (before.0, step.0.lower, count),
+      grind (before.1, step.0.lower, step.1, count,
+        known.push_u32-7.ensures.written, known.push_bytes.ensures.value,
+        known.push_byte-4.ensures.value, known.push_u32-8.ensures.written,
+        known.as_bytes.ensures.same, known.len.ensures.value,
+        known.try_from-2.ensures.value, known.in-Ok-try_from.is,
+        known.try_from-3.ensures.value, known.in-Ok-try_from-2.is,
+        export-entries-named known.loop-index-2.exports known.loop-index-2.index-iterator.count
+          known.in-Some-next-3.field-0.1.now.export_name known.in-Some-export_name.field-0
+          (export-names known.borrow-next-4.new.source) known.in-Some-export_name.is),
+      λ names.
+        before.2
+          (rw step.0.lower
+            (names-utf8-named known.in-Some-next-3.field-0.1.now.export_name
+              known.in-Some-export_name.field-0 (export-names known.borrow-next-4.new.source)
+              known.in-Some-export_name.is known.as_bytes.ensures.is_utf8 names))),
+    grind)
+
+pub module_bytes-loop-body-preserved {𝓁} :
+  module_bytes-loop-body-preserved-goal {𝓁}
+unfolding YieldsFirstRef
+module_bytes-loop-body-preserved known =
+  let step = rw known.in-Some-next-4.is at known.next-5.ensures.value in
+  (grind (known.loop-body.invariant.0, step.lower, known.len-2.ensures.value,
+      known.try_from-4.ensures.value, known.in-Ok-try_from-3.is,
+      known.push_u32-10.ensures.written, known.deref-4.ensures.value,
+      known.push_bytes-2.ensures.value,
+      code-entries-step known.loop-body.code known.in-Some-next-4.field-0.now
+        known.borrow-next-5.new),
+    grind, grind, grind)
+
+pub module_bytes-returns-clause-general {𝓁} :
+  module_bytes-returns-clause-general-goal {𝓁}
+unfolding Zips YieldsFirstRef type-entries export-entries code-entries type-payload
+  function-payload export-payload code-payload
+module_bytes-returns-clause-general known same-counts bytes is-ok =
+  let definitions-done = rw known.in-None-next.is at known.next.ensures.value in
+  let types-before = known.loop-definition.invariant.0 same-counts in
+  let types :
+      known.loop-definition.types
+        ≡ u32-bytes known.args.function_count
+          ++ type-entries (parameter-counts known.args.definitions.now) =
+    elim definitions-done [
+      | inl left-done ↦ grind (types-before.1, left-done.0.lower.0, append-nil)
+      | inr right-done ↦
+        absurd (grind (types-before.0, right-done.1.lower, right-done.2.lower.0))
+    ] in
+  let functions :
+      known.loop-index.functions
+        ≡ u32-bytes known.args.function_count ++ index-entries 0 known.args.function_count =
+    grind (known.loop-index.invariant.0, known.loop-index-test.is) in
+  let exports-done = rw known.in-None-next-3.is at known.next-4.ensures.value in
+  let exports :
+      known.loop-index-2.exports
+        ≡ u32-bytes (export-count (export-names known.args.definitions.now))
+          ++ export-entries 0 (export-names known.args.definitions.now) =
+    grind (known.loop-index-2.invariant.0.1, exports-done.0.lower.0, append-nil) in
+  let bodies-done = rw known.in-None-next-4.is at known.next-5.ensures.value in
+  let code :
+      known.loop-body.code
+        ≡ u32-bytes known.args.function_count ++ code-entries known.args.bodies.now =
+    grind (known.loop-body.invariant.0, bodies-done.lower.0, append-nil) in
+  let whole = module-bytes-is known.args.function_count
+      (parameter-counts known.args.definitions.now) (export-names known.args.definitions.now)
+      known.args.bodies.now known.loop-definition.types known.loop-index.functions
+      known.loop-index-2.exports known.loop-body.code types functions exports code in
+  let types-section = known.write_section.ensures.written known.in_ok-write_section.is in
+  let functions-section = known.write_section-2.ensures.written known.in_ok-write_section-2.is in
+  let exports-section = known.write_section-3.ensures.written known.in_ok-write_section-3.is in
+  let code-section = known.write_section-4.ensures.written known.in_ok-write_section-4.is in
+  let count = known.args.function_count in
+  let parameters = parameter-counts known.args.definitions.now in
+  let names = export-names known.args.definitions.now in
+  let bodies = known.args.bodies.now in
+  let bytes-are : bytes ≡ module-bytes count parameters names bodies =
+    grind (whole, is-ok, known.finish.ensures.value, known.module-module.ensures.value,
+      types-section.1, functions-section.1, exports-section.1, code-section.1,
+      known.finish-types.ensures.value, known.deref.ensures.value,
+      known.finish-functions.ensures.value, known.deref-2.ensures.value,
+      known.finish-exports.ensures.value, known.deref-3.ensures.value,
+      known.finish-code.ensures.value, known.deref-5.ensures.value) in
+  let types-short : length (type-payload count parameters) < 4294967296 =
+    grind (types, types-section.0, known.finish-types.ensures.value, known.deref.ensures.value) in
+  let functions-short : length (function-payload count) < 4294967296 =
+    grind (functions, functions-section.0, known.finish-functions.ensures.value,
+      known.deref-2.ensures.value) in
+  let exports-short : length (export-payload names) < 4294967296 =
+    grind (exports, exports-section.0, known.finish-exports.ensures.value,
+      known.deref-3.ensures.value) in
+  let code-short : length (code-payload count bodies) < 4294967296 =
+    grind (code, code-section.0, known.finish-code.ensures.value, known.deref-5.ensures.value) in
+  let types-range : all-bytes (type-payload count parameters) ≡ true =
+    grind (types, known.finish-types.ensures.value, known.deref.ensures.value,
+      all-bytes-of-items known.deref.result.now known.deref.range-items) in
+  let functions-range : all-bytes (function-payload count) ≡ true =
+    grind (functions, known.finish-functions.ensures.value, known.deref-2.ensures.value,
+      all-bytes-of-items known.deref-2.result.now known.deref-2.range-items) in
+  let exports-range : all-bytes (export-payload names) ≡ true =
+    grind (exports, known.finish-exports.ensures.value, known.deref-3.ensures.value,
+      all-bytes-of-items known.deref-3.result.now known.deref-3.range-items) in
+  let code-range : all-bytes (code-payload count bodies) ≡ true =
+    grind (code, known.finish-code.ensures.value, known.deref-5.ensures.value,
+      all-bytes-of-items known.deref-5.result.now known.deref-5.range-items) in
+  (bytes-are, types-short, functions-short, exports-short, code-short,
+    grind (bytes-are,
+      module-in-range count parameters names bodies types-short functions-short exports-short
+        code-short types-range functions-range exports-range code-range),
+    known.loop-index-2.invariant.0.2 (rw exports-done.0.lower.0 tt))
 
 pub module_bytes-returns-clause-direct_call {𝓁} :
   module_bytes-returns-clause-direct_call-goal {𝓁}

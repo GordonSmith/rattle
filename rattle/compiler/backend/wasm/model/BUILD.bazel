@@ -1,0 +1,11 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:antt.bzl", "antt_library")
+
+# The AnTT Wasm model in the top folder wasm-model, whose src this src links to. Its project file mounts the
+# libraries that wasm-model's own does, where Bazel lays them out, so building this checks every theorem of the model.
+antt_library(
+    name = "model",
+    deps = ["//compiler/backend/wasm/shared-model"],
+)

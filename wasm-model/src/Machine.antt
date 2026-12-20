@@ -1,7 +1,7 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
-from wasm-model.Scalar use
+from WasmModel.Scalar use
     BinaryOp, CompareOp, ExecResult, Word, add, add-op, bool-to-i32, count-leading-zeros,
     count-ones, count-trailing-zeros, eqz, eval-binary, eval-compare, extend-i32-s-to-i64,
     extend-i32-u-to-i64, extend-narrow-signed, n16, n32, n8, normalize, returned, rotl-op, rotr-op,
@@ -153,7 +153,7 @@ pub data LocalRead : Type 0 where
   local-value : Value → LocalRead
   no-local : LocalRead
 
-pub read-local : ℕ → List Value → LocalRead
+unfoldable pub read-local : ℕ → List Value → LocalRead
 read-local zero (value ∷ _) = local-value value
 read-local zero [] = no-local
 read-local (suc index) (_ ∷ rest) = read-local index rest
@@ -163,11 +163,11 @@ pub data LocalWrite : Type 0 where
   locals-updated : List Value → LocalWrite
   local-write-failed : LocalWrite
 
-pub rebuild-local : Value → LocalWrite → LocalWrite
+unfoldable pub rebuild-local : Value → LocalWrite → LocalWrite
 rebuild-local head (locals-updated rest) = locals-updated (head ∷ rest)
 rebuild-local _ local-write-failed = local-write-failed
 
-pub write-local : ℕ → Value → List Value → LocalWrite
+unfoldable pub write-local : ℕ → Value → List Value → LocalWrite
 write-local zero value (_ ∷ rest) = locals-updated (value ∷ rest)
 write-local zero _ [] = local-write-failed
 write-local (suc index) value (head ∷ rest) = rebuild-local head (write-local index value rest)
@@ -178,15 +178,15 @@ pub data StepResult : Type 0 where
   step-trap : StepResult
   stuck : StepResult
 
-pub result-i32 : ExecResult w32 → Stack → StepResult
+unfoldable pub result-i32 : ExecResult w32 → Stack → StepResult
 result-i32 (returned value) rest = stepped (i32-val value ∷ rest)
 result-i32 trapped _ = step-trap
 
-pub result-i64 : ExecResult w64 → Stack → StepResult
+unfoldable pub result-i64 : ExecResult w64 → Stack → StepResult
 result-i64 (returned value) rest = stepped (i64-val value ∷ rest)
 result-i64 trapped _ = step-trap
 
-pub eval-step : Instruction → Stack → StepResult
+unfoldable pub eval-step : Instruction → Stack → StepResult
 eval-step (push-i32 value) stack = stepped (i32-val value ∷ stack)
 eval-step (push-i64 value) stack = stepped (i64-val value ∷ stack)
 eval-step (i32-binary op) (i32-val right ∷ i32-val left ∷ rest) =
@@ -259,20 +259,20 @@ pub data StateStepResult : Type 0 where
   state-trap : StateStepResult
   state-stuck : StateStepResult
 
-pub lift-step : List Value → StepResult → StateStepResult
+unfoldable pub lift-step : List Value → StepResult → StateStepResult
 lift-step locals (stepped stack) = state-stepped locals stack
 lift-step _ step-trap = state-trap
 lift-step _ stuck = state-stuck
 
-pub local-read-step : LocalRead → List Value → Stack → StateStepResult
+unfoldable pub local-read-step : LocalRead → List Value → Stack → StateStepResult
 local-read-step (local-value value) locals stack = state-stepped locals (value ∷ stack)
 local-read-step no-local _ _ = state-stuck
 
-pub local-write-step : LocalWrite → Stack → StateStepResult
+unfoldable pub local-write-step : LocalWrite → Stack → StateStepResult
 local-write-step (locals-updated locals) stack = state-stepped locals stack
 local-write-step local-write-failed _ = state-stuck
 
-pub eval-state-step : Instruction → List Value → Stack → StateStepResult
+unfoldable pub eval-state-step : Instruction → List Value → Stack → StateStepResult
 eval-state-step (local-get index) locals stack =
     local-read-step (read-local index locals) locals stack
 eval-state-step (local-set index) locals (value ∷ rest) =

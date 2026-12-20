@@ -1,16 +1,17 @@
 from Prim.Native.Nat use ℕ, ◌+◌
-from native.Bool use eqb, ltb
+from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
-from wasm-model.Control use basic, i32-result, sequence-cons, sequence-end
-from wasm-model.Machine use Check, accepted, i32-val, push-i32, rejected
-from wasm-model.Module use
+from WasmModel.Control use basic, i32-result, sequence-cons, sequence-end
+from WasmModel.Machine use Check, accepted, i32-val, push-i32, rejected
+from WasmModel.Module use
     ExecutionState, ExecutionStepResult, WasmModule, emitted-direct-call-executes-to-constant,
     emitted-direct-call-export-starts-at-caller, emitted-direct-call-module,
     emitted-direct-call-module-validates, execution-finished, function-declaration, function-export,
     function-type, run-execution-steps, start-exported-execution, validate-module, wasm-module
-from wasm-model.Scalar use normalize, w32
+from WasmModel.Scalar use normalize, w32
+from WasmModel.Decode use decode-module, then-check
 from backend.DirectCallBytes use
     direct-call-bytes as direct-call-module-bytes,
     direct-call-prefix as direct-call-module-prefix,
@@ -307,3 +308,39 @@ emitted-direct-call-negative-one-executes =
     rw (emitted-direct-call-negative-one-decodes,
         emitted-direct-call-export-starts-at-caller 4294967295,
         emitted-direct-call-executes-to-constant 4294967295) refl
+
+-- The general decoder of Decode reads each fixture's bytes as the fixed
+-- decoders above do: for every one-byte immediate, the bytes that
+-- `compile_module` is proved to emit decode to the module whose validation
+-- and execution are proved.
+pub answer-constant-decodes : (value : ℕ)
+    → ltb value 64 ≡ true
+    → then-check (encode-answer-constant value) decode-module ≡ accepted (answer-module value)
+unfolding decode-module encode-answer-constant answer-module-bytes answer-module-prefix
+    answer-module
+answer-constant-decodes value is-small =
+    let is-byte : ltb value 256 ≡ true = grind in
+    let in-range : ltb value 2147483648 ≡ true = grind in
+    rw (is-small, is-byte, is-small, in-range) refl
+
+pub emitted-direct-call-decodes : (value : ℕ)
+    → ltb value 64 ≡ true
+    → decode-module (direct-call-module-bytes value) ≡ accepted (emitted-direct-call-module value)
+unfolding decode-module direct-call-module-bytes direct-call-module-prefix
+    direct-call-module-suffix emitted-direct-call-module
+emitted-direct-call-decodes value is-small =
+    let is-byte : ltb value 256 ≡ true = grind in
+    let in-range : ltb value 2147483648 ≡ true = grind in
+    rw (is-byte, is-small, in-range) refl
+
+pub emitted-direct-call-negative-one-byte-decodes : (value : ℕ)
+    → ltb value 64 ≡ false
+    → ltb value 128 ≡ true
+    → decode-module (direct-call-module-bytes value)
+      ≡ accepted (emitted-direct-call-module (4294967168 + value))
+unfolding decode-module direct-call-module-bytes direct-call-module-prefix
+    direct-call-module-suffix emitted-direct-call-module
+emitted-direct-call-negative-one-byte-decodes value not-small one-byte =
+    let is-byte : ltb value 256 ≡ true = grind in
+    let not-below-zero : leb 0 value ≡ true = grind in
+    rw (is-byte, not-small, one-byte, not-below-zero) refl
