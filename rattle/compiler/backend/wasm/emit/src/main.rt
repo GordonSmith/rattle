@@ -1,0 +1,172 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Writes a Wasm module for some of a program's functions, from a file of MIR that `listing mir` makes.
+//!
+//!     wasm_emit CRATE NAME.. < MIR > WASM
+//!
+//! Each NAME is a function at the root of CRATE, and the module exports it under that name. The module also has,
+//! unexported, every function that those call directly and that the MIR defines. The backend rejects the whole
+//! module if any of its functions is outside what it supports.
+//!
+//! The front end gives every function some variables at the end for reporting a panic, and most of their types have
+//! no Wasm local. This gives the backend each function's variables only up to the first such type. The backend
+//! checks each local that a body reads or writes against the list it is given, so a body that uses one of those
+//! left out is still rejected.
+
+#![targets("x86_64-linux")]
+
+use base::ItemId;
+use cli::mir_file::MirFile;
+use mir::{Body, Entry, Function, FunctionRef, Generics, IntTy, List, Statement, Ty};
+use std::io::{Read, Write};
+use std::process::ExitCode;
+use wasm::FunctionDef;
+
+const USAGE: &str = "usage: wasm_emit CRATE NAME.. < MIR > WASM";
+
+#[unconfined]
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    cli::finish(run(&words))
+}
+
+#[unconfined]
+fn run(words: &[String]) -> Result<(), String> {
+    let Some((crate_name, exports)) = words.split_first() else {
+        return Err(String::from(USAGE));
+    };
+    if exports.is_empty() {
+        return Err(String::from(USAGE));
+    }
+
+    let mut input = Vec::new();
+    if std::io::stdin().read_to_end(&mut input).is_err() {
+        return Err(String::from("error: can't read the input"));
+    }
+    let Ok(file) = encoding::from_bytes::<MirFile>(input.as_slice()) else {
+        return Err(String::from("error: the input isn't a file of MIR"));
+    };
+    let (_, (units, _)) = file;
+
+    let mut ids = Vec::new();
+    let mut functions = Vec::new();
+    for unit in units.as_slice() {
+        for named in unit.functions() {
+            ids.push(named.id());
+            functions.push(named.item().get());
+        }
+    }
+
+    let mut chosen: Vec<usize> = Vec::new();
+    let mut names: Vec<Option<&str>> = Vec::new();
+    for export in exports {
+        let id = ItemId::root(crate_name.as_str()).child(export.as_str());
+        let Some(index) = position(&ids, id) else {
+            return Err(format!("error: the MIR has no function `{crate_name}::{export}`"));
+        };
+        if chosen.contains(&index) {
+            return Err(format!("error: `{export}` is exported twice"));
+        }
+        chosen.push(index);
+        names.push(Some(export.as_str()));
+    }
+
+    let mut next = 0;
+    while next < chosen.len() {
+        let mut callees = Vec::new();
+        add_callees(functions[chosen[next]].body.clone(), &mut callees);
+        for callee in callees {
+            if let Some(index) = position(&ids, callee)
+                && !chosen.contains(&index)
+            {
+                chosen.push(index);
+                names.push(None);
+            }
+        }
+        next += 1;
+    }
+
+    let kept: Vec<Vec<Ty>> = chosen
+        .iter()
+        .map(|index| supported_variables(&functions[*index]))
+        .collect();
+    let mut trimmed = Vec::new();
+    for (index, variables) in chosen.iter().zip(kept.iter()) {
+        let function = &functions[*index];
+        let Entry::Start = function.entry else {
+            return Err(String::from("error: the Wasm backend can't compile a coroutine"));
+        };
+        trimmed.push(Function {
+            generics: Generics {
+                parameter_count: function.generics.parameter_count,
+                terms: function.generics.terms.clone(),
+            },
+            parameters: function.parameters.clone(),
+            result: function.result,
+            variables: List::new(variables.as_slice()),
+            entry: Entry::Start,
+            body: function.body.clone(),
+        });
+    }
+
+    let mut definitions = Vec::new();
+    for ((index, name), function) in chosen.iter().zip(names.iter()).zip(trimmed.iter()) {
+        definitions.push(FunctionDef {
+            id: ids[*index],
+            export_name: *name,
+            function,
+        });
+    }
+    let bytes = match wasm::compile_module(definitions.as_slice()) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return Err(format!(
+                "error: the Wasm backend can't compile these {} functions: {error:?}",
+                definitions.len()
+            ));
+        }
+    };
+    match std::io::stdout().write_all(bytes.as_slice()) {
+        Ok(()) => Ok(()),
+        Err(_) => Err(String::from("error: can't write the output")),
+    }
+}
+
+/// The function's variables before the first whose type isn't a Wasm `i32`.
+fn supported_variables(function: &Function<'_>) -> Vec<Ty> {
+    function
+        .variables
+        .clone()
+        .take_while(|ty| matches!(ty, Ty::Int(IntTy::I32) | Ty::Int(IntTy::U32) | Ty::Bool))
+        .collect()
+}
+
+fn position(ids: &[ItemId], id: ItemId) -> Option<usize> {
+    ids.iter().position(|it| *it == id)
+}
+
+/// Adds the item of each direct call in the body, and in the bodies within it.
+#[unconfined]
+fn add_callees(body: Body<'_>, callees: &mut Vec<ItemId>) {
+    for statement in body {
+        match statement {
+            Statement::Call(_, FunctionRef::Function(id, _), _) => callees.push(id),
+            Statement::WithStorage(_, _, inner)
+            | Statement::WithWitness(_, _, _, _, inner)
+            | Statement::Block(inner)
+            | Statement::Loop(inner) => add_callees(inner, callees),
+            Statement::Cond(_, on_true, on_false) => {
+                add_callees(on_true, callees);
+                add_callees(on_false, callees);
+            }
+            Statement::Switch(_, arms, otherwise) => {
+                for arm in arms {
+                    add_callees(arm.body, callees);
+                }
+                add_callees(otherwise, callees);
+            }
+            _ => {}
+        }
+    }
+}

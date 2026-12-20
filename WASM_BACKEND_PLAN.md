@@ -11,11 +11,11 @@ implemented, not that the full compiler-correctness goal is proved.
    theorem check.
 2. **Done — executable model and narrow byte slice.** The AnTT model covers
    integer operations, control, modules and direct-call execution. Its checked
-   byte codecs cover two canonical module shapes; direct-call constants in
-   `[0, 63]` decode to valid modules and execute to the expected result. The
-   one-byte signed-LEB `-1` fixture also decodes, validates, and executes. The
-   spec reference is pinned to `wg-3.0`; a no-cache check admits all 342 model
-   declarations with no holes. Its full `.wast` harness has not been run:
+   byte codecs cover two canonical module shapes; the fixed direct-call shape
+   decodes, validates and executes for the full one-byte signed-LEB range
+   (`-64` through `63`). The spec reference is pinned to `wg-3.0`; a no-cache
+   check admits all 347 model declarations with no holes. Its full `.wast`
+   harness has not been run:
    the interpreter README requires OCaml 4.12+, dune and Menhir, while this
    environment has no `ocaml` or `dune` executable and no built interpreter.
 3. **In progress — connect compiler output to the model.** The backend now
@@ -109,8 +109,29 @@ implemented, not that the full compiler-correctness goal is proved.
    both guarantees. Together with the model's validation and execution proof
    for the shared `-1` bytes, this links this compiler fixture to the model.
    The proof-gated package build, uncached runtime test, and no-cache model
-   check pass. This remains a fixed direct-call fixture, not general
-   MIR-to-Wasm behavioral preservation or a general module validity theorem.
+   check pass. The model's fixed direct-call decoder now covers every one-byte
+   signed-LEB immediate (`0` through `127`), including `-64` through `-1`, with
+   parametric validation/execution proofs and checked `-64`/`-2` cases. The
+   uncached backend test also checks exact output for all 64 negative
+   one-byte constants, but that is runtime evidence, not a contract.
+   `emit_function_body` now has a checked byte contract across the same
+   negative range, and `module_bytes` proves the fixed module serialization for
+   any one-byte negative immediate. A checked `compile_module` clause
+   (`direct_call_one_byte_negative`) now carries that range through both
+   definition loops: for `byte` in `[64, 127]`, a first body returning u32 bits
+   `4294967168 + byte` yields `Ok (direct_call_bytes byte)`. Both loop
+   invariants take an explicit `byte` and record
+   `64 ≤ byte × byte < 128 × bits ≡ 4294967168 + byte` in their negative
+   disjunct, so the stored first body is `[0, 0x41, byte, 0x0B]`; the lemma
+   `one-byte-negative-immediate` proves
+   `modulo (signed (natural 32) (4294967168 + byte)) 128 ≡ byte`. The `[0, 63]`
+   and `-1` clauses remain intact. A deliberate mutation of the new clause's
+   result (`byte + 1`) is rejected by the proof-gated build. Thus every
+   compiler output of this fixed direct-call shape across the one-byte
+   signed-LEB range `[-64, 63]` is now linked to the model's validation and
+   execution proofs through the shared `direct-call-bytes` definition. This
+   remains a fixed direct-call fixture, not general MIR-to-Wasm behavioral
+   preservation or a general module validity theorem.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits. The
@@ -120,15 +141,35 @@ implemented, not that the full compiler-correctness goal is proved.
    statements to `RattleLanguage.Syntax`; `rattle/logic/semantics/denotation/src/Denotation.antt`
    gives that syntax a computation-tree denotation. The Wasm model instead
    defines and executes its own instruction and control-state semantics, and
-   `wasm-model/src/Binary.antt` only decodes the fixed answer/direct-call
-   module slices. A proved refinement relation across those representations,
-   plus a general enough byte decoder/encoder correspondence for the supported
-   subset, remains necessary before claiming broader preservation or generated
-   module validity.
+   `wasm-model/src/Binary.antt` decodes only fixed answer/direct-call module
+   shapes. Its direct-call slice covers the full one-byte signed-LEB range,
+   while its answer slice remains `[0, 63]`; the compiler-output theorem now
+   matches the full direct-call slice. A proved refinement relation across those
+   representations, plus broader byte decoder/encoder correspondence for the
+   supported subset, remains necessary before claiming broader preservation or
+   generated module validity.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
    restore it by weakening the proof gate.
+   Partly done: `rattle/compiler/backend/wasm/emit` adds a standalone
+   `wasm_emit` program (`wasm_emit CRATE NAME.. < MIR > WASM`) and a `wasm_test`
+   Bazel rule. It reads the `MirFile` that the source-built `listing mir` makes,
+   because the `.rtm` files from the prebuilt `build/rattle` carry an older
+   `SOURCE_HASH` that the source-built reader rejects ("written by another
+   version of the compiler"). It exports the named root functions, adds their
+   direct callees unexported, and passes each function's locals up to the first
+   non-`i32`/`u32`/`bool` local (the trailing panic-report locals); the backend
+   bounds-checks every local use, so trimming can't change behaviour. Backend
+   changes found on real MIR: non-empty generic terms (core's methods) are
+   accepted, since all their uses are rejected; strict add/sub/mul lower like
+   wrapping, since an out-of-range strict result is MIR undefined behaviour that
+   proved code rules out. Saturating arithmetic stays rejected. **Blocked:** main
+   CLI and `rattle_library` target selection need a rebuilt
+   `//compiler/cli/rattle:rattle` (whole-program proof, `proof_megabytes = 21500`,
+   hours) that replaces `build/rattle` and invalidates every cache. The earlier
+   attempt failed on effect and panic obligations. `wasm_emit` itself is
+   `proved = False`, like other drivers.
 6. **Then — verify end to end.** The targeted native runtime tests
    `//compiler/backend/runtime/tests:runtime_example_run` and
    `//compiler/backend/runtime/tests:linked_test`, plus
@@ -140,9 +181,20 @@ implemented, not that the full compiler-correctness goal is proved.
    `math_core` proof-goal note cannot be reproduced here; this is a target /
    checkout mismatch, not a verified proof failure. The full native/JNI
    regression remains pending until the intended target is available.
-   `wasm-interp` is available, but the backend is not yet a compiler target,
-   so no real Rattle-source output has been exercised in an independent Wasm
-   engine.
+   Real Rattle source now runs in an independent engine:
+   `//compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test` (manual; needs
+   wabt) proves the `scalars` crate, makes its MIR with `listing mir`, emits one
+   module exporting 13 functions (constant, wrapping add through core's
+   `i32::wrapping_add`, a direct call, if/else, match → switch, bool `%`, strict
+   `+` under `requires`, a `while` loop, signed `/` and `%`, `wrapping_shl`,
+   `cast_unsigned`, `wrapping_neg`), validates it with `wasm-validate`, runs 28
+   calls with `wasm-interp`, including i32 extrema, `MIN / 2`, negative
+   remainders and shift counts above 31, and diffs them against both a native
+   Rattle program making the same calls and hand-written results. It also
+   checks that `widen` (a `u64` result), a module containing it, and a missing
+   function are refused with no module. A changed expected value and a changed
+   native call each made the test fail. The `.wast` reference-interpreter
+   harness is still blocked on OCaml, dune and Menhir.
    Compile a real Rattle source program through the target, execute its output
    in an independent Wasm engine, run the relevant reference tests and native
    regressions, and verify unsupported cases fail explicitly.

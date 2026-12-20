@@ -230,6 +230,23 @@ module_bytes = record {
           ⊎ (now.body-iterator ≡ []
             × now.code ≡ [ 2, 4, 0, 0x41 ] ++ [ bits ] ++
               [ 0x0B, 10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]))))
+    × ((byte : ℕ) → 64 ≤ byte → byte < 128
+      → now.args.function_count ≡ 2
+      → now.args.bodies.now ≡ [
+          [ 0, 0x41, byte, 0x0B ],
+          [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+      → ((now.body-iterator ≡ [
+            [ 0, 0x41, byte, 0x0B ],
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+          ] × now.code ≡ [ 2 ])
+        ⊎ ((now.body-iterator ≡ [
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]
+            × now.code ≡ [ 2, 4, 0, 0x41, byte, 0x0B ])
+          ⊎ (now.body-iterator ≡ []
+            × now.code ≡ [ 2, 4, 0, 0x41, byte, 0x0B,
+              10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]))))
     × (now.args.function_count ≡ 2
       → now.args.bodies.now ≡ [
           [ 0, 0x41, 127, 0x0B ],
@@ -251,7 +268,8 @@ module_bytes = record {
 abbrev pub compile_module {𝓁} : compile_module-given {𝓁, _}
 compile_module = record {
   loop-definition = λ now.
-    (bits : ℕ) → (bits < 64 ⊎ bits ≡ 4294967295)
+    (bits byte : ℕ)
+    → (bits < 64 ⊎ (64 ≤ byte × byte < 128 × bits ≡ 4294967168 + byte))
     → (first second : _)
     → length now.args.definitions.now ≡ 2
     → get_elem? now.args.definitions.now 0 ≡ Some first
@@ -291,7 +309,8 @@ compile_module = record {
         ⊎ (now.definition-iterator ≡ []
           × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ])));
   loop-definition-2 = λ now.
-    (bits : ℕ) → (bits < 64 ⊎ bits ≡ 4294967295)
+    (bits byte : ℕ)
+    → (bits < 64 ⊎ (64 ≤ byte × byte < 128 × bits ≡ 4294967168 + byte))
     → (first second : _)
     → length now.args.definitions.now ≡ 2
     → get_elem? now.args.definitions.now 0 ≡ Some first
@@ -337,17 +356,17 @@ compile_module = record {
                   [ 0, 0x41, bits, 0x0B ],
                   [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
                 ]))))
-      ⊎ (bits ≡ 4294967295
+      ⊎ ((64 ≤ byte × byte < 128 × bits ≡ 4294967168 + byte)
         × ((now.definition-iterator.left ≡ [ first, second ]
             × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
             × now.function_bodies ≡ [])
           ⊎ ((now.definition-iterator.left ≡ [ second ]
               × now.definition-iterator.right ≡ [ (0, 1, 1) ]
-              × now.function_bodies ≡ [ [ 0, 0x41, 127, 0x0B ] ])
+              × now.function_bodies ≡ [ [ 0, 0x41, byte, 0x0B ] ])
             ⊎ (now.definition-iterator.left ≡ []
               × now.definition-iterator.right ≡ []
               × now.function_bodies ≡ [
-                  [ 0, 0x41, 127, 0x0B ],
+                  [ 0, 0x41, byte, 0x0B ],
                   [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
                 ])))));
 }
@@ -453,6 +472,19 @@ emit_function_body = record {
           × Reads Grammar.statement
               (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
               now.args.function.now.body.bytes [])))
+        → (now.code ≡ [ 0 ]
+          × now.statements ≡ now.args.function.now.body
+          × now.controls ≡ []))
+      × ((now.args.variable_count ≡ 0
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 1
+        × (bits : ℕ)
+        × 4294967232 ≤ bits
+        × bits < 4294967296
+        × Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            now.args.function.now.body.bytes [])
         → (now.code ≡ [ 0 ]
           × now.statements ≡ now.args.function.now.body
           × now.controls ≡ []))

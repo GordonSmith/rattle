@@ -1,0 +1,19 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//compiler/backend/wasm/emit:defs.bzl", "wasm_test")
+
+rattle_library(
+    name = "scalars",
+)
+
+# It compares Wasm with native code, and needs wabt's wasm-interp and wasm-validate on the PATH.
+wasm_test(
+    name = "scalars_wasm_test",
+    size = "small",
+    crate = ":scalars",
+    native = "//compiler/backend/wasm/emit/tests/scalars/native",
+    script = "run.sh",
+    tags = ["manual"],
+)

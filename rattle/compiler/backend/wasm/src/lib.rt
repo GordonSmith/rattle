@@ -405,6 +405,47 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             call-rest []
         → result ≡ Ok (direct_call_bytes 127)
     }
+    ensures direct_call_one_byte_negative {
+        (byte : ℕ)
+        → 64 ≤ byte
+        → byte < 128
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967168 + byte)))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → result ≡ Ok (direct_call_bytes byte)
+    }
 {
     if definitions.is_empty() {
         return Err(Error::UnsupportedMir);
@@ -491,10 +532,9 @@ fn validate_function(function: &Function<'_>) -> Result<(u32, u32, u32), Error>
         → result ≡ Ok (0, 1, 1)
     }
 {
-    if function.generics.parameter_count != 0
-        || function.generics.terms.len() != 0
-        || !is_wasm_i32(function.result)
-    {
+    // A monomorphic impl's function may keep its terms. Only `Ty::Term`, generic arguments and witnesses refer to
+    // them, and the backend rejects each of those.
+    if function.generics.parameter_count != 0 || !is_wasm_i32(function.result) {
         return Err(Error::UnsupportedMir);
     }
 
@@ -589,6 +629,21 @@ fn emit_function_body(
             (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) 4294967295))
             function.now.body.bytes []
         → result ≡ Ok [ 0, 0x41, 127, 0x0B ]
+    }
+    ensures constant_one_byte_negative {
+        variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 4294967232 ≤ bits
+        → bits < 4294967296
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → result ≡ Ok [
+            0, 0x41, modulo (signed (natural 32) bits) 128, 0x0B
+        ]
     }
     ensures direct_call_success {
         variable_count ≡ 1
@@ -1281,20 +1336,21 @@ fn emit_rvalue(
                 _ => {}
             }
 
+            // A strict result out of range is undefined in MIR, so the wrapped one serves.
             let (opcode, result_ty) = match operation {
-                BinaryOp::Add(Mode::Wrapping) => {
+                BinaryOp::Add(Mode::Strict) | BinaryOp::Add(Mode::Wrapping) => {
                     if !is_integer_i32(operand_ty) {
                         return Err(Error::UnsupportedMir);
                     }
                     (0x6A, operand_ty)
                 }
-                BinaryOp::Sub(Mode::Wrapping) => {
+                BinaryOp::Sub(Mode::Strict) | BinaryOp::Sub(Mode::Wrapping) => {
                     if !is_integer_i32(operand_ty) {
                         return Err(Error::UnsupportedMir);
                     }
                     (0x6B, operand_ty)
                 }
-                BinaryOp::Mul(Mode::Wrapping) => {
+                BinaryOp::Mul(Mode::Strict) | BinaryOp::Mul(Mode::Wrapping) => {
                     if !is_integer_i32(operand_ty) {
                         return Err(Error::UnsupportedMir);
                     }
@@ -1918,6 +1974,27 @@ fn module_bytes(
                 3, 3, 2, 0, 1, 7, 8, 1, 4, 109, 97, 105, 110, 0, 1, 10, 17, 2, 4, 0, 0x41,
                 127, 0x0B, 10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
         )
+    }
+    ensures direct_call_one_byte_negative {
+        (byte : ℕ)
+        → 64 ≤ byte
+        → byte < 128
+        → (first : _)
+        → (second : _)
+        → function_count ≡ 2
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.export_name ≡ None
+        → first.function.now.parameters ≡ []
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → second.function.now.parameters ≡ []
+        → layouts.now ≡ [ (0, 0, 0), (0, 1, 1) ]
+        → bodies.now ≡ [
+            [ 0, 0x41, byte, 0x0B ],
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+        → result ≡ Ok (direct_call_bytes byte)
     }
 {
     let mut module = Writer::module();
@@ -2704,6 +2781,25 @@ mod tests {
     }
 
     #[test]
+    fn direct_call_bytes_match_the_single_byte_negative_i32_range() {
+        for value in 4_294_967_232..=4_294_967_295 {
+            let mut expected = Vec::new();
+            expected.extend_from_slice(&[
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x09, 0x02, 0x60, 0x00,
+                0x01, 0x7F, 0x60, 0x00, 0x01, 0x7F, 0x03, 0x03, 0x02, 0x00, 0x01, 0x07, 0x08,
+                0x01, 0x04, b'm', b'a', b'i', b'n', 0x00, 0x01, 0x0A, 0x11, 0x02, 0x04, 0x00,
+                0x41,
+            ]);
+            expected.push((value - 4_294_967_168) as u8);
+            expected.extend_from_slice(&[
+                0x0B, 0x0A, 0x01, 0x01, 0x7F, 0x10, 0x00, 0x21, 0x00, 0x20, 0x00, 0x0B,
+            ]);
+
+            assert_eq!(compile_direct_call(value).unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn direct_call_bytes_match_the_checked_single_byte_constant_range() {
         for value in 0..64 {
             let mut expected = Vec::new();
@@ -3053,22 +3149,35 @@ mod tests {
     }
 
     #[test]
-    fn rejects_strict_arithmetic_explicitly() {
-        let parameters = [Ty::Int(IntTy::I32)];
-        let variables = [Ty::Int(IntTy::I32)];
-        let mut body = BodyBuf::new();
-        body.push(&Statement::Assign(
-            1,
-            Rvalue::Binary(
-                BinaryOp::Add(Mode::Strict),
-                Ty::Int(IntTy::I32),
-                Operand::Copy(0),
-                Operand::Constant(Ty::Int(IntTy::I32), 1),
-            ),
-        ));
-        body.push(&Statement::Return(Operand::Copy(1)));
-        let function = function(&parameters, &variables, &body);
+    fn lowers_strict_arithmetic_like_wrapping() {
+        for (strict, wrapping) in [
+            (BinaryOp::Add(Mode::Strict), BinaryOp::Add(Mode::Wrapping)),
+            (BinaryOp::Sub(Mode::Strict), BinaryOp::Sub(Mode::Wrapping)),
+            (BinaryOp::Mul(Mode::Strict), BinaryOp::Mul(Mode::Wrapping)),
+        ] {
+            assert_eq!(
+                compile_wrapping_i32_binary(strict),
+                compile_wrapping_i32_binary(wrapping)
+            );
+            let u32_ty = Ty::Int(IntTy::U32);
+            assert_eq!(
+                compile_binary(strict, u32_ty, u32_ty),
+                compile_binary(wrapping, u32_ty, u32_ty)
+            );
+        }
+    }
 
-        assert_eq!(compile("add", &function), Err(Error::UnsupportedMir));
+    #[test]
+    fn rejects_saturating_arithmetic_explicitly() {
+        for operation in [
+            BinaryOp::Add(Mode::Saturating),
+            BinaryOp::Sub(Mode::Saturating),
+            BinaryOp::Mul(Mode::Saturating),
+        ] {
+            assert_eq!(
+                compile_wrapping_i32_binary(operation),
+                Err(Error::UnsupportedMir)
+            );
+        }
     }
 }

@@ -1,0 +1,54 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Prints each call of ../run.sh the way wasm-interp does, with each i32 as unsigned.
+
+#![targets("x86_64-linux")]
+
+use std::io::Write;
+use std::process::ExitCode;
+
+fn call(lines: &mut String, name: &str, arguments: &[u32], result: u32) {
+    lines.push_str(name);
+    lines.push('(');
+    for (index, argument) in arguments.iter().enumerate() {
+        if index > 0 {
+            lines.push_str(", ");
+        }
+        lines.push_str(format!("i32:{argument}").as_str());
+    }
+    lines.push_str(format!(") => i32:{result}\n").as_str());
+}
+
+#[unconfined]
+fn main() -> ExitCode {
+    let mut lines = String::new();
+    call(&mut lines, "answer", &[], scalars::answer() as u32);
+    call(&mut lines, "twice", &[], scalars::twice() as u32);
+    call(&mut lines, "add", &[2, 3], scalars::add(2, 3) as u32);
+    call(&mut lines, "add", &[2147483647, 1], scalars::add(2147483647, 1) as u32);
+    call(&mut lines, "larger", &[4294967291, 3], scalars::larger(-5, 3) as u32);
+    call(&mut lines, "larger", &[7, 3], scalars::larger(7, 3) as u32);
+    for score in [0, 1, 2, 3, 9] {
+        call(&mut lines, "grade", &[score], scalars::grade(score));
+    }
+    call(&mut lines, "is_even", &[7], scalars::is_even(7) as u32);
+    call(&mut lines, "is_even", &[10], scalars::is_even(10) as u32);
+    call(&mut lines, "increment", &[41], scalars::increment(41));
+    call(&mut lines, "increment", &[4294967294], scalars::increment(4294967294));
+    for n in [0, 1, 4, 100, 100000] {
+        call(&mut lines, "sum_to", &[n], scalars::sum_to(n));
+    }
+    call(&mut lines, "halve", &[4294967289], scalars::halve(-7) as u32);
+    call(&mut lines, "halve", &[2147483648], scalars::halve(i32::MIN) as u32);
+    call(&mut lines, "remainder", &[4294967286], scalars::remainder(-10) as u32);
+    call(&mut lines, "shift", &[1, 33], scalars::shift(1, 33));
+    call(&mut lines, "shift", &[3, 31], scalars::shift(3, 31));
+    call(&mut lines, "reinterpret", &[4294967295], scalars::reinterpret(-1));
+    call(&mut lines, "negate", &[2147483648], scalars::negate(i32::MIN) as u32);
+    call(&mut lines, "negate", &[5], scalars::negate(5) as u32);
+    match std::io::stdout().write_all(lines.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}

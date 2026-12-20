@@ -1,0 +1,16 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# Runs the same calls natively as ../run.sh runs in Wasm, and prints them the way wasm-interp does.
+# Like other test drivers, it isn't proved. The crate it calls is.
+rattle_binary(
+    name = "native",
+    cc_deps = [],
+    proved = False,
+    deps = [
+        "//compiler/backend/wasm/emit/tests/scalars",
+        "//library/std",
+    ],
+)
