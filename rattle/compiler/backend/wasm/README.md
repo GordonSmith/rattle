@@ -27,18 +27,55 @@ run separately by `wasm_run`; the tests are not proof certificates. The
 writer's model is its exact byte list, with checked contracts for the module
 header, byte and slice appends, and finishing the writer. Successful section
 writes with payloads under 128 bytes also prove the emitted section bytes,
-including the one-byte unsigned-LEB length; `push_u32` proves its one-byte
-case. `push_i32` proves the nonnegative signed-LEB case `[0, 63]`, and checked
-contracts carry that range through i32 constant and operand emission. Operand
-copies also have a checked byte contract when their local index is below 128.
-Direct-call instruction emission has a checked byte contract for function and
-local indices below 128. General integer LEB paths and complete module
-serialization are not yet connected to this model.
-The direct-call byte test compiles constants throughout the one-byte signed-LEB
-range `[0, 63]` and checks the full module bytes. Its canonical byte layout is
-shared as one AnTT definition with the standalone model, but the backend has no
-theorem that `compile_module` produces that layout. The backend is not yet
-exposed as a compiler target.
+including the one-byte unsigned-LEB length; successful writes through
+`u32::MAX` prove exact bytes with one- through five-byte section lengths.
+`push_u32` proves the one-byte case and each remaining unsigned LEB width:
+`[128, 16383]` emits `[value % 128 + 128, value / 128]`;
+`[16384, 2097151]` emits
+`[value % 128 + 128, value / 128 % 128 + 128, value / 16384]`;
+`[2097152, 268435455]` emits four bytes, and
+`[268435456, 4294967295]` emits five bytes, including `u32::MAX`. The common
+first byte is `value % 128 + 128`; following nonfinal bytes are the
+corresponding 7-bit groups with the continuation bit set. 128 encodes as
+`[128, 1]`.
+`push_i32` proves signed-LEB encoding across the full i32 range, using one
+through five bytes over `[-64, 63]`, `[-8192, -65] ∪ [64, 8191]`,
+`[-1048576, -8193] ∪ [8192, 1048575]`,
+`[-134217728, -1048577] ∪ [1048576, 134217727]`, and
+`[-2147483648, -134217729] ∪ [134217728, 2147483647]`. Checked contracts
+connect each range through i32 constant and operand emission. The uncached
+runtime test covers all signed-LEB width transitions and both i32 extrema.
+Operand copies also have a checked byte contract when their local index is below
+128. Direct-call instruction emission has a checked byte contract for function
+and local indices below 128. `emit_function_body` proves success and exact
+bytes for single i32 constant returns in `[0, 63]` and for `i32 -1` (immediate
+`0x7f`), as well as a direct-call case: a nullary call to function index zero,
+assigned to the sole i32 local and returned.
+Signed-LEB byte correctness is proved for every i32 value, but this remains a
+serialization/emission result rather than a general MIR-to-Wasm preservation
+theorem. Section lengths above `u32::MAX` are outside the current
+section-length contract.
+`module_bytes` proves exact bytes for two nullary i32 definitions, the second
+exported as `main`, including the existing `[0, 63]` fixture and a first body
+containing the signed-LEB encoding of `-1`. `validate_function` proves the
+counts for any successful layout, plus exact layouts for a nullary i32 function
+and a function with one i32 local. `validate_definitions` proves the
+two-definition case with distinct IDs, where the first is unexported and the
+second exported.
+Checked success contracts also cover first-definition lookup, i32 local
+lookup, local-copy operand emission, direct-call emission, and the narrow
+direct-call body. A focused `compile_module` theorem now proves both loop
+transitions, relating zipped iterator elements to definitions and layouts,
+proving successful body emission, and composing the results into `module_bytes`.
+Its exact byte guarantee is intentionally narrow: two nullary i32 definitions,
+the first unexported and returning a constant in `[0, 63]`, the second exported
+as `main` with one i32 local that calls the first and returns it. The direct-call
+byte test checks constants throughout `[0, 63]`, and its canonical byte layout
+is shared as one AnTT definition with the standalone model. The backend and
+model separately check the negative-one body and module bytes, but the
+uncached `wasm_run` test confirms `compile_direct_call` emits the same exact
+bytes. These checks do not yet compose into a `compile_module` theorem for that
+case. The backend is not yet exposed as a compiler target.
 
 The encoder is not connected to a compiler-correctness theorem. Backend and
 model tests check supported shapes, bytes, and abstract Wasm execution; they do

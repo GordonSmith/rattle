@@ -11,9 +11,14 @@ use mir::{
 
 ghost { from Rattle.mir.specs.Internal.Parser use Bytes, Reads };
 ghost { from native.List use get_elem? };
+ghost { from RattleIntegers.Integer use floor_div, modulo, negsuc };
+ghost { from RattleGenerated.Logic use natural };
+ghost { from Rattle.core.specs.Numbers.Int use signed };
+ghost { from Rattle.wasm.specs.DirectCallBytes use direct-call-bytes as direct_call_bytes };
 ghost {
     from Rattle.mir.types use
-        body-Statement as Statement_, rvalue-FunctionRef as FunctionRef_variants,
+        item-Entry as Entry_variants_, body-Statement as Statement_,
+        rvalue-FunctionRef as FunctionRef_variants,
         rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
 };
 ghost { use Rattle.mir.specs.Internal.Grammar };
@@ -84,7 +89,36 @@ impl Writer {
     }
 
     pub fn push_u32(&mut self, mut value: u32)
-        ensures { value < 128 → self.new ≡ self.old ++ [ value ] }
+        ensures {
+            (value < 128 → self.new ≡ self.old ++ [ value ])
+            × (value ≡ 128 → self.new ≡ self.old ++ [ 128, 1 ])
+        }
+        ensures two_byte {
+            128 ≤ value
+            → value < 16384
+            → self.new ≡ self.old ++ [ value % 128 + 128, value / 128 ]
+        }
+        ensures three_byte {
+            16384 ≤ value
+            → value < 2097152
+            → self.new ≡ self.old ++
+                [ value % 128 + 128, value / 128 % 128 + 128, value / 16384 ]
+        }
+        ensures four_byte {
+            2097152 ≤ value
+            → value < 268435456
+            → self.new ≡ self.old ++
+                [ value % 128 + 128, value / 128 % 128 + 128,
+                    value / 16384 % 128 + 128, value / 2097152 ]
+        }
+        ensures five_byte {
+            268435456 ≤ value
+            → value < 4294967296
+            → self.new ≡ self.old ++
+                [ value % 128 + 128, value / 128 % 128 + 128,
+                    value / 16384 % 128 + 128, value / 2097152 % 128 + 128,
+                    value / 268435456 ]
+        }
     {
         if value < 128 {
             self.push_u32_single_byte(value);
@@ -118,6 +152,90 @@ impl Writer {
             → pos encoded ≡ value
             → self.new ≡ self.old ++ [ encoded ]
         }
+        ensures one_byte_negative {
+            value ≥ℤ negsuc 63
+            → value <ℤ pos 0
+            → self.new ≡ self.old ++ [ modulo value 128 ]
+        }
+        ensures two_byte_positive {
+            value ≥ℤ pos 64
+            → value <ℤ pos 8192
+            → (encoded : ℕ)
+            → pos encoded ≡ value
+            → self.new ≡ self.old ++ [ encoded % 128 + 128, encoded / 128 ]
+        }
+        ensures three_byte_positive {
+            value ≥ℤ pos 8192
+            → value <ℤ pos 1048576
+            → (encoded : ℕ)
+            → pos encoded ≡ value
+            → self.new ≡ self.old ++ [
+                encoded % 128 + 128,
+                encoded / 128 % 128 + 128,
+                encoded / 16384
+            ]
+        }
+        ensures four_byte_positive {
+            value ≥ℤ pos 1048576
+            → value <ℤ pos 134217728
+            → (encoded : ℕ)
+            → pos encoded ≡ value
+            → self.new ≡ self.old ++ [
+                encoded % 128 + 128,
+                encoded / 128 % 128 + 128,
+                encoded / 16384 % 128 + 128,
+                encoded / 2097152
+            ]
+        }
+        ensures five_byte_positive {
+            value ≥ℤ pos 134217728
+            → value <ℤ pos 2147483648
+            → (encoded : ℕ)
+            → pos encoded ≡ value
+            → self.new ≡ self.old ++ [
+                encoded % 128 + 128,
+                encoded / 128 % 128 + 128,
+                encoded / 16384 % 128 + 128,
+                encoded / 2097152 % 128 + 128,
+                encoded / 268435456
+            ]
+        }
+        ensures two_byte_negative {
+            value ≥ℤ negsuc 8191
+            → value <ℤ negsuc 63
+            → self.new ≡ self.old ++
+                [ modulo value 128 + 128, modulo (floor_div value 128) 128 ]
+        }
+        ensures three_byte_negative {
+            value ≥ℤ negsuc 1048575
+            → value <ℤ negsuc 8191
+            → self.new ≡ self.old ++ [
+                modulo value 128 + 128,
+                modulo (floor_div value 128) 128 + 128,
+                modulo (floor_div value 16384) 128
+            ]
+        }
+        ensures four_byte_negative {
+            value ≥ℤ negsuc 134217727
+            → value <ℤ negsuc 1048575
+            → self.new ≡ self.old ++ [
+                modulo value 128 + 128,
+                modulo (floor_div value 128) 128 + 128,
+                modulo (floor_div value 16384) 128 + 128,
+                modulo (floor_div value 2097152) 128
+            ]
+        }
+        ensures five_byte_negative {
+            value ≥ℤ negsuc 2147483647
+            → value <ℤ negsuc 134217727
+            → self.new ≡ self.old ++ [
+                modulo value 128 + 128,
+                modulo (floor_div value 128) 128 + 128,
+                modulo (floor_div value 16384) 128 + 128,
+                modulo (floor_div value 2097152) 128 + 128,
+                modulo (floor_div value 268435456) 128
+            ]
+        }
     {
         if let Ok(encoded_value) = u32::try_from(value) {
             if encoded_value < 64 {
@@ -142,9 +260,41 @@ impl Writer {
 
     pub fn write_section(&mut self, id: u8, payload: &[u8]) -> Result<(), Error>
         ensures {
-            result ≡ Ok tt
-            → length payload.now < 128
-            → self.new ≡ self.old ++ [ id, length payload.now ] ++ payload.now
+            (length payload.now < 128 → result ≡ Ok tt)
+            × (result ≡ Ok tt
+                → length payload.now < 128
+                → self.new ≡ self.old ++ [ id, length payload.now ] ++ payload.now)
+            × (length payload.now ≡ 128
+                → result ≡ Ok tt
+                × self.new ≡ self.old ++ [ id, 128, 1 ] ++ payload.now)
+            × (128 ≤ length payload.now
+                → length payload.now < 16384
+                → result ≡ Ok tt
+                × self.new ≡ self.old ++
+                    [ id, length payload.now % 128 + 128, length payload.now / 128 ] ++ payload.now)
+            × (16384 ≤ length payload.now
+                → length payload.now < 2097152
+                → result ≡ Ok tt
+                × self.new ≡ self.old ++
+                    [ id, length payload.now % 128 + 128,
+                        length payload.now / 128 % 128 + 128, length payload.now / 16384 ] ++ payload.now)
+            × (2097152 ≤ length payload.now
+                → length payload.now < 268435456
+                → result ≡ Ok tt
+                × self.new ≡ self.old ++
+                    [ id, length payload.now % 128 + 128,
+                        length payload.now / 128 % 128 + 128,
+                        length payload.now / 16384 % 128 + 128,
+                        length payload.now / 2097152 ] ++ payload.now)
+            × (268435456 ≤ length payload.now
+                → length payload.now < 4294967296
+                → result ≡ Ok tt
+                × self.new ≡ self.old ++
+                    [ id, length payload.now % 128 + 128,
+                        length payload.now / 128 % 128 + 128,
+                        length payload.now / 16384 % 128 + 128,
+                        length payload.now / 2097152 % 128 + 128,
+                        length payload.now / 268435456 ] ++ payload.now)
         }
     {
         let length = match u32::try_from(payload.len()) {
@@ -178,7 +328,47 @@ pub fn compile(name: &str, function: &Function<'_>) -> Result<Vec<u8>, Error> {
     compile_module(&[definition])
 }
 
-pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Error> {
+pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Error>
+    ensures direct_call {
+        (bits : ℕ)
+        → bits < 64
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → result ≡ Ok (direct_call_bytes bits)
+    }
+{
     if definitions.is_empty() {
         return Err(Error::UnsupportedMir);
     }
@@ -206,7 +396,19 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
     module_bytes(definitions, function_count, &layouts, &function_bodies)
 }
 
-fn validate_definitions(definitions: &[FunctionDef<'_, '_>]) -> Result<(), Error> {
+fn validate_definitions(definitions: &[FunctionDef<'_, '_>]) -> Result<(), Error>
+    ensures distinct {
+        (first second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → (name : _)
+        → second.export_name ≡ Some name
+        → result ≡ Ok tt
+    }
+{
     for index in 0..definitions.len() {
         for other in index + 1..definitions.len() {
             if definitions[index].id.to_bits() == definitions[other].id.to_bits() {
@@ -223,7 +425,35 @@ fn validate_definitions(definitions: &[FunctionDef<'_, '_>]) -> Result<(), Error
     Ok(())
 }
 
-fn validate_function(function: &Function<'_>) -> Result<(u32, u32, u32), Error> {
+fn validate_function(function: &Function<'_>) -> Result<(u32, u32, u32), Error>
+    ensures counts {
+        (parameters : ℕ)
+        → (variables : ℕ)
+        → (locals : ℕ)
+        → result ≡ Ok (parameters, variables, locals)
+        → parameters ≡ length function.now.parameters
+        × variables ≡ length function.now.variables
+        × locals ≡ parameters + variables
+    }
+    ensures nullary_i32 {
+        function.now.generics.parameter_count ≡ 0
+        → function.now.generics.terms ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.entry ≡ Entry_variants_.Start
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ []
+        → result ≡ Ok (0, 0, 0)
+    }
+    ensures one_i32_local {
+        function.now.generics.parameter_count ≡ 0
+        → function.now.generics.terms ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.entry ≡ Entry_variants_.Start
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → result ≡ Ok (0, 1, 1)
+    }
+{
     if function.generics.parameter_count != 0
         || function.generics.terms.len() != 0
         || !is_wasm_i32(function.result)
@@ -264,20 +494,6 @@ fn emit_function_body(
     ensures {
         (bytes : Bytes)
         → result ≡ Ok bytes
-        → variable_count ≡ 0
-        → function.now.parameters ≡ []
-        → function.now.result ≡ Ty_.Int IntTy_.I32
-        → function.now.body.count ≡ 1
-        → (bits : ℕ)
-        → bits < 64
-        → Reads Grammar.statement
-            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
-            function.now.body.bytes []
-        → bytes ≡ [ 0, 0x41, bits, 0x0B ]
-    }
-    ensures direct_call {
-        (bytes : Bytes)
-        → result ≡ Ok bytes
         → variable_count ≡ 1
         → local_count ≡ 1
         → function.now.parameters ≡ []
@@ -299,6 +515,66 @@ fn emit_function_body(
         → definition.function.now.parameters ≡ []
         → definition.function.now.result ≡ Ty_.Int IntTy_.I32
         → bytes ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
+    }
+    ensures constant {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → bits < 64
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → bytes ≡ [ 0, 0x41, bits, 0x0B ]
+    }
+    ensures constant_success {
+        variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → length definitions.now < 128
+        → (bits : ℕ)
+        → bits < 64
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → result ≡ Ok [ 0, 0x41, bits, 0x0B ]
+    }
+    ensures constant_negative_one {
+        variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) 4294967295))
+            function.now.body.bytes []
+        → result ≡ Ok [ 0, 0x41, 127, 0x0B ]
+    }
+    ensures direct_call_success {
+        variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → length definitions.now < 128
+        → (id : ℕ)
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → definition.function.now.parameters ≡ []
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → result ≡ Ok [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
     }
 {
     let mut code = Writer::new();
@@ -451,6 +727,12 @@ fn emit_call_instruction(code: &mut Writer, function_index: u32, local: u32)
 }
 
 fn find_function_index(definitions: &[FunctionDef<'_, '_>], id: ItemId) -> Option<usize>
+    ensures first {
+        (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → result ≡ Some 0
+    }
     ensures found {
         (index : ℕ)
         → result ≡ Some index
@@ -496,6 +778,21 @@ fn emit_call(
                     get_elem? definitions.now index ≡ Some definition
                     × (definition.id ≡ id
                       × code.new ≡ code.old ++ [ 0x10, index, 0x21, local ]))))
+    }
+    ensures first_function {
+        operands ≡ []
+        → local ≡ 0
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → (id : ℕ)
+        → callee ≡ FunctionRef_variants.Function id []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → definition.function.now.parameters ≡ []
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → result ≡ Ok tt
     }
     ensures first_index {
         result ≡ Ok tt
@@ -1166,15 +1463,22 @@ fn emit_shift(
     Ok(())
 }
 
-fn is_integer_i32(ty: Ty) -> bool {
+fn is_integer_i32(ty: Ty) -> bool
+    ensures i32 { ty ≡ Ty_.Int IntTy_.I32 → result ≡ true }
+{
     ty == Ty::Int(IntTy::I32) || ty == Ty::Int(IntTy::U32)
 }
 
-fn is_wasm_i32(ty: Ty) -> bool {
+fn is_wasm_i32(ty: Ty) -> bool
+    ensures i32 { ty ≡ Ty_.Int IntTy_.I32 → result ≡ true }
+{
     is_integer_i32(ty) || ty == Ty::Bool
 }
 
-fn all_wasm_i32(mut types: mir::List<'_, Ty>) -> bool {
+fn all_wasm_i32(mut types: mir::List<'_, Ty>) -> bool
+    ensures empty { types ≡ [] → result ≡ true }
+    ensures one_i32 { types ≡ [ Ty_.Int IntTy_.I32 ] → result ≡ true }
+{
     while let Some(ty) = types.next() {
         if !is_wasm_i32(ty) {
             return false;
@@ -1187,7 +1491,14 @@ fn local_type(
     mut parameters: mir::List<'_, Ty>,
     mut variables: mir::List<'_, Ty>,
     mut index: u32,
-) -> Option<Ty> {
+) -> Option<Ty>
+    ensures first_i32_variable {
+        parameters ≡ []
+        → variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → index ≡ 0
+        → result ≡ Some (Ty_.Int IntTy_.I32)
+    }
+{
     while let Some(ty) = parameters.next() {
         if index == 0 {
             return Some(ty);
@@ -1221,8 +1532,107 @@ fn operand_type(operand: Operand, function: &Function<'_>) -> Result<Ty, Error> 
 fn emit_i32_constant(code: &mut Writer, bits: u32) -> Result<(), Error>
     ensures {
         result ≡ Ok tt
+    }
+    ensures {
+        result ≡ Ok tt
         → bits < 64
         → code.new ≡ code.old ++ [ 0x41, bits ]
+    }
+    ensures two_byte_positive {
+        result ≡ Ok tt
+        → 64 ≤ bits
+        → bits < 8192
+        → code.new ≡ code.old ++ [ 0x41, bits % 128 + 128, bits / 128 ]
+    }
+    ensures two_byte_negative {
+        result ≡ Ok tt
+        → bits ≥ 4294959104
+        → bits < 4294967232
+        → code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128
+        ]
+    }
+    ensures three_byte_positive {
+        result ≡ Ok tt
+        → 8192 ≤ bits
+        → bits < 1048576
+        → code.new ≡ code.old ++ [
+            0x41,
+            bits % 128 + 128,
+            bits / 128 % 128 + 128,
+            bits / 16384
+        ]
+    }
+    ensures four_byte_positive {
+        result ≡ Ok tt
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → code.new ≡ code.old ++ [
+            0x41,
+            bits % 128 + 128,
+            bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128,
+            bits / 2097152
+        ]
+    }
+    ensures five_byte_positive {
+        result ≡ Ok tt
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → code.new ≡ code.old ++ [
+            0x41,
+            bits % 128 + 128,
+            bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128,
+            bits / 2097152 % 128 + 128,
+            bits / 268435456
+        ]
+    }
+    ensures one_byte_negative {
+        result ≡ Ok tt
+        → 4294967232 ≤ bits
+        → bits < 4294967296
+        → code.new ≡ code.old ++ [
+            0x41, modulo (signed (natural 32) bits) 128
+        ]
+    }
+    ensures three_byte_negative {
+        result ≡ Ok tt
+        → 4293918720 ≤ bits
+        → bits < 4294959104
+        → code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 16384) 128
+        ]
+    }
+    ensures four_byte_negative {
+        result ≡ Ok tt
+        → 4160749568 ≤ bits
+        → bits < 4293918720
+        → code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 16384) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 2097152) 128
+        ]
+    }
+    ensures five_byte_negative {
+        result ≡ Ok tt
+        → 2147483648 ≤ bits
+        → bits < 4160749568
+        → code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 16384) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 2097152) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 268435456) 128
+        ]
     }
 {
     code.push_byte(0x41);
@@ -1243,12 +1653,149 @@ fn emit_operand(
         → bits < 64
         → code.new ≡ code.old ++ [ 0x41, bits ]
     }
+    ensures constant_i32_success {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → bits < 64
+        → result ≡ Ok tt
+    }
+    ensures constant_i32_two_byte {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 64 ≤ bits
+        → bits < 8192
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [ 0x41, bits % 128 + 128, bits / 128 ]
+    }
+    ensures constant_i32_two_byte_negative {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 4294959104 ≤ bits
+        → bits < 4294967232
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128
+        ]
+    }
+    ensures constant_i32_three_byte_positive {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 8192 ≤ bits
+        → bits < 1048576
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41,
+            bits % 128 + 128,
+            bits / 128 % 128 + 128,
+            bits / 16384
+        ]
+    }
+    ensures constant_i32_four_byte_positive {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41,
+            bits % 128 + 128,
+            bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128,
+            bits / 2097152
+        ]
+    }
+    ensures constant_i32_five_byte_positive {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41,
+            bits % 128 + 128,
+            bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128,
+            bits / 2097152 % 128 + 128,
+            bits / 268435456
+        ]
+    }
+    ensures constant_i32_one_byte_negative {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 4294967232 ≤ bits
+        → bits < 4294967296
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41, modulo (signed (natural 32) bits) 128
+        ]
+    }
+    ensures constant_i32_three_byte_negative {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 4293918720 ≤ bits
+        → bits < 4294959104
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 16384) 128
+        ]
+    }
+    ensures constant_i32_four_byte_negative {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 4160749568 ≤ bits
+        → bits < 4293918720
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 16384) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 2097152) 128
+        ]
+    }
+    ensures constant_i32_five_byte_negative {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 2147483648 ≤ bits
+        → bits < 4160749568
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [
+            0x41,
+            modulo (signed (natural 32) bits) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 128) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 16384) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 2097152) 128 + 128,
+            modulo (floor_div (signed (natural 32) bits) 268435456) 128
+        ]
+    }
     ensures {
         result ≡ Ok tt
         → (local : ℕ)
         → operand ≡ Operand_.Copy local
         → local < 128
         → code.new ≡ code.old ++ [ 0x20, local ]
+    }
+    ensures copy_zero_i32 {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → operand ≡ Operand_.Copy 0
+        → result ≡ Ok tt
     }
 {
     match operand {
@@ -1287,7 +1834,55 @@ fn module_bytes(
     function_count: u32,
     layouts: &[(u32, u32, u32)],
     bodies: &[Vec<u8>],
-) -> Result<Vec<u8>, Error> {
+) -> Result<Vec<u8>, Error>
+    ensures direct_call {
+        (bits : ℕ)
+        → bits < 64
+        → (first : _)
+        → (second : _)
+        → function_count ≡ 2
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.export_name ≡ None
+        → first.function.now.parameters ≡ []
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → second.function.now.parameters ≡ []
+        → layouts.now ≡ [ (0, 0, 0), (0, 1, 1) ]
+        → bodies.now ≡ [
+            [ 0, 0x41, bits, 0x0B ],
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+        → result ≡ Ok (
+            [ 0, 97, 115, 109, 1, 0, 0, 0, 1, 9, 2, 0x60, 0, 1, 0x7F, 0x60, 0, 1, 0x7F,
+                3, 3, 2, 0, 1, 7, 8, 1, 4, 109, 97, 105, 110, 0, 1, 10, 17, 2, 4, 0, 0x41 ]
+                ++ [ bits ]
+                ++ [ 0x0B, 10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
+        )
+    }
+    ensures direct_call_negative_one {
+        (first : _)
+        → (second : _)
+        → function_count ≡ 2
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.export_name ≡ None
+        → first.function.now.parameters ≡ []
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → second.function.now.parameters ≡ []
+        → layouts.now ≡ [ (0, 0, 0), (0, 1, 1) ]
+        → bodies.now ≡ [
+            [ 0, 0x41, 127, 0x0B ],
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+        → result ≡ Ok (
+            [ 0, 97, 115, 109, 1, 0, 0, 0, 1, 9, 2, 0x60, 0, 1, 0x7F, 0x60, 0, 1, 0x7F,
+                3, 3, 2, 0, 1, 7, 8, 1, 4, 109, 97, 105, 110, 0, 1, 10, 17, 2, 4, 0, 0x41,
+                127, 0x0B, 10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
+        )
+    }
+{
     let mut module = Writer::module();
 
     let mut types = Writer::new();
@@ -1312,12 +1907,13 @@ fn module_bytes(
     let functions = functions.finish();
     module.write_section(3, &functions)?;
 
-    let export_count = match u32::try_from(
-        definitions
-            .iter()
-            .filter(|definition| definition.export_name.is_some())
-            .count(),
-    ) {
+    let mut export_count = 0usize;
+    for export_definition in definitions {
+        if export_definition.export_name.is_some() {
+            export_count += 1;
+        }
+    }
+    let export_count = match u32::try_from(export_count) {
         Ok(count) => count,
         Err(_) => return Err(Error::TooLarge),
     };
@@ -1553,11 +2149,18 @@ mod tests {
         writer.push_u32(0);
         writer.push_u32(127);
         writer.push_u32(128);
+        writer.push_u32(16383);
+        writer.push_u32(16384);
+        writer.push_u32(2097151);
+        writer.push_u32(2097152);
         writer.push_u32(u32::MAX);
 
         assert_eq!(
             writer.finish(),
-            [0x00, 0x7F, 0x80, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]
+            [
+                0x00, 0x7F, 0x80, 0x01, 0xFF, 0x7F, 0x80, 0x80, 0x01, 0xFF, 0xFF,
+                0x7F, 0x80, 0x80, 0x80, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F
+            ]
         );
     }
 
@@ -1567,16 +2170,32 @@ mod tests {
         writer.push_i32(0);
         writer.push_i32(63);
         writer.push_i32(64);
+        writer.push_i32(8191);
+        writer.push_i32(8192);
+        writer.push_i32(1048575);
+        writer.push_i32(1048576);
+        writer.push_i32(134217727);
+        writer.push_i32(134217728);
+        writer.push_i32(i32::MAX);
+        writer.push_i32(-1);
         writer.push_i32(-64);
         writer.push_i32(-65);
+        writer.push_i32(-8192);
+        writer.push_i32(-8193);
+        writer.push_i32(-1048576);
+        writer.push_i32(-1048577);
+        writer.push_i32(-134217728);
+        writer.push_i32(-134217729);
         writer.push_i32(i32::MIN);
-        writer.push_i32(i32::MAX);
 
         assert_eq!(
             writer.finish(),
             [
-                0x00, 0x3F, 0xC0, 0x00, 0x40, 0xBF, 0x7F, 0x80, 0x80, 0x80, 0x80, 0x78, 0xFF,
-                0xFF, 0xFF, 0xFF, 0x07
+                0x00, 0x3F, 0xC0, 0x00, 0xFF, 0x3F, 0x80, 0xC0, 0x00, 0xFF, 0xFF, 0x3F,
+                0x80, 0x80, 0xC0, 0x00, 0xFF, 0xFF, 0xFF, 0x3F, 0x80, 0x80, 0x80, 0xC0,
+                0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x07, 0x7F, 0x40, 0xBF, 0x7F, 0x80, 0x40,
+                0xFF, 0xBF, 0x7F, 0x80, 0x80, 0x40, 0xFF, 0xFF, 0xBF, 0x7F, 0x80, 0x80,
+                0x80, 0x40, 0xFF, 0xFF, 0xFF, 0xBF, 0x7F, 0x80, 0x80, 0x80, 0x80, 0x78
             ]
         );
     }
@@ -1592,6 +2211,50 @@ mod tests {
     fn writes_multibyte_section_lengths() {
         let payload = [0xAA; 128];
         let mut expected = vec![3, 0x80, 0x01];
+        expected.extend_from_slice(&payload);
+
+        let mut writer = Writer::new();
+        assert_eq!(writer.write_section(3, &payload), Ok(()));
+        assert_eq!(writer.finish(), expected);
+    }
+
+    #[test]
+    fn writes_maximum_two_byte_section_length() {
+        let payload = [0xAA; 16383];
+        let mut expected = vec![3, 0xFF, 0x7F];
+        expected.extend_from_slice(&payload);
+
+        let mut writer = Writer::new();
+        assert_eq!(writer.write_section(3, &payload), Ok(()));
+        assert_eq!(writer.finish(), expected);
+    }
+
+    #[test]
+    fn writes_three_byte_section_length() {
+        let payload = [0xAA; 16384];
+        let mut expected = vec![3, 0x80, 0x80, 0x01];
+        expected.extend_from_slice(&payload);
+
+        let mut writer = Writer::new();
+        assert_eq!(writer.write_section(3, &payload), Ok(()));
+        assert_eq!(writer.finish(), expected);
+    }
+
+    #[test]
+    fn writes_maximum_three_byte_section_length() {
+        let payload = vec![0xAA; 2097151];
+        let mut expected = vec![3, 0xFF, 0xFF, 0x7F];
+        expected.extend_from_slice(&payload);
+
+        let mut writer = Writer::new();
+        assert_eq!(writer.write_section(3, &payload), Ok(()));
+        assert_eq!(writer.finish(), expected);
+    }
+
+    #[test]
+    fn writes_four_byte_section_length() {
+        let payload = vec![0xAA; 2097152];
+        let mut expected = vec![3, 0x80, 0x80, 0x80, 0x01];
         expected.extend_from_slice(&payload);
 
         let mut writer = Writer::new();
@@ -1984,6 +2647,20 @@ mod tests {
                 0x01, 0x7F, 0x60, 0x00, 0x01, 0x7F, 0x03, 0x03, 0x02, 0x00, 0x01, 0x07, 0x08,
                 0x01, 0x04, b'm', b'a', b'i', b'n', 0x00, 0x01, 0x0A, 0x11, 0x02, 0x04, 0x00,
                 0x41, 0x2A, 0x0B, 0x0A, 0x01, 0x01, 0x7F, 0x10, 0x00, 0x21, 0x00, 0x20, 0x00,
+                0x0B
+            ]
+        );
+    }
+
+    #[test]
+    fn compiles_signed_negative_one_direct_call() {
+        assert_eq!(
+            compile_direct_call(4_294_967_295).unwrap(),
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x09, 0x02, 0x60, 0x00,
+                0x01, 0x7F, 0x60, 0x00, 0x01, 0x7F, 0x03, 0x03, 0x02, 0x00, 0x01, 0x07, 0x08,
+                0x01, 0x04, b'm', b'a', b'i', b'n', 0x00, 0x01, 0x0A, 0x11, 0x02, 0x04, 0x00,
+                0x41, 0x7F, 0x0B, 0x0A, 0x01, 0x01, 0x7F, 0x10, 0x00, 0x21, 0x00, 0x20, 0x00,
                 0x0B
             ]
         );

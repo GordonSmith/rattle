@@ -23,9 +23,11 @@ its budget expires.
 a canonical module with one nullary `i32` function exported as `answer` and a
 constant in the single-byte signed-LEB range `[0, 63]`. It also encodes and
 decodes the backend's two-function direct-call shape with constants in that
-range; the model proves each result validates and exported `main` returns the
-constant in six steps. The value-42 bytes match the backend's exact-byte test.
-Neither slice is a general Wasm binary encoder, decoder, or validation theorem.
+range. The model separately round-trips its one-byte signed-LEB encoding of
+`-1`, and proves the decoded modules validate and exported `main` returns the
+constant in six steps. The value-42 bytes match the backend's exact-byte test;
+the `-1` case is not yet connected to a `compile_module` theorem. Neither
+slice is a general Wasm binary encoder, decoder, or validation theorem.
 
 ## Supported profile and limits
 
@@ -53,9 +55,10 @@ interpreter and its complete `.wast` harness have not been run; the tests here
 are checked AnTT cases informed by selected official test files, not a complete
 suite pass. The specification repository's `document/` tree uses the W3C
 Software and Document License, and its `interpreter/` and `test/` trees use
-Apache-2.0; this model copies none of those sources. The byte fixtures match
-backend test expectations, but no theorem yet connects the model to compiler
-execution or actual compiler output.
+Apache-2.0; this model copies none of those sources. A narrow `compile_module`
+theorem now proves the backend emits the same two-function direct-call byte
+fixture used here; the model separately proves that fixture validates and
+executes. This does not establish general MIR-to-Wasm preservation.
 
 Build AnTT from the repository root with `cd antt && cargo build --release -p antt`.
 Then, from `wasm-model`, set `ANTT_HOME` to the absolute path of the repository's

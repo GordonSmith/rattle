@@ -108,7 +108,8 @@ answer-constant-42-roundtrips = refl
 
 pub encode-emitted-direct-call : ℕ → Check (List ℕ)
 encode-emitted-direct-call value =
-    cond (ltb value 64) (accepted (direct-call-module-bytes value)) rejected
+    cond (ltb value 64) (accepted (direct-call-module-bytes value))
+      (cond (eqb value 127) (accepted (direct-call-module-bytes value)) rejected)
 
 pub emitted-direct-call-bytes : List ℕ
 emitted-direct-call-bytes = direct-call-module-bytes 42
@@ -118,7 +119,10 @@ decode-direct-call-tail (value ∷ suffix) =
     cond (ltb value 64)
       (cond (same-bytes suffix direct-call-module-suffix)
         (accepted (emitted-direct-call-module value)) rejected)
-      rejected
+      (cond (eqb value 127)
+        (cond (same-bytes suffix direct-call-module-suffix)
+          (accepted (emitted-direct-call-module 4294967295)) rejected)
+        rejected)
 decode-direct-call-tail [] = rejected
 
 pub decode-emitted-direct-call : List ℕ → Check WasmModule
@@ -126,7 +130,7 @@ decode-emitted-direct-call bytes =
     cond (has-prefix direct-call-module-prefix bytes)
       (decode-direct-call-tail (remove-prefix direct-call-module-prefix bytes)) rejected
 
-decode-encoded-direct-call : Check (List ℕ) → Check WasmModule
+pub decode-encoded-direct-call : Check (List ℕ) → Check WasmModule
 decode-encoded-direct-call (accepted bytes) = decode-emitted-direct-call bytes
 decode-encoded-direct-call rejected = rejected
 
@@ -149,6 +153,29 @@ pub emitted-direct-call-constant-42-has-backend-bytes :
 unfolding encode-emitted-direct-call direct-call-module-bytes direct-call-module-prefix
     direct-call-module-suffix
 emitted-direct-call-constant-42-has-backend-bytes = refl
+
+pub emitted-direct-call-negative-one-bytes : List ℕ
+emitted-direct-call-negative-one-bytes = direct-call-module-bytes 127
+
+pub encode-emitted-direct-call-negative-one : Check (List ℕ)
+encode-emitted-direct-call-negative-one = encode-emitted-direct-call 127
+
+pub emitted-direct-call-negative-one-decodes :
+    decode-emitted-direct-call emitted-direct-call-negative-one-bytes
+    ≡ accepted (emitted-direct-call-module 4294967295)
+unfolding decode-emitted-direct-call decode-direct-call-tail same-bytes has-prefix remove-prefix
+    direct-call-module-prefix direct-call-module-suffix direct-call-module-bytes
+    emitted-direct-call-negative-one-bytes
+emitted-direct-call-negative-one-decodes = refl
+
+pub emitted-direct-call-negative-one-roundtrips :
+    decode-encoded-direct-call encode-emitted-direct-call-negative-one
+    ≡ accepted (emitted-direct-call-module 4294967295)
+unfolding decode-encoded-direct-call encode-emitted-direct-call-negative-one
+    encode-emitted-direct-call decode-emitted-direct-call direct-call-module-bytes
+    emitted-direct-call-negative-one-bytes
+emitted-direct-call-negative-one-roundtrips =
+    emitted-direct-call-negative-one-decodes
 
 pub rejects-direct-call-constant-outside-supported-signed-leb-range :
     encode-emitted-direct-call 64 ≡ rejected
@@ -184,6 +211,13 @@ unfolding decode-emitted-direct-call decode-direct-call-tail same-bytes has-pref
     emitted-direct-call-bytes
 rejects-emitted-direct-call-with-trailing-byte = refl
 
+pub rejects-negative-one-direct-call-with-trailing-byte :
+    decode-emitted-direct-call (emitted-direct-call-negative-one-bytes ++ [ 0 ]) ≡ rejected
+unfolding decode-emitted-direct-call decode-direct-call-tail same-bytes has-prefix remove-prefix
+    direct-call-module-prefix direct-call-module-suffix direct-call-module-bytes
+    emitted-direct-call-negative-one-bytes
+rejects-negative-one-direct-call-with-trailing-byte = refl
+
 start-decoded-direct-call : Check WasmModule → Check ExecutionState
 start-decoded-direct-call (accepted decoded) =
     start-exported-execution decoded [ 109, 97, 105, 110 ] []
@@ -218,3 +252,21 @@ emitted-direct-call-encoding-executes-to-value value is-small =
         emitted-direct-call-export-starts-at-caller value,
         emitted-direct-call-executes-to-constant value)
       refl
+
+pub emitted-direct-call-negative-one-bytes-validate :
+    validate-decoded-direct-call emitted-direct-call-negative-one-bytes
+    ≡ accepted (emitted-direct-call-module 4294967295)
+unfolding validate-decoded-direct-call validate-decoded-module emitted-direct-call-negative-one-bytes
+emitted-direct-call-negative-one-bytes-validate =
+    rw (emitted-direct-call-negative-one-decodes,
+        emitted-direct-call-module-validates 4294967295) refl
+
+pub emitted-direct-call-negative-one-executes :
+    run-emitted-direct-call-bytes emitted-direct-call-negative-one-bytes
+    ≡ accepted (execution-finished [ i32-val (normalize w32 4294967295) ])
+unfolding run-emitted-direct-call-bytes emitted-direct-call-negative-one-bytes run-decoded-direct-call
+    normalize run-started-direct-call start-decoded-direct-call
+emitted-direct-call-negative-one-executes =
+    rw (emitted-direct-call-negative-one-decodes,
+        emitted-direct-call-export-starts-at-caller 4294967295,
+        emitted-direct-call-executes-to-constant 4294967295) refl

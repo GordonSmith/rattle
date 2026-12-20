@@ -3,13 +3,21 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod DirectCallBytes
 
-from RattleGenerated.Prelude use Some, [], inl, inr, length, pos, ◌<◌, ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use
+  Some, [], inl, inr, length, pos, ℤ, ◌<◌, ◌≤◌, ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌,
+  ◌≥ℤ◌, ◌<ℤ◌, ◌%◌, ◌+◌, ◌/◌, ◌^◌, ◌*◌
 from RattleGenerated.Logic use natural
 from std.List use append_assoc
 from std.Path use ap, sym, ◌∙◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 from Rattle.core.specs.Numbers.Int use signed
+from Rattle.core.specs.Numbers.Int use unsigned
+from RattleIntegers.Integer use floor_div, modulo, negative_part, positive_part, negsuc
+from RattleIntegers.Proofs.Modulo use floor_div-modulo, modulo_of_congruent
 from Rattle.goal_lemmas.specs.Bridge use as_bytes_4, from_bytes_4
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Traits.Iterator use YieldsFirstRef, Zips
+from native.Bits use bit_and-two-pow-sub-one, bit_laws
 from RattleLemmas.Digits use to_le_bytes
 from RattleLemmas.Proofs.Digits use from_le_bytes-to_le_bytes
 from RattleLemmas.Widths use w32
@@ -18,16 +26,60 @@ from Rattle.mir.types use
     rvalue-Operand as Operand_
 from Rattle.mir.specs.Internal.Parser use Bytes, Parser, Reads
 use Rattle.mir.specs.Internal.Grammar
+from Rattle.wasm.specs.DirectCallBytes use
+  direct-call-bytes, direct-call-prefix, direct-call-suffix
 from native.List use get_elem?, get_elem?-eq-none
 from Rattle.wasm.crate.invariants use emit_function_body
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Rattle.wasm.crate.needs use impl-Writer-write_section-returns-goal
+from Rattle.wasm.crate.needs use impl-Writer-push_u32-returns-goal
+from Rattle.wasm.crate.needs use
+  impl-Writer-push_u32-loop-value-preserved-goal,
+  impl-Writer-push_u32-returns-clause-two_byte-goal,
+  impl-Writer-push_u32-returns-clause-three_byte-goal,
+  impl-Writer-push_u32-returns-clause-four_byte-goal,
+  impl-Writer-push_u32-returns-clause-five_byte-goal
+from Rattle.wasm.crate.needs use
+  impl-Writer-push_i32-loop-done-preserved-goal,
+  impl-Writer-push_i32-returns-clause-one_byte_negative-goal,
+  impl-Writer-push_i32-returns-clause-two_byte_positive-goal,
+  impl-Writer-push_i32-returns-clause-three_byte_positive-goal,
+  impl-Writer-push_i32-returns-clause-four_byte_positive-goal,
+  impl-Writer-push_i32-returns-clause-five_byte_positive-goal,
+  impl-Writer-push_i32-returns-clause-two_byte_negative-goal,
+  impl-Writer-push_i32-returns-clause-three_byte_negative-goal,
+  impl-Writer-push_i32-returns-clause-four_byte_negative-goal,
+  impl-Writer-push_i32-returns-clause-five_byte_negative-goal
 from Rattle.wasm.crate.needs use emit_i32_constant-returns-goal
-from Rattle.wasm.crate.needs use emit_function_body-returns-clause-direct_call-goal
-from Rattle.wasm.crate.needs use emit_operand-returns-clause-unnamed-2-goal
+from Rattle.wasm.crate.needs use
+  emit_i32_constant-returns-clause-unnamed-2-goal,
+  emit_i32_constant-returns-clause-two_byte_positive-goal,
+  emit_i32_constant-returns-clause-two_byte_negative-goal,
+  emit_i32_constant-returns-clause-three_byte_positive-goal,
+  emit_i32_constant-returns-clause-four_byte_positive-goal,
+  emit_i32_constant-returns-clause-five_byte_positive-goal,
+  emit_i32_constant-returns-clause-one_byte_negative-goal,
+  emit_i32_constant-returns-clause-three_byte_negative-goal,
+  emit_i32_constant-returns-clause-four_byte_negative-goal,
+  emit_i32_constant-returns-clause-five_byte_negative-goal
+from Rattle.wasm.crate.needs use emit_function_body-returns-goal
+from Rattle.wasm.crate.needs use emit_operand-returns-clause-unnamed-12-goal
 from Rattle.wasm.crate.needs use emit_call_instruction-returns-goal
 from Rattle.wasm.crate.needs use emit_call-returns-2-clause-direct-goal
+from Rattle.wasm.crate.needs use
+  find_function_index-returns-then-to_bits-to_bits-clause-first-goal,
+  find_function_index-returns-clause-first-goal
+from Rattle.wasm.crate.needs use
+  module_bytes-loop-index-2-init-goal, module_bytes-loop-types-preserved-goal,
+  module_bytes-returns-clause-direct_call-goal,
+  module_bytes-returns-in_err-write_section-clause-direct_call-goal
+from Rattle.wasm.crate.needs use
+  compile_module-returns-in_err-validate_function-clause-direct_call-goal,
+  compile_module-loop-definition-preserved-goal,
+  compile_module-returns-in_err-emit_function_body-clause-direct_call-goal,
+  compile_module-loop-definition-2-preserved-goal,
+  compile_module-returns-clause-direct_call-goal
 
 Reads-deterministic :
     {A : Type 0} → (parser : Parser A) → (value other : A) → (bytes rest other-rest : Bytes)
@@ -38,10 +90,23 @@ Reads-deterministic {A} parser value other bytes rest other-rest first second =
   let same = sym first ∙ second in
   (ap (λ pair. pair.0) same, ap (λ pair. pair.1) same)
 
+pub unsigned-low-7-bits : (value : ℤ)
+    → modulo (pos (unsigned 32 value)) 128 ≡ modulo value 128
+unfolding Rattle.core.specs.Numbers.Int.unsigned
+unsigned-low-7-bits value =
+  sym (modulo_of_congruent 128 (omega) value (modulo value (2 ^ 32))
+    (positive_part (floor_div value (2 ^ 32)) * 2 ^ 25)
+    (negative_part (floor_div value (2 ^ 32)) * 2 ^ 25)
+    (omega (floor_div-modulo (2 ^ 32) (omega) value)))
+
 pub emit_i32_constant-returns {𝓁} :
   emit_i32_constant-returns-goal {𝓁}
+emit_i32_constant-returns known = grind_qf
+
+pub emit_i32_constant-returns-clause-unnamed-2 {𝓁} :
+  emit_i32_constant-returns-clause-unnamed-2-goal {𝓁}
 unfolding signed
-emit_i32_constant-returns known is-success is-small =
+emit_i32_constant-returns-clause-unnamed-2 known is-success is-small =
     let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
     let decoded-match :
         of_little_endian known.to_le_bytes.result ≡ known.args.bits =
@@ -64,12 +129,278 @@ emit_i32_constant-returns known is-success is-small =
       append_assoc known.args.code.old [ 65 ] [ known.args.bits ],
       is-success, is-small)
 
-pub emit_operand-returns-clause-unnamed-2 {𝓁} :
-  emit_operand-returns-clause-unnamed-2-goal {𝓁}
-emit_operand-returns-clause-unnamed-2 known is-success local is-copy is-small =
+pub emit_i32_constant-returns-clause-two_byte_positive {𝓁} :
+  emit_i32_constant-returns-clause-two_byte_positive-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-two_byte_positive known is-success is-at-least-64 is-below-8192 =
+    let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+    let decoded-match :
+        of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+      rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+        bytes-match,
+        from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below-8192))) omega in
+    let signed-small :
+        signed (natural 32) known.args.bits ≡ pos known.args.bits =
+      grind (is-below-8192) in
+    let decoded-result : known.from_le_bytes.result ≡ pos known.args.bits =
+      known.from_le_bytes.ensures.value
+        ∙ ap (signed (natural 32)) decoded-match
+        ∙ signed-small in
+    let push-is = known.push_i32.ensures.two_byte_positive
+        (grind (decoded-result, is-at-least-64))
+        (grind (decoded-result, is-below-8192))
+        known.args.bits
+        (sym decoded-result) in
+    grind_qf only (known.push_byte.ensures.value, push-is,
+      append_assoc known.args.code.old [ 65 ]
+        [ known.args.bits % 128 + 128, known.args.bits / 128 ],
+      is-success, is-at-least-64, is-below-8192)
+
+pub emit_i32_constant-returns-clause-two_byte_negative {𝓁} :
+  emit_i32_constant-returns-clause-two_byte_negative-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-two_byte_negative known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let decoded-result :
+      known.from_le_bytes.result ≡ signed (natural 32) known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match in
+  let signed-lower :
+      known.from_le_bytes.result ≥ℤ negsuc 8191 =
+    grind (decoded-result, is-at-least) in
+  let signed-upper :
+      known.from_le_bytes.result <ℤ negsuc 63 =
+    grind (decoded-result, is-below) in
+  let push-is = known.push_i32.ensures.two_byte_negative
+      signed-lower signed-upper in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    decoded-result,
+    append_assoc known.args.code.old [ 65 ]
+      [ modulo (signed (natural 32) known.args.bits) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 128) 128 ],
+    is-success, is-at-least, is-below)
+
+pub emit_i32_constant-returns-clause-one_byte_negative {𝓁} :
+  emit_i32_constant-returns-clause-one_byte_negative-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-one_byte_negative known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let decoded-result :
+      known.from_le_bytes.result ≡ signed (natural 32) known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match in
+  let signed-lower :
+      known.from_le_bytes.result ≥ℤ negsuc 63 =
+    grind (decoded-result, is-at-least) in
+  let signed-upper :
+      known.from_le_bytes.result <ℤ pos 0 =
+    grind (decoded-result, is-below) in
+  let push-is = known.push_i32.ensures.one_byte_negative
+      signed-lower signed-upper in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    decoded-result, append_assoc known.args.code.old [ 65 ]
+      [ modulo (signed (natural 32) known.args.bits) 128 ],
+    is-success, is-at-least, is-below)
+
+pub emit_i32_constant-returns-clause-three_byte_positive {𝓁} :
+  emit_i32_constant-returns-clause-three_byte_positive-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-three_byte_positive known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let signed-positive :
+      signed (natural 32) known.args.bits ≡ pos known.args.bits =
+    grind (is-below) in
+  let decoded-result :
+      known.from_le_bytes.result ≡ pos known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match
+      ∙ signed-positive in
+  let push-is = known.push_i32.ensures.three_byte_positive
+      (grind (decoded-result, is-at-least))
+      (grind (decoded-result, is-below))
+      known.args.bits
+      (sym decoded-result) in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    append_assoc known.args.code.old [ 65 ]
+      [ known.args.bits % 128 + 128,
+        known.args.bits / 128 % 128 + 128,
+        known.args.bits / 16384 ],
+    is-success, is-at-least, is-below)
+
+pub emit_i32_constant-returns-clause-three_byte_negative {𝓁} :
+  emit_i32_constant-returns-clause-three_byte_negative-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-three_byte_negative known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let decoded-result :
+      known.from_le_bytes.result ≡ signed (natural 32) known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match in
+  let signed-lower :
+      known.from_le_bytes.result ≥ℤ negsuc 1048575 =
+    grind (decoded-result, is-at-least) in
+  let signed-upper :
+      known.from_le_bytes.result <ℤ negsuc 8191 =
+    grind (decoded-result, is-below) in
+  let push-is = known.push_i32.ensures.three_byte_negative
+      signed-lower signed-upper in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    decoded-result, append_assoc known.args.code.old [ 65 ]
+      [ modulo (signed (natural 32) known.args.bits) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 128) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 16384) 128 ],
+    is-success, is-at-least, is-below)
+
+pub emit_i32_constant-returns-clause-four_byte_positive {𝓁} :
+  emit_i32_constant-returns-clause-four_byte_positive-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-four_byte_positive known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let signed-positive :
+      signed (natural 32) known.args.bits ≡ pos known.args.bits =
+    grind (is-below) in
+  let decoded-result :
+      known.from_le_bytes.result ≡ pos known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match
+      ∙ signed-positive in
+  let push-is = known.push_i32.ensures.four_byte_positive
+      (grind (decoded-result, is-at-least))
+      (grind (decoded-result, is-below))
+      known.args.bits
+      (sym decoded-result) in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    append_assoc known.args.code.old [ 65 ]
+      [ known.args.bits % 128 + 128,
+        known.args.bits / 128 % 128 + 128,
+        known.args.bits / 16384 % 128 + 128,
+        known.args.bits / 2097152 ],
+    is-success, is-at-least, is-below)
+
+pub emit_i32_constant-returns-clause-four_byte_negative {𝓁} :
+  emit_i32_constant-returns-clause-four_byte_negative-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-four_byte_negative known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let decoded-result :
+      known.from_le_bytes.result ≡ signed (natural 32) known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match in
+  let signed-lower :
+      known.from_le_bytes.result ≥ℤ negsuc 134217727 =
+    grind (decoded-result, is-at-least) in
+  let signed-upper :
+      known.from_le_bytes.result <ℤ negsuc 1048575 =
+    grind (decoded-result, is-below) in
+  let push-is = known.push_i32.ensures.four_byte_negative
+      signed-lower signed-upper in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    decoded-result, append_assoc known.args.code.old [ 65 ]
+      [ modulo (signed (natural 32) known.args.bits) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 128) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 16384) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 2097152) 128 ],
+    is-success, is-at-least, is-below)
+
+pub emit_i32_constant-returns-clause-five_byte_positive {𝓁} :
+  emit_i32_constant-returns-clause-five_byte_positive-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-five_byte_positive known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let signed-positive :
+      signed (natural 32) known.args.bits ≡ pos known.args.bits =
+    grind (is-below) in
+  let decoded-result :
+      known.from_le_bytes.result ≡ pos known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match
+      ∙ signed-positive in
+  let push-is = known.push_i32.ensures.five_byte_positive
+      (grind (decoded-result, is-at-least))
+      (grind (decoded-result, is-below))
+      known.args.bits
+      (sym decoded-result) in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    append_assoc known.args.code.old [ 65 ]
+      [ known.args.bits % 128 + 128,
+        known.args.bits / 128 % 128 + 128,
+        known.args.bits / 16384 % 128 + 128,
+        known.args.bits / 2097152 % 128 + 128,
+        known.args.bits / 268435456 ],
+    is-success, is-at-least, is-below)
+
+pub emit_i32_constant-returns-clause-five_byte_negative {𝓁} :
+  emit_i32_constant-returns-clause-five_byte_negative-goal {𝓁}
+unfolding signed
+emit_i32_constant-returns-clause-five_byte_negative known is-success is-at-least is-below =
+  let bytes-match = as_bytes_4 {𝓁} known.to_le_bytes.ensures.value in
+  let decoded-match :
+      of_little_endian known.to_le_bytes.result ≡ known.args.bits =
+    rw (from_bytes_4 {𝓁} known.to_le_bytes.result known.to_le_bytes.range-length,
+      bytes-match,
+      from_le_bytes-to_le_bytes w32 known.args.bits (omega (is-below))) omega in
+  let decoded-result :
+      known.from_le_bytes.result ≡ signed (natural 32) known.args.bits =
+    known.from_le_bytes.ensures.value
+      ∙ ap (signed (natural 32)) decoded-match in
+  let signed-lower :
+      known.from_le_bytes.result ≥ℤ negsuc 2147483647 =
+    grind (decoded-result, is-at-least) in
+  let signed-upper :
+      known.from_le_bytes.result <ℤ negsuc 134217727 =
+    grind (decoded-result, is-below) in
+  let push-is = known.push_i32.ensures.five_byte_negative
+      signed-lower signed-upper in
+  grind_qf only (known.push_byte.ensures.value, push-is,
+    decoded-result, append_assoc known.args.code.old [ 65 ]
+      [ modulo (signed (natural 32) known.args.bits) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 128) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 16384) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 2097152) 128 + 128,
+        modulo (floor_div (signed (natural 32) known.args.bits) 268435456) 128 ],
+    is-success, is-at-least, is-below)
+
+pub emit_operand-returns-clause-unnamed-12 {𝓁} :
+  emit_operand-returns-clause-unnamed-12-goal {𝓁}
+emit_operand-returns-clause-unnamed-12 known is-success local is-copy is-small =
   elim known.match-operand.branch [
     | inl way ↦ grind (way.push_byte.ensures.value,
-        way.push_u32.ensures.value, way.in-Copy.is,
+        way.push_u32.ensures.value.0, way.in-Copy.is,
         is-success, is-copy, is-small, append_assoc)
     | inr way ↦ absurd (grind (way.in-Constant.is, is-copy))
   ]
@@ -78,18 +409,18 @@ pub emit_call_instruction-returns {𝓁} :
   emit_call_instruction-returns-goal {𝓁}
 emit_call_instruction-returns known function-index-small local-small =
   grind (known.push_byte.ensures.value,
-    known.push_u32.ensures.value function-index-small,
+    known.push_u32.ensures.value.0 function-index-small,
     known.push_byte-2.ensures.value,
-    known.push_u32-2.ensures.value local-small,
+    known.push_u32-2.ensures.value.0 local-small,
     append_assoc, function-index-small, local-small)
 
-pub emit_function_body-returns-clause-direct_call {𝓁} :
-  emit_function_body-returns-clause-direct_call-goal {𝓁}
+pub emit_function_body-returns {𝓁} :
+  emit_function_body-returns-goal {𝓁}
 unfolding emit_function_body Rattle.mir.specs.Bodies.body_of
     Rattle.mir.specs.Internal.Nesting.nested
     Rattle.mir.specs.Internal.Parser.items Rattle.mir.specs.Internal.Grammar.statement Reads
-emit_function_body-returns-clause-direct_call known output-bytes is-success variable-count-one
-    local-count-one parameters-empty variables-i32 result-i32 body-count-two definitions-small
+emit_function_body-returns known output-bytes is-success variable-count-one local-count-one
+    parameters-empty variables-i32 result-i32 body-count-two definitions-small
     id call-rest reads-call reads-return definition definition-at-zero definition-id
     callee-parameters callee-result =
   elim known.after-loop-statements.branch [
@@ -110,14 +441,10 @@ emit_function_body-returns-clause-direct_call known output-bytes is-success vari
             × Reads Grammar.statement
                 (Statement_.Return (Operand_.Copy 0))
                 known.loop-statements.statements.bytes []) =
-        grind only (known.loop-statements.invariant, variable-count-one,
-          local-count-one, parameters-empty, variables-i32, result-i32, body-count-two,
-          definitions-small, id, call-rest, reads-call, reads-return, definition-at-zero,
-          definition-id, callee-parameters, callee-result, definitions-nonempty,
-          known.next-2.ensures.value.lower, way.in-Some-next.is, way.in-Return.is,
-          way.next-in-Return.result, way.is_some.ensures.value, way.if-is_some.is,
-          known.after-loop-statements.returned, way.returned-is, current-read,
-          Reads-deterministic) in
+        known.loop-statements.invariant.0
+          (variable-count-one, local-count-one, parameters-empty, variables-i32, result-i32,
+            body-count-two, definitions-small, id, call-rest, reads-call, reads-return,
+            definition, definition-at-zero, definition-id, callee-parameters, callee-result) in
       elim post-call [
       | inl state ↦ absurd (grind (state.0, known.loop-statements.statements.count))
       | inr state ↦
@@ -134,13 +461,13 @@ emit_function_body-returns-clause-direct_call known output-bytes is-success vari
         grind (state.1, copy-is, variable-count-one,
           local-count-one, parameters-empty, variables-i32, result-i32, body-count-two,
           definitions-small,
-          way.emit_operand.ensures.unnamed-2 way.in_ok-emit_operand.is 0 copy-is omega,
+          way.emit_operand.ensures.unnamed-12 way.in_ok-emit_operand.is 0 copy-is omega,
           way.code-is, append_assoc) in
       grind (returned-code, known.push_byte-2.ensures.value,
         known.finish.ensures.value, way.code-is, append_assoc, is-success)
       ]
     | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
-  ]
+    ]
 
 pub emit_call-returns-2-clause-direct {𝓁} :
   emit_call-returns-2-clause-direct-goal {𝓁}
@@ -168,14 +495,462 @@ emit_call-returns-2-clause-direct known is-success operands-empty definitions-sm
   (index, (index-bound, id,
     (callee-is, definition, (entry-is, (definition-id, code-is)))))
 
+pub find_function_index-returns-then-to_bits-to_bits-clause-first {𝓁} :
+  find_function_index-returns-then-to_bits-to_bits-clause-first-goal {𝓁}
+find_function_index-returns-then-to_bits-to_bits-clause-first
+    known definition definition-at-zero definition-id =
+  let cases : (0 < known.loop-index.index) ⊎ (known.loop-index.index ≤ 0) = omega in
+  elim cases [
+    | inl positive ↦
+      let earlier = known.loop-index.invariant 0 positive definition definition-at-zero in
+      absurd (earlier definition-id)
+    | inr zero ↦ grind (zero)
+  ]
+
+pub find_function_index-returns-clause-first {𝓁} :
+  find_function_index-returns-clause-first-goal {𝓁}
+find_function_index-returns-clause-first known definition definition-at-zero definition-id =
+  let first-bound = at_bound known.args.definitions.now 0 definition-at-zero in
+  let index-positive : 0 < known.loop-index.index =
+    omega only (known.loop-index-test.is, known.len.ensures.value, first-bound) in
+  let earlier = known.loop-index.invariant 0 index-positive definition definition-at-zero in
+  absurd (earlier definition-id)
+
+pub compile_module-returns-in_err-validate_function-clause-direct_call {𝓁} :
+  compile_module-returns-in_err-validate_function-clause-direct_call-goal {𝓁}
+compile_module-returns-in_err-validate_function-clause-direct_call known bits bits-small
+    first second definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read =
+  let before = known.loop-definition.invariant bits bits-small first second definitions-length
+      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
+      first-result first-entry first-parameters first-variables first-body-count first-body-read
+      second-result second-generics-count second-generics-terms second-entry second-parameters
+      second-variables second-body-count id id-first call-rest call-read return-read in
+  grind (before, known.next.ensures.value.lower,
+    known.validate_function.ensures.nullary_i32,
+    known.validate_function.ensures.one_i32_local)
+
+pub compile_module-loop-definition-preserved {𝓁} :
+  compile_module-loop-definition-preserved-goal {𝓁}
+unfolding YieldsFirstRef
+compile_module-loop-definition-preserved known bits bits-small first second definitions-length
+    first-at second-at distinct first-export second-export first-generics-count first-generics-terms
+    first-result first-entry first-parameters first-variables first-body-count first-body-read
+    second-result second-generics-count second-generics-terms second-entry second-parameters
+    second-variables second-body-count id id-first call-rest call-read return-read =
+  let before = known.loop-definition.invariant bits bits-small first second definitions-length
+      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
+      first-result first-entry first-parameters first-variables first-body-count first-body-read
+      second-result second-generics-count second-generics-terms second-entry second-parameters
+      second-variables second-body-count id id-first call-rest call-read return-read in
+  grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+    known.validate_function.ensures.nullary_i32,
+    known.validate_function.ensures.one_i32_local)
+
+pub compile_module-returns-in_err-emit_function_body-clause-direct_call {𝓁} :
+  compile_module-returns-in_err-emit_function_body-clause-direct_call-goal {𝓁}
+unfolding Zips YieldsFirstRef
+compile_module-returns-in_err-emit_function_body-clause-direct_call known bits bits-small
+    first second definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read =
+  let before = known.loop-definition-2.invariant bits bits-small first second definitions-length
+      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
+      first-result first-entry first-parameters first-variables first-body-count first-body-read
+      second-result second-generics-count second-generics-terms second-entry second-parameters
+      second-variables second-body-count id id-first call-rest call-read return-read in
+  let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+  let current-head :
+      (known.in-Some-next.field-0.0.now ≡ first
+        × known.in-Some-next.field-0.1.now ≡ (0, 0, 0))
+      ⊎ (known.in-Some-next.field-0.0.now ≡ second
+        × known.in-Some-next.field-0.1.now ≡ (0, 1, 1)) =
+    elim before [
+      | inl state ↦
+        inl (grind (state.0, zip-step.0.lower),
+          grind (state.1, zip-step.1.lower))
+      | inr state ↦ elim state [
+        | inl after-first ↦
+          inr (grind (after-first.0, zip-step.0.lower),
+            grind (after-first.1, zip-step.1.lower))
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]
+    ] in
+  elim current-head [
+    | inl is-first ↦
+      let success = known.emit_function_body.ensures.constant_success
+        (grind (is-first.1))
+        (grind (is-first.0, first-parameters))
+        (grind (is-first.0, first-result))
+        (grind (is-first.0, first-body-count))
+        (omega (definitions-length))
+        bits
+        bits-small
+        (grind (is-first.0, first-body-read)) in
+      absurd (grind (known.in_err-emit_function_body.is, success))
+    | inr is-second ↦
+      let success = known.emit_function_body.ensures.direct_call_success
+        (grind (is-second.1))
+        (grind (is-second.1))
+        (grind (is-second.0, second-parameters))
+        (grind (is-second.0, second-variables))
+        (grind (is-second.0, second-result))
+        (grind (is-second.0, second-body-count))
+        (omega (definitions-length))
+        id call-rest
+        (grind (is-second.0, call-read))
+        (grind (is-second.0, return-read))
+        first
+        first-at
+        (grind (id-first, is-second.0, first))
+        first-parameters
+        first-result in
+      absurd (grind (known.in_err-emit_function_body.is, success))
+  ]
+
+pub compile_module-loop-definition-2-preserved {𝓁} :
+  compile_module-loop-definition-2-preserved-goal {𝓁}
+unfolding Zips YieldsFirstRef
+compile_module-loop-definition-2-preserved known bits bits-small
+    first second definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read =
+  let before = known.loop-definition-2.invariant bits bits-small first second definitions-length
+      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
+      first-result first-entry first-parameters first-variables first-body-count first-body-read
+      second-result second-generics-count second-generics-terms second-entry second-parameters
+      second-variables second-body-count id id-first call-rest call-read return-read in
+  let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+  elim before [
+    | inl state ↦
+      let is-first : known.in-Some-next.field-0.0.now ≡ first =
+        grind (state.0, zip-step.0.lower) in
+      let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+        grind (state.1, zip-step.1.lower) in
+      let success = known.emit_function_body.ensures.constant_success
+        (grind (is-first-layout))
+        (grind (is-first, first-parameters))
+        (grind (is-first, first-result))
+        (grind (is-first, first-body-count))
+        (omega (definitions-length))
+        bits bits-small
+        (grind (is-first, first-body-read)) in
+      let body-is :
+          known.in_ok-emit_function_body.field-0 ≡ [ 0, 0x41, bits, 0x0B ] =
+        grind (known.in_ok-emit_function_body.is, success) in
+      inr (inl (
+        grind (state.0, zip-step.0.lower, is-first),
+        grind (state.1, zip-step.1.lower, is-first-layout),
+        grind (state.2, known.push-2.ensures.value, body-is)))
+    | inr state ↦ elim state [
+      | inl after-first ↦
+      let is-second : known.in-Some-next.field-0.0.now ≡ second =
+        grind (after-first.0, zip-step.0.lower) in
+      let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+        grind (after-first.1, zip-step.1.lower) in
+      let success = known.emit_function_body.ensures.direct_call_success
+        (grind (is-second-layout))
+        (grind (is-second-layout))
+        (grind (is-second, second-parameters))
+        (grind (is-second, second-variables))
+        (grind (is-second, second-result))
+        (grind (is-second, second-body-count))
+        (omega (definitions-length))
+        id call-rest
+        (grind (is-second, call-read))
+        (grind (is-second, return-read))
+        first
+        first-at
+        (grind (id-first, is-second, first))
+        first-parameters
+        first-result in
+      let body-is :
+          known.in_ok-emit_function_body.field-0 ≡
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+        grind (known.in_ok-emit_function_body.is, success) in
+      inr (inr (
+        grind (after-first.0, zip-step.0.lower, is-second),
+        grind (after-first.1, zip-step.1.lower, is-second-layout),
+        grind (after-first.2, known.push-2.ensures.value, body-is)))
+      | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+    ]
+  ]
+
+pub compile_module-returns-clause-direct_call {𝓁} :
+  compile_module-returns-clause-direct_call-goal {𝓁}
+unfolding direct-call-bytes direct-call-prefix direct-call-suffix
+compile_module-returns-clause-direct_call known bits bits-small
+    first second definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read =
+  let layouts = known.loop-definition.invariant bits bits-small first second definitions-length
+      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
+      first-result first-entry first-parameters first-variables first-body-count first-body-read
+      second-result second-generics-count second-generics-terms second-entry second-parameters
+      second-variables second-body-count id id-first call-rest call-read return-read in
+  let bodies = known.loop-definition-2.invariant bits bits-small first second definitions-length
+      first-at second-at distinct first-export second-export first-generics-count first-generics-terms
+      first-result first-entry first-parameters first-variables first-body-count first-body-read
+      second-result second-generics-count second-generics-terms second-entry second-parameters
+      second-variables second-body-count id id-first call-rest call-read return-read in
+  grind (layouts, bodies, known.next.ensures.value.lower,
+    known.next-2.ensures.value, known.module_bytes.ensures.direct_call)
+
 pub impl-Writer-write_section-returns {𝓁} :
   impl-Writer-write_section-returns-goal {𝓁}
-impl-Writer-write_section-returns known is-success is-small =
-  let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
-    grind_qf only (known.try_from.ensures.value.0, known.in-Ok.is, known.len.ensures.value) in
-  elim known.if-length-lt128.branch [
-    | inl way ↦ grind (length-is, known.push_byte.ensures.value,
-        way.push_u32_single_byte.ensures.value, known.push_bytes.ensures.value,
-        way.self-is, append_assoc, is-success, is-small)
-    | inr way ↦ absurd (omega only (way.if-length-lt128.is, length-is, is-small))
-  ]
+impl-Writer-write_section-returns known =
+  (λ is-small. grind,
+    λ is-success is-small.
+      let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+        grind_qf only (known.try_from.ensures.value.0,
+          known.in-Ok.is, known.len.ensures.value) in
+      elim known.if-length-lt128.branch [
+        | inl way ↦ grind (length-is, known.push_byte.ensures.value,
+            way.push_u32_single_byte.ensures.value, known.push_bytes.ensures.value,
+            way.self-is, append_assoc, is-success, is-small)
+        | inr way ↦ absurd (omega only (way.if-length-lt128.is, length-is, is-small))
+      ],
+    λ is-128.
+      let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+        grind_qf only (known.try_from.ensures.value.0,
+          known.in-Ok.is, known.len.ensures.value) in
+      let length-128 : known.in-Ok.field-0 ≡ 128 =
+        grind_qf only (length-is, is-128) in
+      elim known.if-length-lt128.branch [
+        | inl way ↦ absurd (omega only (way.if-length-lt128.is, length-is, is-128))
+        | inr way ↦
+          grind (length-is, length-128, known.push_byte.ensures.value,
+            way.push_u32.ensures.value.1 length-128,
+            known.push_bytes.ensures.value, way.self-is, append_assoc, is-128)
+      ],
+    λ is-at-least-128 is-below-16384.
+      let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+        grind_qf only (known.try_from.ensures.value.0,
+          known.in-Ok.is, known.len.ensures.value) in
+      let length-at-least-128 : 128 ≤ known.in-Ok.field-0 =
+        omega (length-is, is-at-least-128) in
+      let length-below-16384 : known.in-Ok.field-0 < 16384 =
+        omega (length-is, is-below-16384) in
+      elim known.if-length-lt128.branch [
+        | inl way ↦ absurd (omega only (way.if-length-lt128.is, length-is, is-at-least-128))
+        | inr way ↦
+          grind (length-is, length-at-least-128, length-below-16384,
+            known.push_byte.ensures.value,
+            way.push_u32.ensures.two_byte length-at-least-128 length-below-16384,
+            known.push_bytes.ensures.value, way.self-is, append_assoc,
+            is-at-least-128, is-below-16384)
+      ],
+    λ is-at-least-16384 is-below-2097152.
+      let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+        grind_qf only (known.try_from.ensures.value.0,
+          known.in-Ok.is, known.len.ensures.value) in
+      let length-at-least-16384 : 16384 ≤ known.in-Ok.field-0 =
+        omega (length-is, is-at-least-16384) in
+      let length-below-2097152 : known.in-Ok.field-0 < 2097152 =
+        omega (length-is, is-below-2097152) in
+      elim known.if-length-lt128.branch [
+        | inl way ↦ absurd (omega only (way.if-length-lt128.is, length-is, is-at-least-16384))
+        | inr way ↦
+          grind (length-is, length-at-least-16384, length-below-2097152,
+            known.push_byte.ensures.value,
+            way.push_u32.ensures.three_byte
+              length-at-least-16384 length-below-2097152,
+            known.push_bytes.ensures.value, way.self-is, append_assoc,
+            is-at-least-16384, is-below-2097152)
+      ],
+    λ is-at-least-2097152 is-below-268435456.
+      let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+        grind_qf only (known.try_from.ensures.value.0,
+          known.in-Ok.is, known.len.ensures.value) in
+      let length-at-least-2097152 : 2097152 ≤ known.in-Ok.field-0 =
+        omega (length-is, is-at-least-2097152) in
+      let length-below-268435456 : known.in-Ok.field-0 < 268435456 =
+        omega (length-is, is-below-268435456) in
+      elim known.if-length-lt128.branch [
+        | inl way ↦ absurd (omega only
+            (way.if-length-lt128.is, length-is, is-at-least-2097152))
+        | inr way ↦
+          grind (length-is, length-at-least-2097152, length-below-268435456,
+            known.push_byte.ensures.value,
+            way.push_u32.ensures.four_byte
+              length-at-least-2097152 length-below-268435456,
+            known.push_bytes.ensures.value, way.self-is, append_assoc,
+            is-at-least-2097152, is-below-268435456)
+      ],
+    λ is-at-least-268435456 is-below-4294967296.
+      let length-is : known.in-Ok.field-0 ≡ length known.args.payload.now =
+        grind_qf only (known.try_from.ensures.value.0,
+          known.in-Ok.is, known.len.ensures.value) in
+      let length-at-least-268435456 : 268435456 ≤ known.in-Ok.field-0 =
+        omega (length-is, is-at-least-268435456) in
+      let length-below-4294967296 : known.in-Ok.field-0 < 4294967296 =
+        omega (length-is, is-below-4294967296) in
+      elim known.if-length-lt128.branch [
+        | inl way ↦ absurd (omega only
+            (way.if-length-lt128.is, length-is, is-at-least-268435456))
+        | inr way ↦
+          grind (length-is, length-at-least-268435456, length-below-4294967296,
+            known.push_byte.ensures.value,
+            way.push_u32.ensures.five_byte
+              length-at-least-268435456 length-below-4294967296,
+            known.push_bytes.ensures.value, way.self-is, append_assoc,
+            is-at-least-268435456, is-below-4294967296)
+      ])
+
+pub impl-Writer-push_u32-returns {𝓁} :
+      impl-Writer-push_u32-returns-goal {𝓁}
+impl-Writer-push_u32-returns known =
+  grind (append_assoc, known.loop-value.invariant.0,
+    known.push_byte.ensures.value, known.end-self)
+
+pub impl-Writer-push_u32-loop-value-preserved {𝓁} :
+  impl-Writer-push_u32-loop-value-preserved-goal {𝓁}
+impl-Writer-push_u32-loop-value-preserved known =
+  grind (known.loop-value.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_u32-returns-clause-two_byte {𝓁} :
+  impl-Writer-push_u32-returns-clause-two_byte-goal {𝓁}
+impl-Writer-push_u32-returns-clause-two_byte known =
+  grind (known.loop-value.invariant.1, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is,
+    known.end-self, bit_and-two-pow-sub-one 7, bit_laws,
+    append_assoc)
+
+pub impl-Writer-push_u32-returns-clause-three_byte {𝓁} :
+  impl-Writer-push_u32-returns-clause-three_byte-goal {𝓁}
+impl-Writer-push_u32-returns-clause-three_byte known =
+  grind (known.loop-value.invariant.2, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_u32-returns-clause-four_byte {𝓁} :
+  impl-Writer-push_u32-returns-clause-four_byte-goal {𝓁}
+impl-Writer-push_u32-returns-clause-four_byte known =
+  grind (known.loop-value.invariant.3, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_u32-returns-clause-five_byte {𝓁} :
+  impl-Writer-push_u32-returns-clause-five_byte-goal {𝓁}
+impl-Writer-push_u32-returns-clause-five_byte known =
+  grind (known.loop-value.invariant.4, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_i32-loop-done-preserved {𝓁} :
+  impl-Writer-push_i32-loop-done-preserved-goal {𝓁}
+impl-Writer-push_i32-loop-done-preserved known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.if-not-done.branch,
+    known.if-done, bit_and-two-pow-sub-one 7, bit_laws,
+    append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-one_byte_negative {𝓁} :
+  impl-Writer-push_i32-returns-clause-one_byte_negative-goal {𝓁}
+impl-Writer-push_i32-returns-clause-one_byte_negative known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, unsigned-low-7-bits,
+    append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-three_byte_negative {𝓁} :
+  impl-Writer-push_i32-returns-clause-three_byte_negative-goal {𝓁}
+impl-Writer-push_i32-returns-clause-three_byte_negative known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, unsigned-low-7-bits,
+    append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-four_byte_negative {𝓁} :
+  impl-Writer-push_i32-returns-clause-four_byte_negative-goal {𝓁}
+impl-Writer-push_i32-returns-clause-four_byte_negative known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, unsigned-low-7-bits,
+    append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-five_byte_negative {𝓁} :
+  impl-Writer-push_i32-returns-clause-five_byte_negative-goal {𝓁}
+impl-Writer-push_i32-returns-clause-five_byte_negative known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, unsigned-low-7-bits,
+    append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-two_byte_positive {𝓁} :
+  impl-Writer-push_i32-returns-clause-two_byte_positive-goal {𝓁}
+impl-Writer-push_i32-returns-clause-two_byte_positive known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-three_byte_positive {𝓁} :
+  impl-Writer-push_i32-returns-clause-three_byte_positive-goal {𝓁}
+impl-Writer-push_i32-returns-clause-three_byte_positive known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-four_byte_positive {𝓁} :
+  impl-Writer-push_i32-returns-clause-four_byte_positive-goal {𝓁}
+impl-Writer-push_i32-returns-clause-four_byte_positive known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-five_byte_positive {𝓁} :
+  impl-Writer-push_i32-returns-clause-five_byte_positive-goal {𝓁}
+impl-Writer-push_i32-returns-clause-five_byte_positive known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, append_assoc)
+
+pub impl-Writer-push_i32-returns-clause-two_byte_negative {𝓁} :
+  impl-Writer-push_i32-returns-clause-two_byte_negative-goal {𝓁}
+impl-Writer-push_i32-returns-clause-two_byte_negative known =
+  grind (known.loop-done.invariant, known.push_byte.ensures.value,
+    known.to_le_bytes.ensures.value, known.element-value.is,
+    known.byte.is, known.value.is, known.end-self,
+    bit_and-two-pow-sub-one 7, bit_laws, unsigned-low-7-bits,
+    append_assoc)
+
+pub module_bytes-loop-types-preserved {𝓁} :
+  module_bytes-loop-types-preserved-goal {𝓁}
+module_bytes-loop-types-preserved known = grind
+
+pub module_bytes-loop-index-2-init {𝓁} :
+  module_bytes-loop-index-2-init-goal {𝓁}
+module_bytes-loop-index-2-init known = grind
+
+pub module_bytes-returns-clause-direct_call {𝓁} :
+  module_bytes-returns-clause-direct_call-goal {𝓁}
+module_bytes-returns-clause-direct_call known = grind
+
+pub module_bytes-returns-in_err-write_section-clause-direct_call {𝓁} :
+  module_bytes-returns-in_err-write_section-clause-direct_call-goal {𝓁}
+module_bytes-returns-in_err-write_section-clause-direct_call known = grind

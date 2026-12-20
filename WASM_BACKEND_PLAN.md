@@ -22,41 +22,96 @@ implemented, not that the full compiler-correctness goal is proved.
    models the writer as its emitted byte list and proves contracts for module
    headers, byte/slice appends, and finishing the writer. Successful section
    writes with payloads under 128 bytes now have a checked byte-sequence
-   contract, covering the one-byte unsigned-LEB length path, and `push_u32`
-   proves its one-byte case. `push_i32` now proves the nonnegative signed-LEB
-   case `[0, 63]`; checked contracts connect that range through i32 constant
-   and operand emission, and connect local-copy operands when the local index
-   is below 128. Direct-call instruction emission now has a checked byte
+   contract, covering the one-byte unsigned-LEB length path; successful section
+   writes through `u32::MAX` have checked exact-byte contracts with one- through
+   five-byte lengths. `push_u32` proves its one-byte case, the two-byte range
+   `[128, 16383]` with bytes `[value % 128 + 128, value / 128]`, and the
+   three-byte range `[16384, 2097151]` with bytes
+   `[value % 128 + 128, value / 128 % 128 + 128, value / 16384]`; 128 encodes
+   as `[128, 1]`. Four- and five-byte `push_u32` cases and the corresponding
+   section contracts are also proved; the five-byte case includes
+   `u32::MAX`. `push_i32` now proves signed-LEB encoding across the full i32
+   range, from one through five bytes. Its ranges are `[-64, 63]`,
+   `[-8192, -65] ∪ [64, 8191]`,
+   `[-1048576, -8193] ∪ [8192, 1048575]`,
+   `[-134217728, -1048577] ∪ [1048576, 134217727]`, and
+   `[-2147483648, -134217729] ∪ [134217728, 2147483647]`. Checked contracts
+   connect all these ranges through i32 constant and operand emission, and
+   connect local-copy operands when the local index is below 128. Runtime
+   boundary tests cover each signed-LEB width transition and both i32 extrema.
+   Direct-call
+   instruction emission now has a checked byte
    contract for function and local indices below 128. The canonical
    direct-call byte layout is one shared AnTT definition imported by both the
    backend proof package and the standalone model. `Body.next` now exposes its
    concrete `ReadsNext` parser relation alongside the semantic
    `TakesStatement` relation, preserving distinctions such as `Constant`
-   versus `WideConstant` that `body_of` merges. `emit_function_body` has a
-   checked single-return constant case: with no parameters or extra locals, an
-   i32 constant in `[0, 63]` emits the local-declaration count, `i32.const`,
-   and `end` bytes. The private indexed lookup now proves that a returned
+   versus `WideConstant` that `body_of` merges. `emit_function_body` has
+   checked success cases for a single i32 constant return and a direct-call
+   plus local-copy return. The constant case has no parameters or extra locals,
+   and an i32 constant in `[0, 63]` emits the local-declaration count,
+   `i32.const`, and `end` bytes. The private indexed lookup now proves that a returned
    position is in bounds and names a definition with the requested ID.
    `emit_call` also proves that an empty-operand call emits the direct-call
    bytes, preserves the writer, and emits the requested function identity;
-   the index-zero case is established separately. These remain local facts:
-   no theorem yet connects `compile_module` to the shared layout. The
-   direct-call-plus-local-copy-return body proof is in progress. The focused
-   goal shows one statement remains and that it is a `Return`. The proof now
-   supplies the concrete `Body.next` read, parser determinism, and a
-   nonempty-definition fact derived from the index-zero lookup; `grind only`
-   still reaches its distance limit before establishing the loop-invariant
-   disjunction, including the equality between the parser remainder and the
-   contract's `call-rest`. The generated
-   `known.loop-statements.invariant` is a function, not a directly projectable
-   pair: applying the 16-part direct-call premise tuple is rejected because
-   that term expects the 5-part constant-return premise. The direct-call
-   invariant branch therefore remains inaccessible at this call site. The
-   proof-gated `//compiler/backend/wasm:wasm` build therefore remains blocked
-   at this goal; no contract has been weakened. Next isolate the concrete
-   parser-remainder equality and emitted-byte prefix as typed lemmas, then
-   prove module serialization and compose the results into the shared layout.
-   General LEB and multi-byte section paths remain separate proof obligations.
+   the index-zero case is established separately. `emit_function_body` also
+   has a checked direct-call-plus-local-copy-return case: one nullary i32 call
+   at function index zero, assigned to the sole i32 local and returned, emits
+   the exact body bytes. The loop invariant's direct-call branch is selected
+   explicitly, with a concrete parser read and determinism proof for the
+   remaining return. `validate_definitions` proves acceptance of two
+   definitions with distinct IDs, where the first is unexported and the second
+   has an export name. `validate_function` proves that any successful layout
+   reports the actual parameter and variable counts and their sum.
+   The proof-gated `//compiler/backend/wasm:wasm` build,
+   including typing and the package test theorem, passes; the uncached
+   `//compiler/backend/wasm:wasm_run` test passes separately. These remain
+   local facts: no theorem yet relates general `compile_module` output to the
+   shared Wasm execution model.
+   A narrow `module_bytes` direct-call contract is now checked for exactly two
+   nullary i32 definitions, with the second exported as `main`, the specified
+   layouts and bodies, and a first-body constant in `[0, 63]`. Its type,
+   function, export and code sections compose into the specified module bytes.
+   The required type, index, export-count, export and body loop invariants are
+   proved, including the section-write error paths. `Writer::write_section`
+   now also proves that payloads shorter than 128 bytes return success, in
+   addition to its successful-write byte contract, and proves exact section
+   bytes for payload lengths from 128 through `u32::MAX`. Focused
+   `wasm.dev -- --only impl-Writer-push_u32` and
+   `wasm.dev -- --only impl-Writer-write_section` checks, the proof-gated
+   `//compiler/backend/wasm:wasm` build and uncached
+   `//compiler/backend/wasm:wasm_run` test pass, including section-length
+   runtime cases at 16,384, 2,097,151, and 2,097,152 bytes, plus a `u32::MAX`
+   unsigned-LEB case. This remains a narrow
+   serialization case, not a general MIR-to-Wasm preservation result.
+   `validate_function` now proves exact layouts for the nullary-i32 and
+   one-i32-local shapes, and checked success contracts cover local lookup,
+   first-definition lookup, local-copy operand emission, direct-call emission,
+   and the narrow direct-call function body. Focused `wasm.dev` trials for
+   those helpers pass. A narrow `compile_module` theorem now proves both loop
+   transitions, including the correspondence between zipped iterator elements
+   and definitions/layouts, successful body emission, and final composition
+   into `module_bytes`. For exactly two nullary i32 definitions, the first
+   unexported and returning a constant in `[0, 63]`, and the second exported as
+   `main` with one i32 local that calls the first and returns that local, the
+   theorem proves the exact module bytes. This remains a single fixture shape,
+   not a general MIR-to-Wasm preservation theorem. Signed-LEB encoding is now
+   proved through all five widths for every i32 value, including exact
+   byte-sequence contracts through `emit_i32_constant` and `emit_operand`.
+   Section lengths above `u32::MAX` remain outside the Wasm section-length
+   contract. The standalone model now also decodes, validates and executes the
+   shared two-function direct-call byte shape with the one-byte signed-LEB
+   immediate `0x7f` (`i32 -1`). Separately, the backend's `emit_function_body`
+   and `module_bytes` contracts prove the matching body and exact module bytes;
+   an uncached runtime test confirms `compile_direct_call` emits those bytes.
+   The checked
+   `compile_module` theorem still restricts its constant to `[0, 63]`, so the
+   end-to-end compiler-output link for this fixture remains open. Extending
+   that theorem requires adding negative-one cases to both definition-loop
+   invariants and adapting their proof eliminations: the current proof scripts
+   eliminate the single `[0, 63]` invariant shape, and a tentative added
+   conjunct changes that shape and fails the existing eliminations. That
+   attempted extension was withdrawn; no theorem or proof gate was weakened.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits.
@@ -64,12 +119,20 @@ implemented, not that the full compiler-correctness goal is proved.
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
    restore it by weakening the proof gate.
-6. **Then — verify end to end.** A focused native x86 assembler runtime
-   regression passes; the full native/JNI regression is still pending. Compile
-   a real Rattle source program through
-   the target, execute its output in an independent Wasm engine, run the
-   relevant reference tests and native regressions, and verify unsupported
-   cases fail explicitly.
+6. **Then — verify end to end.** The targeted native runtime tests
+   `//compiler/backend/runtime/tests:runtime_example_run` and
+   `//compiler/backend/runtime/tests:linked_test`, plus
+   `//compiler/backend/codegen/optimizing/x86/assemble:x64_assemble_test`,
+   pass. The standalone JNI glue check also passes with its C stand-in, but the
+   real `//examples/math:libarith.so` build is blocked by unanswered existing
+   `math_core` proof goals: `scale`'s `not_nan_mul-result` and `is_even`'s
+   `overflow_rem-result`. Do not bypass these proof gates; the full native/JNI
+   regression remains pending. `wasm-interp` is available, but the backend is
+   not yet a compiler target, so no real Rattle-source output has been
+   exercised in an independent Wasm engine.
+   Compile a real Rattle source program through the target, execute its output
+   in an independent Wasm engine, run the relevant reference tests and native
+   regressions, and verify unsupported cases fail explicitly.
 7. **Release work — publish reproducible pins.** Publish fork commits and
    update parent submodule pins only after the implementation and validation
    workflow is reproducible.

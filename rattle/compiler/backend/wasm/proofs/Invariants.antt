@@ -1,16 +1,400 @@
 from RattleGenerated.Prelude use
-  ThisTarget, Some, inl, inr, [], length, ℕ, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+  ThisTarget, Some, None, inl, inr, [], length, ℕ, ℤ, pos, ⊤, ◌<◌, ◌≤◌, ◌+◌, ◌/◌, ◌%◌, ◌≡◌,
+  ◌++◌, ◌≢◌, ◌∷◌, ◌⊎◌, ◌≥ℤ◌, ◌<ℤ◌
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wasm.crate.given use emit_function_body-given
+from Rattle.wasm.crate.given use local_type-given
+from Rattle.wasm.crate.given use all_wasm_i32-given
 from Rattle.wasm.crate.given use emit_call-given
 from Rattle.wasm.crate.given use find_function_index-given
 from Rattle.mir.specs.Internal.Parser use Bytes, Reads
 use Rattle.mir.specs.Internal.Grammar
 from Rattle.mir.types use
-    body-Statement as Statement_, rvalue-FunctionRef as FunctionRef_variants,
+    item-Entry as Entry_variants_, body-Statement as Statement_,
+    rvalue-FunctionRef as FunctionRef_variants,
     rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
 from native.List use get_elem?
+from RattleLanguage.Target use address_space
+from RattleIntegers.Integer use floor_div, modulo, negsuc
+
+from Rattle.wasm.crate.given use module_bytes-given
+from Rattle.wasm.crate.given use compile_module-given
+from Rattle.wasm.crate.given use impl-Writer-push_u32-given
+from Rattle.wasm.crate.given use impl-Writer-push_i32-given
+
+abbrev pub impl-Writer-push_i32 {𝓁} : impl-Writer-push_i32-given {𝓁, _}
+impl-Writer-push_i32 = record {
+  loop-done = λ now.
+    (((now.args.value ≥ℤ pos 64 × now.args.value <ℤ pos 8192)
+        → (encoded : ℕ)
+        → pos encoded ≡ now.args.value
+        → ((now.value ≡ pos encoded
+              × now.self.old ≡ now.args.self.old)
+          ⊎ (now.value ≡ pos (encoded / 128)
+              × now.self.old ≡ now.args.self.old ++ [ encoded % 128 + 128 ])))
+      × ((now.args.value ≥ℤ negsuc 63 × now.args.value <ℤ pos 0)
+        → now.value ≡ now.args.value
+        × now.self.old ≡ now.args.self.old)
+      × ((now.args.value ≥ℤ pos 8192 × now.args.value <ℤ pos 1048576)
+        → (encoded : ℕ)
+        → pos encoded ≡ now.args.value
+        → ((now.value ≡ pos encoded
+              × now.self.old ≡ now.args.self.old)
+          ⊎ ((now.value ≡ pos (encoded / 128)
+                × now.self.old ≡ now.args.self.old ++ [ encoded % 128 + 128 ])
+            ⊎ (now.value ≡ pos (encoded / 16384)
+                × now.self.old ≡ now.args.self.old ++ [
+                    encoded % 128 + 128, encoded / 128 % 128 + 128
+                ]))))
+      × ((now.args.value ≥ℤ pos 1048576 × now.args.value <ℤ pos 134217728)
+        → (encoded : ℕ)
+        → pos encoded ≡ now.args.value
+        → ((now.value ≡ pos encoded
+              × now.self.old ≡ now.args.self.old)
+          ⊎ ((now.value ≡ pos (encoded / 128)
+                × now.self.old ≡ now.args.self.old ++ [ encoded % 128 + 128 ])
+            ⊎ ((now.value ≡ pos (encoded / 16384)
+                × now.self.old ≡ now.args.self.old ++ [
+                    encoded % 128 + 128, encoded / 128 % 128 + 128
+                ])
+              ⊎ (now.value ≡ pos (encoded / 2097152)
+                × now.self.old ≡ now.args.self.old ++ [
+                    encoded % 128 + 128,
+                    encoded / 128 % 128 + 128,
+                    encoded / 16384 % 128 + 128
+                ])))))
+      × ((now.args.value ≥ℤ pos 134217728 × now.args.value <ℤ pos 2147483648)
+        → (encoded : ℕ)
+        → pos encoded ≡ now.args.value
+        → ((now.value ≡ pos encoded
+              × now.self.old ≡ now.args.self.old)
+          ⊎ ((now.value ≡ pos (encoded / 128)
+                × now.self.old ≡ now.args.self.old ++ [ encoded % 128 + 128 ])
+            ⊎ ((now.value ≡ pos (encoded / 16384)
+                × now.self.old ≡ now.args.self.old ++ [
+                    encoded % 128 + 128, encoded / 128 % 128 + 128
+                ])
+              ⊎ ((now.value ≡ pos (encoded / 2097152)
+                  × now.self.old ≡ now.args.self.old ++ [
+                      encoded % 128 + 128,
+                      encoded / 128 % 128 + 128,
+                      encoded / 16384 % 128 + 128
+                  ])
+                ⊎ (now.value ≡ pos (encoded / 268435456)
+                  × now.self.old ≡ now.args.self.old ++ [
+                      encoded % 128 + 128,
+                      encoded / 128 % 128 + 128,
+                      encoded / 16384 % 128 + 128,
+                      encoded / 2097152 % 128 + 128
+                  ]))))))
+      × ((now.args.value ≥ℤ negsuc 8191 × now.args.value <ℤ negsuc 63)
+        → ((now.value ≡ now.args.value
+              × now.self.old ≡ now.args.self.old)
+          ⊎ (now.value ≡ floor_div now.args.value 128
+              × now.self.old ≡ now.args.self.old ++
+                  [ modulo now.args.value 128 + 128 ])))
+      × ((now.args.value ≥ℤ negsuc 1048575
+          × now.args.value <ℤ negsuc 8191)
+        → ((now.value ≡ now.args.value
+              × now.self.old ≡ now.args.self.old)
+          ⊎ ((now.value ≡ floor_div now.args.value 128
+                × now.self.old ≡ now.args.self.old ++
+                    [ modulo now.args.value 128 + 128 ])
+            ⊎ (now.value ≡ floor_div now.args.value 16384
+                × now.self.old ≡ now.args.self.old ++ [
+                    modulo now.args.value 128 + 128,
+                    modulo (floor_div now.args.value 128) 128 + 128
+                ])))))
+      × ((now.args.value ≥ℤ negsuc 134217727
+          × now.args.value <ℤ negsuc 1048575)
+        → ((now.value ≡ now.args.value
+              × now.self.old ≡ now.args.self.old)
+          ⊎ ((now.value ≡ floor_div now.args.value 128
+                × now.self.old ≡ now.args.self.old ++
+                    [ modulo now.args.value 128 + 128 ])
+            ⊎ ((now.value ≡ floor_div now.args.value 16384
+                  × now.self.old ≡ now.args.self.old ++ [
+                      modulo now.args.value 128 + 128,
+                      modulo (floor_div now.args.value 128) 128 + 128
+                  ])
+              ⊎ (now.value ≡ floor_div now.args.value 2097152
+                  × now.self.old ≡ now.args.self.old ++ [
+                      modulo now.args.value 128 + 128,
+                      modulo (floor_div now.args.value 128) 128 + 128,
+                      modulo (floor_div now.args.value 16384) 128 + 128
+                  ])))))
+      × ((now.args.value ≥ℤ negsuc 2147483647
+          × now.args.value <ℤ negsuc 134217727)
+        → ((now.value ≡ now.args.value
+              × now.self.old ≡ now.args.self.old)
+          ⊎ ((now.value ≡ floor_div now.args.value 128
+                × now.self.old ≡ now.args.self.old ++
+                    [ modulo now.args.value 128 + 128 ])
+            ⊎ ((now.value ≡ floor_div now.args.value 16384
+                  × now.self.old ≡ now.args.self.old ++ [
+                      modulo now.args.value 128 + 128,
+                      modulo (floor_div now.args.value 128) 128 + 128
+                  ])
+              ⊎ ((now.value ≡ floor_div now.args.value 2097152
+                    × now.self.old ≡ now.args.self.old ++ [
+                        modulo now.args.value 128 + 128,
+                        modulo (floor_div now.args.value 128) 128 + 128,
+                        modulo (floor_div now.args.value 16384) 128 + 128
+                    ])
+                ⊎ (now.value ≡ floor_div now.args.value 268435456
+                    × now.self.old ≡ now.args.self.old ++ [
+                        modulo now.args.value 128 + 128,
+                        modulo (floor_div now.args.value 128) 128 + 128,
+                        modulo (floor_div now.args.value 16384) 128 + 128,
+                        modulo (floor_div now.args.value 2097152) 128 + 128
+                    ]))))))
+}
+
+abbrev pub module_bytes {𝓁} : module_bytes-given {𝓁, _}
+module_bytes = record {
+  loop-definition = λ now.
+    (first second : _)
+    → now.args.function_count ≡ 2
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → now.args.layouts.now ≡ [ (0, 0, 0), (0, 1, 1) ]
+    → first.function.now.parameters ≡ []
+    → second.function.now.parameters ≡ []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.types ≡ [ 2 ])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+          × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+          × now.types ≡ [ 2, 0x60, 0, 1, 0x7F ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.types ≡ [ 2, 0x60, 0, 1, 0x7F, 0x60, 0, 1, 0x7F ])));
+  loop-types = λ now.
+    now.definition.now.function.now.parameters ≡ []
+    → (now.iterator ≡ [] × now.types ≡ now.types-initial);
+  loop-index = λ now.
+    now.args.function_count ≡ 2
+    → ((now.index ≡ 0 × now.functions ≡ [ 2 ])
+      ⊎ ((now.index ≡ 1 × now.functions ≡ [ 2, 0 ])
+        ⊎ (now.index ≡ 2 × now.functions ≡ [ 2, 0, 1 ])));
+  loop-export_definition = λ now.
+    (now.export_count + length now.export_definition-iterator
+      < address_space now.target)
+    × ((first second : _)
+      → now.args.function_count ≡ 2
+      → length now.args.definitions.now ≡ 2
+      → get_elem? now.args.definitions.now 0 ≡ Some first
+      → get_elem? now.args.definitions.now 1 ≡ Some second
+      → first.export_name ≡ None
+      → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+      → ((now.export_definition-iterator ≡ [ first, second ]
+            × now.export_count ≡ 0)
+        ⊎ ((now.export_definition-iterator ≡ [ second ]
+            × now.export_count ≡ 0)
+          ⊎ (now.export_definition-iterator ≡ []
+            × now.export_count ≡ 1))));
+  loop-index-2 = λ now.
+    (first second : _)
+    → now.args.function_count ≡ 2
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → ((now.index-iterator.source ≡ [ first, second ]
+          × now.index-iterator.count ≡ 0
+          × now.exports ≡ [ 1 ])
+      ⊎ ((now.index-iterator.source ≡ [ second ]
+          × now.index-iterator.count ≡ 1
+          × now.exports ≡ [ 1 ])
+        ⊎ (now.index-iterator.source ≡ []
+          × now.index-iterator.count ≡ 2
+          × now.exports ≡ [ 1, 4, 109, 97, 105, 110, 0, 1 ])));
+  loop-body = λ now.
+    ((bits : ℕ) → bits < 64
+      → now.args.function_count ≡ 2
+      → now.args.bodies.now ≡ [
+          [ 0, 0x41, bits, 0x0B ],
+          [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+      → ((now.body-iterator ≡ [
+            [ 0, 0x41, bits, 0x0B ],
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+          ] × now.code ≡ [ 2 ])
+        ⊎ ((now.body-iterator ≡ [
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]
+            × now.code ≡ [ 2, 4, 0, 0x41 ] ++ [ bits ] ++ [ 0x0B ])
+          ⊎ (now.body-iterator ≡ []
+            × now.code ≡ [ 2, 4, 0, 0x41 ] ++ [ bits ] ++
+              [ 0x0B, 10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]))))
+    × (now.args.function_count ≡ 2
+      → now.args.bodies.now ≡ [
+          [ 0, 0x41, 127, 0x0B ],
+          [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+      → ((now.body-iterator ≡ [
+            [ 0, 0x41, 127, 0x0B ],
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+          ] × now.code ≡ [ 2 ])
+        ⊎ ((now.body-iterator ≡ [
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]
+            × now.code ≡ [ 2, 4, 0, 0x41, 127, 0x0B ])
+          ⊎ (now.body-iterator ≡ []
+            × now.code ≡ [ 2, 4, 0, 0x41, 127, 0x0B,
+              10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]))));
+}
+
+abbrev pub compile_module {𝓁} : compile_module-given {𝓁, _}
+compile_module = record {
+  loop-definition = λ now.
+    (bits : ℕ) → bits < 64
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ])));
+  loop-definition-2 = λ now.
+    (bits : ℕ) → bits < 64
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [ [ 0, 0x41, bits, 0x0B ] ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 0, 0x41, bits, 0x0B ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ])));
+}
+
+abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}
+impl-Writer-push_u32 = record {
+  loop-value = λ now.
+    (now.args.value ≡ 128
+      → ((now.value ≡ 128 × now.self.old ≡ now.args.self.old)
+        ⊎ (now.value ≡ 1 × now.self.old ≡ now.args.self.old ++ [ 128 ])))
+    × ((128 ≤ now.args.value → now.args.value < 16384)
+      → ((now.value ≡ now.args.value
+            × now.self.old ≡ now.args.self.old)
+        ⊎ (now.value ≡ now.args.value / 128
+            × now.self.old ≡ now.args.self.old ++ [ now.args.value % 128 + 128 ])))
+    × ((16384 ≤ now.args.value → now.args.value < 2097152)
+      → ((now.value ≡ now.args.value
+            × now.self.old ≡ now.args.self.old)
+        ⊎ (now.value ≡ now.args.value / 128
+            × now.self.old ≡ now.args.self.old ++ [ now.args.value % 128 + 128 ])
+        ⊎ (now.value ≡ now.args.value / 16384
+            × now.self.old ≡ now.args.self.old ++
+              [ now.args.value % 128 + 128, now.args.value / 128 % 128 + 128 ])))
+    × ((2097152 ≤ now.args.value → now.args.value < 268435456)
+      → ((now.value ≡ now.args.value
+            × now.self.old ≡ now.args.self.old)
+        ⊎ (now.value ≡ now.args.value / 128
+            × now.self.old ≡ now.args.self.old ++ [ now.args.value % 128 + 128 ])
+        ⊎ (now.value ≡ now.args.value / 16384
+            × now.self.old ≡ now.args.self.old ++
+              [ now.args.value % 128 + 128, now.args.value / 128 % 128 + 128 ])
+        ⊎ (now.value ≡ now.args.value / 2097152
+            × now.self.old ≡ now.args.self.old ++
+              [ now.args.value % 128 + 128, now.args.value / 128 % 128 + 128,
+                now.args.value / 16384 % 128 + 128 ])))
+    × ((268435456 ≤ now.args.value → now.args.value < 4294967296)
+      → ((now.value ≡ now.args.value
+            × now.self.old ≡ now.args.self.old)
+        ⊎ (now.value ≡ now.args.value / 128
+            × now.self.old ≡ now.args.self.old ++ [ now.args.value % 128 + 128 ])
+        ⊎ (now.value ≡ now.args.value / 16384
+            × now.self.old ≡ now.args.self.old ++
+              [ now.args.value % 128 + 128, now.args.value / 128 % 128 + 128 ])
+        ⊎ (now.value ≡ now.args.value / 2097152
+            × now.self.old ≡ now.args.self.old ++
+              [ now.args.value % 128 + 128, now.args.value / 128 % 128 + 128,
+                now.args.value / 16384 % 128 + 128 ])
+        ⊎ (now.value ≡ now.args.value / 268435456
+            × now.self.old ≡ now.args.self.old ++
+              [ now.args.value % 128 + 128, now.args.value / 128 % 128 + 128,
+                now.args.value / 16384 % 128 + 128,
+                now.args.value / 2097152 % 128 + 128 ])));
+}
+
+abbrev pub all_wasm_i32 {𝓁} : all_wasm_i32-given {𝓁, _}
+all_wasm_i32 = record {
+  loop-types = λ now.
+    (now.args.types ≡ [] → now.types ≡ [])
+    × (now.args.types ≡ [ Ty_.Int IntTy_.I32 ]
+      → (now.types ≡ [ Ty_.Int IntTy_.I32 ] ⊎ now.types ≡ []));
+}
 
 abbrev pub emit_function_body {𝓁} : emit_function_body-given {𝓁, _}
 emit_function_body = record {
@@ -20,18 +404,7 @@ emit_function_body = record {
       × ((now.args.variable_count ≡ 1 × now.args.function.now.parameters ≡ [])
         → (now.parameters ≡ [] × now.parameter_index ≡ 0 × now.code ≡ [ 1, 1, 0x7F ]));
   loop-statements = λ now.
-      ((now.args.variable_count ≡ 0
-        × now.args.function.now.parameters ≡ []
-        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
-        × now.args.function.now.body.count ≡ 1
-        × ((bits : ℕ) × (bits < 64
-          × Reads Grammar.statement
-              (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
-              now.args.function.now.body.bytes [])))
-        → (now.code ≡ [ 0 ]
-          × now.statements ≡ now.args.function.now.body
-          × now.controls ≡ [])
-      × ((now.args.variable_count ≡ 1
+      ((now.args.variable_count ≡ 1
         × now.args.local_count ≡ 1
         × now.args.function.now.parameters ≡ []
         × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
@@ -57,13 +430,39 @@ emit_function_body = record {
           ⊎ (now.statements.count ≡ 1
             × now.code ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0 ]
             × Reads Grammar.statement
-                (Statement_.Return (Operand_.Copy 0)) now.statements.bytes []))))
+                (Statement_.Return (Operand_.Copy 0)) now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 0
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 1
+        × ((bits : ℕ) × (bits < 64
+          × Reads Grammar.statement
+              (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+              now.args.function.now.body.bytes [])))
+        → (now.code ≡ [ 0 ]
+          × now.statements ≡ now.args.function.now.body
+          × now.controls ≡ []))
+      × ((now.args.variable_count ≡ 0
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 1
+        × Reads Grammar.statement
+            (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) 4294967295))
+            now.args.function.now.body.bytes [])
+        → (now.code ≡ [ 0 ]
+          × now.statements ≡ now.args.function.now.body
+          × now.controls ≡ []))
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}
 emit_call = record {
   loop-parameters = λ now.
-    now.args.operands ≡ [] → now.operands ≡ [] × now.code ≡ now.args.code
+    (now.args.operands ≡ []
+      → now.operands ≡ [] × now.code ≡ now.args.code)
+    × (now.args.operands ≡ []
+      → now.parameters-initial ≡ []
+      → now.parameters ≡ [] × now.operands ≡ [] × now.code ≡ now.args.code)
 }
 
 abbrev pub find_function_index {𝓁} : find_function_index-given {𝓁, _}
@@ -72,4 +471,16 @@ find_function_index = record {
     (index : ℕ) → index < now.index
       → (definition : _) → get_elem? now.args.definitions.now index ≡ Some definition
         → definition.id ≢ now.args.id
+}
+
+abbrev pub local_type {𝓁} : local_type-given {𝓁, _}
+local_type = record {
+  loop-parameters = λ now.
+    now.args.parameters ≡ []
+    → now.parameters ≡ [] × now.index ≡ now.index-initial;
+  loop-variables = λ now.
+    now.args.parameters ≡ []
+    → now.args.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → now.args.index ≡ 0
+    → now.variables ≡ [ Ty_.Int IntTy_.I32 ] × now.index ≡ 0;
 }
