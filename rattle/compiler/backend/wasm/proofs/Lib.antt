@@ -18,7 +18,7 @@ from Rattle.mir.types use
     rvalue-Operand as Operand_
 from Rattle.mir.specs.Internal.Parser use Bytes, Parser, Reads
 use Rattle.mir.specs.Internal.Grammar
-from native.List use get_elem?
+from native.List use get_elem?, get_elem?-eq-none
 from Rattle.wasm.crate.invariants use emit_function_body
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -94,6 +94,13 @@ emit_function_body-returns-clause-direct_call known output-bytes is-success vari
     callee-parameters callee-result =
   elim known.after-loop-statements.branch [
     | inl way ↦
+      let definitions-nonempty :
+          0 < length known.args.definitions.now =
+        grind only (definition-at-zero, get_elem?-eq-none) in
+      let current-read :
+          Reads Grammar.statement way.in-Some-next.field-0
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+        (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
       let post-call :
           (known.loop-statements.statements.count ≡ 2
             × known.loop-statements.code ≡ [ 1, 1, 0x7F ]
@@ -106,17 +113,14 @@ emit_function_body-returns-clause-direct_call known output-bytes is-success vari
         grind only (known.loop-statements.invariant, variable-count-one,
           local-count-one, parameters-empty, variables-i32, result-i32, body-count-two,
           definitions-small, id, call-rest, reads-call, reads-return, definition-at-zero,
-          definition-id, callee-parameters, callee-result, known.next-2.ensures.value.lower,
-          way.in-Some-next.is, way.in-Return.is, way.next-in-Return.result,
-          way.is_some.ensures.value, way.if-is_some.is,
-          known.after-loop-statements.returned, way.returned-is) in
+          definition-id, callee-parameters, callee-result, definitions-nonempty,
+          known.next-2.ensures.value.lower, way.in-Some-next.is, way.in-Return.is,
+          way.next-in-Return.result, way.is_some.ensures.value, way.if-is_some.is,
+          known.after-loop-statements.returned, way.returned-is, current-read,
+          Reads-deterministic) in
       elim post-call [
       | inl state ↦ absurd (grind (state.0, known.loop-statements.statements.count))
       | inr state ↦
-      let current-read :
-          Reads Grammar.statement way.in-Some-next.field-0
-            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
-        (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
       let copy-is : way.in-Return.field-0 ≡ Operand_.Copy 0 =
         let same = Reads-deterministic Grammar.statement
             way.in-Some-next.field-0

@@ -7,14 +7,17 @@ implemented, not that the full compiler-correctness goal is proved.
 
 1. **Done — backend and proof gate.** The experimental scalar MIR emitter
    supports its documented subset, including direct calls and structured
-   control. `//compiler/backend/wasm:wasm` builds; `wasm_run` is a separate
-   runtime test and is not included in the theorem check.
+   control. The `wasm_run` runtime target passes; it remains separate from the
+   theorem check.
 2. **Done — executable model and narrow byte slice.** The AnTT model covers
    integer operations, control, modules and direct-call execution. Its checked
    byte codecs cover two canonical module shapes; direct-call constants in
    `[0, 63]` decode to valid modules and execute to the expected result. The
    value-42 fixture matches the backend's byte-test expectation. The spec
-   reference is pinned to `wg-3.0`; its full `.wast` harness has not been run.
+   reference is pinned to `wg-3.0`; a no-cache check admits all 335 model
+   declarations with no holes. Its full `.wast` harness has not been run:
+   the interpreter README requires OCaml 4.12+, dune and Menhir, while this
+   environment has no `ocaml` or `dune` executable and no built interpreter.
 3. **In progress — connect compiler output to the model.** The backend now
    models the writer as its emitted byte list and proves contracts for module
    headers, byte/slice appends, and finishing the writer. Successful section
@@ -38,11 +41,22 @@ implemented, not that the full compiler-correctness goal is proved.
    bytes, preserves the writer, and emits the requested function identity;
    the index-zero case is established separately. These remain local facts:
    no theorem yet connects `compile_module` to the shared layout. The
-   direct-call-plus-local-copy-return body proof is in progress: its post-call
-   loop-invariant transition remains open at the parser-remainder/emitted-byte
-   composition step. Next isolate and prove that transition, then prove module
-   serialization and compose the results into the shared layout. General LEB
-   and multi-byte section paths remain separate proof obligations.
+   direct-call-plus-local-copy-return body proof is in progress. The focused
+   goal shows one statement remains and that it is a `Return`. The proof now
+   supplies the concrete `Body.next` read, parser determinism, and a
+   nonempty-definition fact derived from the index-zero lookup; `grind only`
+   still reaches its distance limit before establishing the loop-invariant
+   disjunction, including the equality between the parser remainder and the
+   contract's `call-rest`. The generated
+   `known.loop-statements.invariant` is a function, not a directly projectable
+   pair: applying the 16-part direct-call premise tuple is rejected because
+   that term expects the 5-part constant-return premise. The direct-call
+   invariant branch therefore remains inaccessible at this call site. The
+   proof-gated `//compiler/backend/wasm:wasm` build therefore remains blocked
+   at this goal; no contract has been weakened. Next isolate the concrete
+   parser-remainder equality and emitted-byte prefix as typed lemmas, then
+   prove module serialization and compose the results into the shared layout.
+   General LEB and multi-byte section paths remain separate proof obligations.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits.
@@ -50,7 +64,9 @@ implemented, not that the full compiler-correctness goal is proved.
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
    restore it by weakening the proof gate.
-6. **Then — verify end to end.** Compile a real Rattle source program through
+6. **Then — verify end to end.** A focused native x86 assembler runtime
+   regression passes; the full native/JNI regression is still pending. Compile
+   a real Rattle source program through
    the target, execute its output in an independent Wasm engine, run the
    relevant reference tests and native regressions, and verify unsupported
    cases fail explicitly.
