@@ -51,9 +51,10 @@ assignment-then-return sequence, including `local.get 0` and function end.
 `Module.antt` additionally proves that the corresponding one-function module
 validates and that its exported `main` returns zero with the zero-initialized
 local. `Writer.antt` also proves that the complete bytes in the shared
-`backend.ModuleBytes` specification decode to this model module. It does not
-yet state that `compile_module`'s output (now covered by its checked `assignment_return` clause) decodes to the fixture. These
-are narrow results, not general whole-body decoding or preservation.
+`backend.ModuleBytes` specification decode to this model module. The compiler's
+checked `assignment_return_decodes` clause connects the actual
+`compile_module` output for this one-function shape to the fixture. These are
+narrow results, not general whole-body decoding or preservation.
 
 ## Official test files
 

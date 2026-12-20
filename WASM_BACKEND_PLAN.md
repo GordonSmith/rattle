@@ -389,9 +389,12 @@ implemented, not that the full compiler-correctness goal is proved.
    for the concrete code shape. `Writer.antt` now also proves that the complete
    module bytes in the shared `backend.ModuleBytes` specification decode to
    this one-function module. This is a decoder theorem about the shared byte
-   specification. `compile_module` now has a checked `assignment_return`
-   clause for this shape (one exported `main`, no parameters, one i32 local,
-   `x = x + x; return x`): `result ≡ Ok (module_bytes_of 1 [0] [Some "main"]
+   specification. `compile_module` now has checked `assignment_return` and
+   `assignment_return_decodes` clauses for this shape (one exported `main`,
+   no parameters, one i32 local). The latter connects the actual output to
+   `WasmModel`'s `wrapping-add-assignment-return-module` using a literal-byte
+   decoder theorem in `Writer.antt`. The `assignment_return` clause states:
+   `result ≡ Ok (module_bytes_of 1 [0] [Some "main"]
    [[1,1,0x7F,0x20,left,0x20,right,0x6A,0x21,0,0x20,0,0x0B]])` with
    `left ≡ 0`, `right ≡ 0` (the only local). It rests on new clauses:
    `validate_definitions.single`, `emit_rvalue`/`emit_assignment`
@@ -399,9 +402,9 @@ implemented, not that the full compiler-correctness goal is proved.
    `wrapping_i32_add_assignment_success`, and `module_bytes.assignment_return`
    (literal bytes), plus a third shape in the `compile_module` and
    `module_bytes` loop invariants. The proof-gated build (`~/.local/bin/bazel
-   build //compiler/backend/wasm:wasm`) passes. **Remaining:** relate this
-   clause's bytes to `Writer.antt`'s `decodes-assignment-return-module-bytes`
-   in a single statement over the compiler output.
+   build //compiler/backend/wasm:wasm`) passes. This remains a narrow theorem
+   for the fixed local-0 assignment/return shape, not a general refinement
+   theorem.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not

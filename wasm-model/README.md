@@ -66,8 +66,9 @@ four instructions, then `local.get 0` and function end.
 i32 local and proves that its exported `main` returns zero from Wasm's
 zero-initialized local. This proves model behavior for that concrete module
 term. `src/Writer.antt` proves that the complete bytes in the shared
-`backend.ModuleBytes` specification decode to the same module. This does not
-yet state that `compile_module`'s output (now covered by its checked `assignment_return` clause) decodes to this fixture.
+`backend.ModuleBytes` specification decode to the same module. The compiler's
+checked `assignment_return_decodes` clause now connects its output for this
+one-function, one-i32-local assignment/return shape to this model fixture.
 `src/Writer.antt` proves `decodes-module-bytes`: the bytes that the
 backend's `module_bytes` writes, as the shared spec `backend.ModuleBytes`
 states them, decode as the module of its functions, whatever their number,

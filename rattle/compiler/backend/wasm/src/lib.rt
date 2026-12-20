@@ -31,7 +31,13 @@ ghost { from WasmModel.Control use basic };
 ghost { use WasmModel.Machine };
 ghost {
     from WasmModel.Writer use
-        bodies-decode as bodies_decode, names-utf8 as names_utf8, written-module as written_module
+        bodies-decode as bodies_decode,
+        decodes-assignment-return-module-bytes as decodes_assignment_return_module_bytes,
+        names-utf8 as names_utf8, written-module as written_module
+};
+ghost {
+    from WasmModel.Module use
+        wrapping-add-assignment-return-module as wrapping_add_assignment_return_module
 };
 ghost {
     from Rattle.wasm.specs.Definitions use
@@ -517,6 +523,35 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             assign_rest []
         → result ≡ Ok (module_bytes_of 1 [ 0 ] [ Some [ 109, 97, 105, 110 ] ]
             [ [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B ] ])
+    }
+    ensures assignment_return_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → only.function.now.body.count ≡ 2
+        → (left right : ℕ)
+        → left ≡ 0
+        → right ≡ 0
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+                (Rvalue_.Binary
+                    (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy left) (Operand_.Copy right)))
+            only.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → decode_module bytes ≡ accepted wrapping_add_assignment_return_module
     }
 {
     if definitions.is_empty() {

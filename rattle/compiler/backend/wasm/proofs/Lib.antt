@@ -36,6 +36,7 @@ from backend.ModuleBytes use
   index-entries, module-bytes, section-bytes, type-entries, type-payload, u32-bytes
 from WasmModel.Decode use all-bytes
 from WasmModel.Writer use all-bytes-of-items, decodes-written-module, module-in-range
+from WasmModel.Writer use decodes-assignment-return-literal-bytes
 from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-counts
 from Rattle.wasm.crate.proofs.Writing use
   u32-bytes-one, u32-bytes-two, u32-bytes-three, u32-bytes-four, u32-bytes-five
@@ -123,7 +124,8 @@ from Rattle.wasm.crate.needs use
   compile_module-returns-clause-general-goal,
   compile_module-returns-in_err-validate_function-clause-assignment_return-goal,
   compile_module-returns-in_err-emit_function_body-clause-assignment_return-goal,
-  compile_module-returns-clause-assignment_return-goal
+  compile_module-returns-clause-assignment_return-goal,
+  compile_module-returns-clause-assignment_return_decodes-goal
 
 Reads-deterministic :
     {A : Type 0} → (parser : Parser A) → (value other : A) → (bytes rest other-rest : Bytes)
@@ -1954,3 +1956,28 @@ compile_module-returns-clause-assignment_return known
       right-zero assign-rest assign-read return-read in
   grind (layouts, bodies, known.next.ensures.value.lower, known.next-2.ensures.value,
     known.module_bytes.ensures.assignment_return)
+
+pub compile_module-returns-clause-assignment_return_decodes {𝓁} :
+  compile_module-returns-clause-assignment_return_decodes-goal {𝓁}
+compile_module-returns-clause-assignment_return_decodes known
+    only length-one only-at export generics-count generics-terms result entry
+    parameters variables body-count left right left-zero right-zero assign-rest assign-read
+    return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.2 only length-one only-at generics-count
+      generics-terms result entry parameters variables in
+  let bodies = known.loop-definition-2.invariant.2 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count left right left-zero
+      right-zero assign-rest assign-read return-read in
+  let emitted = known.module_bytes.ensures.assignment_return only
+      (grind (known.len.ensures.value, known.try_from.ensures.value, known.in-Ok.is, length-one))
+      length-one only-at export parameters
+      (grind (layouts, known.next.ensures.value.lower))
+      (grind (bodies, known.next-2.ensures.value)) in
+  let bytes-are :
+      bytes ≡ [
+        0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0,
+        7, 8, 1, 4, 109, 97, 105, 110, 0, 0, 10, 15, 1, 13,
+        1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11
+      ] =
+    grind (emitted, is-ok) in
+  rw bytes-are decodes-assignment-return-literal-bytes

@@ -683,3 +683,22 @@ decodes-assignment-return-module-bytes =
       (grind, assignment-return-module-facts.0, tt)
       (grind, assignment-return-module-facts.1, tt)
       grind grind grind grind assignment-return-module-facts.2
+
+pub assignment-return-literal-bytes :
+    [ 0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0,
+      7, 8, 1, 4, 109, 97, 105, 110, 0, 0, 10, 15, 1, 13,
+      1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11 ]
+      ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ [ 1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11 ] ]
+unfolding module-bytes section-bytes type-payload function-payload export-payload code-payload
+    u32-bytes type-entries index-entries export-count export-entries code-entries replicate
+assignment-return-literal-bytes = refl
+
+pub decodes-assignment-return-literal-bytes :
+    decode-module [
+      0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0,
+      7, 8, 1, 4, 109, 97, 105, 110, 0, 0, 10, 15, 1, 13,
+      1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11 ]
+      ≡ accepted wrapping-add-assignment-return-module
+decodes-assignment-return-literal-bytes =
+    rw assignment-return-literal-bytes decodes-assignment-return-module-bytes

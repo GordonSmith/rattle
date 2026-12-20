@@ -101,8 +101,10 @@ hypothesis of `compile_module`'s general decoding result. `WasmModel.Module`
 also validates and executes a one-function model module with this code and
 one zero-initialized local; its `main` export returns zero. Separately, the
 model's writer theorem proves that the complete bytes in the shared
-`backend.ModuleBytes` specification decode as that module. It does not connect
-the actual `compile_module` result and inputs to the fixture.
+`backend.ModuleBytes` specification decode as that module.
+`compile_module`'s checked `assignment_return_decodes` clause now proves that
+the actual output for a one-function `main` containing `x = x + x; return x`
+decodes to the fixture.
 `validate_function` proves the counts for any successful layout, plus exact
 layouts for a nullary i32 function and a function with one i32 local.
 `validate_definitions` proves the
