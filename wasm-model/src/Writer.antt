@@ -1,16 +1,17 @@
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
 from native.Bool use ltb
 from native.List use get_elem?, length, length-append, length-replicate, replicate
 from std.Bool use true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from WasmModel.Control use basic, call-function, i32-result, sequence-cons, sequence-end
 from WasmModel.Decode use
     Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
     decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
     read-code, read-export, read-function-type, read-index, read-items, read-unsigned,
-    read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32, reads-one-byte-u32,
+    read-signed, read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32,
+    reads-one-byte-negative-s32, reads-one-byte-u32,
     reads-three-byte-u32, reads-two-byte-u32, splits-off-prefix, wasm-header
 from WasmModel.Machine use Check, accepted, i32-ty, local-get, local-set, push-i32
 from WasmModel.Module use
@@ -533,6 +534,34 @@ direct-call-bodies-decode bits small =
     let in-range : ltb bits 2147483648 ≡ true = grind in
     (grind, rw (is-small, in-range) refl, (grind, refl, tt))
 
+pub direct-call-negative-codes : ℕ → List Code
+direct-call-negative-codes byte =
+    [ function-code []
+        (sequence-cons (basic (push-i32 (normalize w32 (4294967168 + byte)))) sequence-end),
+      function-code [ i32-ty ]
+        (sequence-cons (call-function 0)
+          (sequence-cons (basic (local-set 0))
+            (sequence-cons (basic (local-get 0)) sequence-end))) ]
+
+pub direct-call-negative-bodies-decode : (byte : ℕ)
+    → 64 ≤ byte
+    → byte < 128
+    → bodies-decode [ [ 0, 65, byte, 11 ], [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ] ]
+        (direct-call-negative-codes byte)
+unfolding decode-module direct-call-negative-codes
+direct-call-negative-bodies-decode byte at-least below =
+    let n-small : 127 - byte < 64 = omega (at-least, below) in
+    let signed-byte : byte ≡ 128 - suc ((127 - byte) % 128) =
+      omega (at-least, below, n-small) in
+    let signed-read :
+        read-signed (2 ^ 32) 32 [ byte, 11 ]
+          ≡ accepted (decoded (4294967295 - (127 - byte)) [ 11 ]) =
+      rw (ap (λ encoded. read-signed (2 ^ 32) 32 [ encoded, 11 ]) signed-byte)
+        (reads-one-byte-negative-s32 (127 - byte) [ 11 ] n-small) in
+    let value-match : 4294967295 - (127 - byte) ≡ 4294967168 + byte =
+      omega (at-least, below) in
+    (grind, rw (signed-read, value-match) refl, (grind, refl, tt))
+
 pub direct-call-bytes-in-range : (bits : ℕ)
     → bits < 64
     → all-bytes
@@ -544,6 +573,20 @@ unfolding decode-module module-bytes section-bytes type-payload function-payload
     replicate
 direct-call-bytes-in-range bits small =
     let is-byte : ltb bits 256 ≡ true = grind in
+    rw is-byte refl
+
+pub direct-call-negative-bytes-in-range : (byte : ℕ)
+    → 64 ≤ byte
+    → byte < 128
+    → all-bytes
+        (module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+          [ [ 0, 65, byte, 11 ], [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ] ])
+      ≡ true
+unfolding decode-module module-bytes section-bytes type-payload function-payload export-payload
+    code-payload u32-bytes type-entries index-entries export-count export-entries code-entries
+    replicate
+direct-call-negative-bytes-in-range byte at-least below =
+    let is-byte : ltb byte 256 ≡ true = grind in
     rw is-byte refl
 
 pub decodes-direct-call-fixture : (bits : ℕ)
@@ -559,6 +602,23 @@ decodes-direct-call-fixture bits small =
         refl refl refl grind (grind, (grind, tt)) direct-call-names-fit
         (direct-call-bodies-decode bits small) grind grind grind grind
         (direct-call-bytes-in-range bits small))
+
+pub decodes-negative-direct-call-fixture : (byte : ℕ)
+    → 64 ≤ byte
+    → byte < 128
+    → decode-module (direct-call-bytes byte)
+      ≡ accepted (emitted-direct-call-module (4294967168 + byte))
+unfolding type-payload function-payload export-payload code-payload u32-bytes type-entries
+    index-entries export-count export-entries code-entries replicate function-types declared-from
+    exports-from direct-call-negative-codes emitted-direct-call-module
+decodes-negative-direct-call-fixture byte at-least below =
+    rw (direct-call-fixture-is-module-bytes byte)
+      (decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+        [ [ 0, 65, byte, 11 ], [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 11 ] ]
+        (direct-call-negative-codes byte)
+        refl refl refl grind (grind, (grind, tt)) direct-call-names-fit
+        (direct-call-negative-bodies-decode byte at-least below) grind grind grind grind
+        (direct-call-negative-bytes-in-range byte at-least below))
 
 -- A function of 200 parameters, whose count and type section's size take two bytes each, and
 -- which returns its last parameter.

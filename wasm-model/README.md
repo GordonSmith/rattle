@@ -120,7 +120,11 @@ Apache-2.0; this model copies none of those sources. A narrow `compile_module`
 theorem proves the backend emits the shared two-function direct-call bytes for
 every constant in the one-byte signed-LEB range `[-64, 63]`, matching the
 model's direct-call byte slice. This covers one fixed module shape and does not
-establish general MIR-to-Wasm preservation.
+establish general MIR-to-Wasm preservation. `Writer.antt` proves the generic
+`bodies-decode` premise and `decode-module` correspondence for negative
+immediates `[64, 127]`, complementing the existing nonnegative `[0, 63]` proof.
+These fixture codes are expected codes; this does not establish that arbitrary
+MIR bodies preserve their behavior.
 
 Build AnTT from the repository root with `cd antt && cargo build --release -p antt`.
 Then, from `wasm-model`, set `ANTT_HOME` to the absolute path of the repository's

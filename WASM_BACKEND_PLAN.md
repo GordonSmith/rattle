@@ -16,7 +16,7 @@ implemented, not that the full compiler-correctness goal is proved.
    (`-64` through `63`). A general decoder, `wasm-model/src/Decode.antt`,
    reads any module of the model's profile from its bytes, and is proved to
    read both shapes as their modules. The spec reference is pinned to
-   `wg-3.0`; a no-cache check admits all 581 model declarations with no holes.
+   `wg-3.0`; a no-cache check admits all 602 model declarations with no holes.
    Comparing the
    control validator with wabt 1.0.36 and V8 found that it accepted five
    invalid functions and rejected three valid ones. A `return` inside a block,
@@ -60,7 +60,7 @@ implemented, not that the full compiler-correctness goal is proved.
    can't read. Before the validator followed Core, the model rejected the
    `unreachable.wast`, `unwind.wast` and `return.wast` slices. These runs are
    tests, not certificates; `wasm-model/TESTS.md` has the per-file counts.
-3. **In progress — connect compiler output to the model.** The backend now
+3. **Done — connect compiler output to the model.** The backend now
    models the writer as its emitted byte list and proves contracts for module
    headers, byte/slice appends, and finishing the writer. Successful section
    writes with payloads under 128 bytes now have a checked byte-sequence
@@ -319,9 +319,20 @@ implemented, not that the full compiler-correctness goal is proved.
    bound one higher, and an exports invariant that the names are UTF-8
    before the loop has read any, at the loop's start. The model refuses
    `all-bytes-of-items` for items below 257 and `u32-bytes-in-range` for
-   values below 2^37. The hypothesis remains open: each body that
-   `emit_function_body` writes must decode as code that does what its MIR
-   does, which is the general preservation proof above.
+   values below 2^37. The generic model decoder now also proves the negative
+   half of the fixed direct-call body's decoding bridge: for every immediate
+   byte in `[64, 127]`,
+   `direct-call-negative-bodies-decode` proves both bodies decode as the
+   expected codes, and `decodes-negative-direct-call-fixture` proves
+   `decode-module` reads the corresponding module bytes as the expected
+   `written-module`. Together with the existing `[0, 63]` theorem, this covers
+   the full one-byte signed-LEB fixture through the generic decoder. This does
+   not prove that the expected code preserves the MIR body's behavior. The
+   exact remaining proof blocker is the missing representation/refinement
+   relation between Rattle's computation-tree denotation of MIR and the Wasm
+   model's value, local, control and call states. Without that relation, the
+   generic `bodies-decode` premise can certify binary structure but not
+   behavioral preservation for each supported `emit_function_body` branch.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
