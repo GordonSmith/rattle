@@ -71,11 +71,14 @@ Its exact byte guarantee is intentionally narrow: two nullary i32 definitions,
 the first unexported and returning a constant in `[0, 63]`, the second exported
 as `main` with one i32 local that calls the first and returns it. The direct-call
 byte test checks constants throughout `[0, 63]`, and its canonical byte layout
-is shared as one AnTT definition with the standalone model. The backend and
-model separately check the negative-one body and module bytes, but the
-uncached `wasm_run` test confirms `compile_direct_call` emits the same exact
-bytes. These checks do not yet compose into a `compile_module` theorem for that
-case. The backend is not yet exposed as a compiler target.
+is shared as one AnTT definition with the standalone model. A separate checked
+`compile_module` clause proves the same fixture for `i32 -1`: its first body
+contains the one-byte signed-LEB immediate `0x7f`, and its module result equals
+the shared direct-call bytes. The model separately proves that these bytes
+decode to a valid module and execute to `-1`. The uncached `wasm_run` test also
+checks the compiler output at runtime. These are fixture-level connections,
+not general MIR-to-Wasm preservation or module validity proofs. The backend is
+not yet exposed as a compiler target.
 
 The encoder is not connected to a compiler-correctness theorem. Backend and
 model tests check supported shapes, bytes, and abstract Wasm execution; they do

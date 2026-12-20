@@ -251,7 +251,7 @@ module_bytes = record {
 abbrev pub compile_module {𝓁} : compile_module-given {𝓁, _}
 compile_module = record {
   loop-definition = λ now.
-    (bits : ℕ) → bits < 64
+    (bits : ℕ) → (bits < 64 ⊎ bits ≡ 4294967295)
     → (first second : _)
     → length now.args.definitions.now ≡ 2
     → get_elem? now.args.definitions.now 0 ≡ Some first
@@ -291,7 +291,7 @@ compile_module = record {
         ⊎ (now.definition-iterator ≡ []
           × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ])));
   loop-definition-2 = λ now.
-    (bits : ℕ) → bits < 64
+    (bits : ℕ) → (bits < 64 ⊎ bits ≡ 4294967295)
     → (first second : _)
     → length now.args.definitions.now ≡ 2
     → get_elem? now.args.definitions.now 0 ≡ Some first
@@ -324,18 +324,32 @@ compile_module = record {
     → Reads Grammar.statement
         (Statement_.Return (Operand_.Copy 0))
         call-rest []
-    → ((now.definition-iterator.left ≡ [ first, second ]
-          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
-          × now.function_bodies ≡ [])
-      ⊎ ((now.definition-iterator.left ≡ [ second ]
-            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
-            × now.function_bodies ≡ [ [ 0, 0x41, bits, 0x0B ] ])
-        ⊎ (now.definition-iterator.left ≡ []
-          × now.definition-iterator.right ≡ []
-          × now.function_bodies ≡ [
-              [ 0, 0x41, bits, 0x0B ],
-              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
-            ])));
+    → ((bits < 64
+        × ((now.definition-iterator.left ≡ [ first, second ]
+            × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+            × now.function_bodies ≡ [])
+          ⊎ ((now.definition-iterator.left ≡ [ second ]
+              × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+              × now.function_bodies ≡ [ [ 0, 0x41, bits, 0x0B ] ])
+            ⊎ (now.definition-iterator.left ≡ []
+              × now.definition-iterator.right ≡ []
+              × now.function_bodies ≡ [
+                  [ 0, 0x41, bits, 0x0B ],
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+                ]))))
+      ⊎ (bits ≡ 4294967295
+        × ((now.definition-iterator.left ≡ [ first, second ]
+            × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+            × now.function_bodies ≡ [])
+          ⊎ ((now.definition-iterator.left ≡ [ second ]
+              × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+              × now.function_bodies ≡ [ [ 0, 0x41, 127, 0x0B ] ])
+            ⊎ (now.definition-iterator.left ≡ []
+              × now.definition-iterator.right ≡ []
+              × now.function_bodies ≡ [
+                  [ 0, 0x41, 127, 0x0B ],
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+                ])))));
 }
 
 abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}

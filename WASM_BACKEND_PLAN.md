@@ -13,8 +13,8 @@ implemented, not that the full compiler-correctness goal is proved.
    integer operations, control, modules and direct-call execution. Its checked
    byte codecs cover two canonical module shapes; direct-call constants in
    `[0, 63]` decode to valid modules and execute to the expected result. The
-   value-42 fixture matches the backend's byte-test expectation. The spec
-   reference is pinned to `wg-3.0`; a no-cache check admits all 335 model
+   one-byte signed-LEB `-1` fixture also decodes, validates, and executes. The
+   spec reference is pinned to `wg-3.0`; a no-cache check admits all 342 model
    declarations with no holes. Its full `.wast` harness has not been run:
    the interpreter README requires OCaml 4.12+, dune and Menhir, while this
    environment has no `ocaml` or `dune` executable and no built interpreter.
@@ -67,7 +67,7 @@ implemented, not that the full compiler-correctness goal is proved.
    including typing and the package test theorem, passes; the uncached
    `//compiler/backend/wasm:wasm_run` test passes separately. These remain
    local facts: no theorem yet relates general `compile_module` output to the
-   shared Wasm execution model.
+   shared Wasm execution model for general compiler output.
    A narrow `module_bytes` direct-call contract is now checked for exactly two
    nullary i32 definitions, with the second exported as `main`, the specified
    layouts and bodies, and a first-body constant in `[0, 63]`. Its type,
@@ -101,20 +101,30 @@ implemented, not that the full compiler-correctness goal is proved.
    Section lengths above `u32::MAX` remain outside the Wasm section-length
    contract. The standalone model now also decodes, validates and executes the
    shared two-function direct-call byte shape with the one-byte signed-LEB
-   immediate `0x7f` (`i32 -1`). Separately, the backend's `emit_function_body`
-   and `module_bytes` contracts prove the matching body and exact module bytes;
-   an uncached runtime test confirms `compile_direct_call` emits those bytes.
-   The checked
-   `compile_module` theorem still restricts its constant to `[0, 63]`, so the
-   end-to-end compiler-output link for this fixture remains open. Extending
-   that theorem requires adding negative-one cases to both definition-loop
-   invariants and adapting their proof eliminations: the current proof scripts
-   eliminate the single `[0, 63]` invariant shape, and a tentative added
-   conjunct changes that shape and fails the existing eliminations. That
-   attempted extension was withdrawn; no theorem or proof gate was weakened.
+   immediate `0x7f` (`i32 -1`). A checked `compile_module` clause now carries
+   that exact input through both definition loops and proves
+   `direct_call_bytes 127`; the
+   original `[0, 63]` clause remains intact. Its tagged loop-invariant cases
+   distinguish the two first-function bodies, and the proof eliminations keep
+   both guarantees. Together with the model's validation and execution proof
+   for the shared `-1` bytes, this links this compiler fixture to the model.
+   The proof-gated package build, uncached runtime test, and no-cache model
+   check pass. This remains a fixed direct-call fixture, not general
+   MIR-to-Wasm behavioral preservation or a general module validity theorem.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
-   correspondence, documenting trusted assumptions and resource limits.
+   correspondence, documenting trusted assumptions and resource limits. The
+   fixed direct-call fixtures now compose exact `compile_module` bytes with
+   the model's validation and execution proofs, but this is not a general
+   simulation. `rattle/compiler/mir/specs/Bodies.antt` maps MIR bodies and
+   statements to `RattleLanguage.Syntax`; `rattle/logic/semantics/denotation/src/Denotation.antt`
+   gives that syntax a computation-tree denotation. The Wasm model instead
+   defines and executes its own instruction and control-state semantics, and
+   `wasm-model/src/Binary.antt` only decodes the fixed answer/direct-call
+   module slices. A proved refinement relation across those representations,
+   plus a general enough byte decoder/encoder correspondence for the supported
+   subset, remains necessary before claiming broader preservation or generated
+   module validity.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
@@ -123,13 +133,16 @@ implemented, not that the full compiler-correctness goal is proved.
    `//compiler/backend/runtime/tests:runtime_example_run` and
    `//compiler/backend/runtime/tests:linked_test`, plus
    `//compiler/backend/codegen/optimizing/x86/assemble:x64_assemble_test`,
-   pass. The standalone JNI glue check also passes with its C stand-in, but the
-   real `//examples/math:libarith.so` build is blocked by unanswered existing
-   `math_core` proof goals: `scale`'s `not_nan_mul-result` and `is_even`'s
-   `overflow_rem-result`. Do not bypass these proof gates; the full native/JNI
-   regression remains pending. `wasm-interp` is available, but the backend is
-   not yet a compiler target, so no real Rattle-source output has been
-   exercised in an independent Wasm engine.
+   pass (re-run; Bazel reported cached passes). The recorded
+   `//examples/math:libarith.so` target is not present in this checkout: Bazel
+   cannot resolve `examples/math` as a package, and repository search finds no
+   `libarith` or `math_core` target/source references. Thus the earlier
+   `math_core` proof-goal note cannot be reproduced here; this is a target /
+   checkout mismatch, not a verified proof failure. The full native/JNI
+   regression remains pending until the intended target is available.
+   `wasm-interp` is available, but the backend is not yet a compiler target,
+   so no real Rattle-source output has been exercised in an independent Wasm
+   engine.
    Compile a real Rattle source program through the target, execute its output
    in an independent Wasm engine, run the relevant reference tests and native
    regressions, and verify unsupported cases fail explicitly.
