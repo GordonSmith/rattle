@@ -30,14 +30,14 @@ pub passes-split-groups-impl-Groups-body-statement-requires-clause-names :
     goal.passes-split-groups-impl-Groups-body-statement-requires-clause-names-goal
 passes-split-groups-impl-Groups-body-statement-requires-clause-names known =
     let (keeps, scoped, _) = known.loop-body.invariant in
-    let steps = rw known.in-Some.is at known.next.ensures.value.lower in
+    let steps = rw known.in-Some.is at known.next.ensures.value.lower.0 in
     rw keeps.1 (rw steps at scoped).0
 
 pub passes-split-groups-impl-Groups-body-returns-then-holds_bodies-clause-later :
     goal.passes-split-groups-impl-Groups-body-returns-then-holds_bodies-clause-later-goal
 passes-split-groups-impl-Groups-body-returns-then-holds_bodies-clause-later known =
     let left =
-      rw (rw known.in-Some.is at known.next.ensures.value.lower) at known.loop-body.invariant.1 in
+      rw (rw known.in-Some.is at known.next.ensures.value.lower.0) at known.loop-body.invariant.1 in
     rw (ended_at known.args.self known.end-self) (
       rw (known.enter.ensures.value, known.push.ensures.value, known.loop-body.invariant.2)
         (in_inner_bodies _ _ _ _ left.1 (left.2, known.requires.later)))

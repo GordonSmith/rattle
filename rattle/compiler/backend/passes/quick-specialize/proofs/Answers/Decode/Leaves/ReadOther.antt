@@ -119,7 +119,7 @@ decode-leaves-read_other-returns-clause-step known =
       asks = d.asks || known.asks.result;
       mentions = known.borrow-list_leaf.new;
     } in
-    let steps = (rw known.in-Some.is at known.next-leaf.ensures.value).lower in
+    let steps = (rw known.in-Some.is at known.next-leaf.ensures.value).lower.0 in
     let is_first : own-first_of (body_of known.args.statement)
         ≡ statement_of known.in-Some.field-0 =
       ap own-first_of (rw known.clone.ensures.value at steps) in

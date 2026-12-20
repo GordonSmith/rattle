@@ -435,6 +435,171 @@ pub reads-one-byte-u32 : (value : ℕ) (rest : List ℕ)
 unfolding read-unsigned continue-unsigned
 reads-one-byte-u32 value rest below = grind_qf
 
+pub decodes-one-byte-local-get : (recur : SequenceDecoder) (index : ℕ) (rest : List ℕ)
+    → index < 128
+    → decode-instruction recur 32 (index ∷ rest)
+        ≡ accepted (decoded (basic (local-get index)) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-one-byte-local-get recur index rest below =
+    rw (reads-one-byte-u32 index rest below) refl
+
+pub decodes-one-byte-local-set : (recur : SequenceDecoder) (index : ℕ) (rest : List ℕ)
+    → index < 128
+    → decode-instruction recur 33 (index ∷ rest)
+        ≡ accepted (decoded (basic (local-set index)) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-one-byte-local-set recur index rest below =
+    rw (reads-one-byte-u32 index rest below) refl
+
+pub decodes-i32-add : (recur : SequenceDecoder) (rest : List ℕ)
+    → decode-instruction recur 106 rest
+        ≡ accepted (decoded (basic (i32-binary add-op)) rest)
+unfolding decode-instruction binary-ops item-at decode-plain decode-numeric map-check
+decodes-i32-add recur rest = refl
+
+pub decodes-wrapping-i32-add : (recur : SequenceDecoder)
+    (left right : ℕ) (rest : List ℕ)
+    → left < 128
+    → right < 128
+    → (decode-instruction recur 32 (left ∷ 32 ∷ right ∷ 106 ∷ rest)
+        ≡ accepted (decoded (basic (local-get left)) (32 ∷ right ∷ 106 ∷ rest)))
+    × (
+        (decode-instruction recur 32 (right ∷ 106 ∷ rest)
+            ≡ accepted (decoded (basic (local-get right)) (106 ∷ rest)))
+        × (decode-instruction recur 106 rest
+            ≡ accepted (decoded (basic (i32-binary add-op)) rest))
+      )
+decodes-wrapping-i32-add recur left right rest left-small right-small =
+    (decodes-one-byte-local-get recur left (32 ∷ right ∷ 106 ∷ rest) left-small,
+      (decodes-one-byte-local-get recur right (106 ∷ rest) right-small,
+        decodes-i32-add recur rest))
+
+pub decodes-wrapping-i32-add-assignment : (recur : SequenceDecoder)
+    (left right destination : ℕ) (rest : List ℕ)
+    → left < 128
+    → right < 128
+    → destination < 128
+    → (decode-instruction recur 32
+        (left ∷ 32 ∷ right ∷ 106 ∷ 33 ∷ destination ∷ rest)
+        ≡ accepted (decoded (basic (local-get left))
+            (32 ∷ right ∷ 106 ∷ 33 ∷ destination ∷ rest)))
+    × (
+        (decode-instruction recur 32 (right ∷ 106 ∷ 33 ∷ destination ∷ rest)
+            ≡ accepted (decoded (basic (local-get right))
+                (106 ∷ 33 ∷ destination ∷ rest)))
+        × (
+            (decode-instruction recur 106 (33 ∷ destination ∷ rest)
+                ≡ accepted (decoded (basic (i32-binary add-op))
+                    (33 ∷ destination ∷ rest)))
+            × (decode-instruction recur 33 (destination ∷ rest)
+                ≡ accepted (decoded (basic (local-set destination)) rest))
+          )
+      )
+decodes-wrapping-i32-add-assignment recur left right destination rest
+    left-small right-small destination-small =
+  (decodes-one-byte-local-get recur left
+      (32 ∷ right ∷ 106 ∷ 33 ∷ destination ∷ rest) left-small,
+    (decodes-one-byte-local-get recur right
+        (106 ∷ 33 ∷ destination ∷ rest) right-small,
+      (decodes-i32-add recur (33 ∷ destination ∷ rest),
+        decodes-one-byte-local-set recur destination rest destination-small)))
+
+pub decode-step-local-get : (recur : SequenceDecoder) (index : ℕ) (rest : List ℕ)
+    (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
+    → index < 128
+    → recur false rest ≡ accepted (decoded-sequence body ending after)
+    → decode-step recur false (32 ∷ index ∷ rest)
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-get index)) body) ending after)
+unfolding decode-step then-read prepend-instruction
+decode-step-local-get recur index rest body ending after index-small body-decoded =
+    rw (decodes-one-byte-local-get recur index rest index-small, body-decoded) refl
+
+pub decode-step-local-set : (recur : SequenceDecoder) (index : ℕ) (rest : List ℕ)
+    (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
+    → index < 128
+    → recur false rest ≡ accepted (decoded-sequence body ending after)
+    → decode-step recur false (33 ∷ index ∷ rest)
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set index)) body) ending after)
+unfolding decode-step then-read prepend-instruction
+decode-step-local-set recur index rest body ending after index-small body-decoded =
+    rw (decodes-one-byte-local-set recur index rest index-small, body-decoded) refl
+
+pub decode-step-i32-add : (recur : SequenceDecoder) (rest : List ℕ)
+    (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
+    → recur false rest ≡ accepted (decoded-sequence body ending after)
+    → decode-step recur false (106 ∷ rest)
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (i32-binary add-op)) body) ending after)
+unfolding decode-step then-read prepend-instruction
+decode-step-i32-add recur rest body ending after body-decoded =
+    rw (decodes-i32-add recur rest, body-decoded) refl
+
+pub decodes-wrapping-i32-add-assignment-return : (left right : ℕ)
+    → left < 128
+    → right < 128
+    → decode-sequence 6 false
+        [ 32, left, 32, right, 106, 33, 0, 32, 0, 11 ]
+      ≡ accepted (decoded-sequence
+          (sequence-cons (basic (local-get left))
+            (sequence-cons (basic (local-get right))
+              (sequence-cons (basic (i32-binary add-op))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))))
+          end-byte [])
+unfolding decode-sequence decode-step
+decodes-wrapping-i32-add-assignment-return left right left-small right-small =
+    let ended : decode-sequence 1 false [ 11 ] ≡
+          accepted (decoded-sequence sequence-end end-byte []) = refl in
+    let returned-local : decode-sequence 2 false [ 32, 0, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+          rw (decode-step-local-get (decode-sequence 1) 0 [ 11 ]
+            sequence-end end-byte [] omega ended) refl in
+    let set-assignment : decode-sequence 3 false [ 33, 0, 32, 0, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            end-byte []) =
+          rw (decode-step-local-set (decode-sequence 2) 0 [ 32, 0, 11 ]
+            (sequence-cons (basic (local-get 0)) sequence-end) end-byte []
+            omega returned-local) refl in
+    let add-assignment : decode-sequence 4 false [ 106, 33, 0, 32, 0, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (i32-binary add-op))
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end)))
+            end-byte []) =
+          rw (decode-step-i32-add (decode-sequence 3) [ 33, 0, 32, 0, 11 ]
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            end-byte [] set-assignment) refl in
+    let get-right : decode-sequence 5 false
+          [ 32, right, 106, 33, 0, 32, 0, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (local-get right))
+              (sequence-cons (basic (i32-binary add-op))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end))))
+            end-byte []) =
+      rw (decode-step-local-get (decode-sequence 4) right
+        [ 106, 33, 0, 32, 0, 11 ]
+        (sequence-cons (basic (i32-binary add-op))
+          (sequence-cons (basic (local-set 0))
+            (sequence-cons (basic (local-get 0)) sequence-end)))
+        end-byte [] right-small add-assignment) refl in
+    rw (decode-step-local-get (decode-sequence 5) left
+      [ 32, right, 106, 33, 0, 32, 0, 11 ]
+      (sequence-cons (basic (local-get right))
+        (sequence-cons (basic (i32-binary add-op))
+          (sequence-cons (basic (local-set 0))
+            (sequence-cons (basic (local-get 0)) sequence-end))))
+      end-byte [] left-small get-right) refl
+
 pub reads-two-byte-u32 : (value : ℕ) (rest : List ℕ)
     → value < 16384
     → read-unsigned 32 ([ value % 128 + 128, value / 128 ] ++ rest) ≡ accepted (decoded value rest)

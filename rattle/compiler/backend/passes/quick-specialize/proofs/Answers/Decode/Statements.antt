@@ -313,7 +313,7 @@ decode-statements-read_statements-returns-else-next known =
           targets = so_far.targets;
           counts = so_far.counts;
           step = reads_to_the_end (
-              rw (rw known.in-None.is at known.next-statement.ensures.value.lower).0 at
+              rw (rw known.in-None.is at known.next-statement.ensures.value.lower.0).0 at
                 so_far.step);
         },
           refl))
@@ -340,7 +340,7 @@ decode-statements-read_statements-returns-then-not-read_leaf known =
                     λ _ read.
                       let so_far =
                         one_more _ _
-                          (rw (rw known.in-Some.is at known.next-statement.ensures.value.lower) at (
+                          (rw (rw known.in-Some.is at known.next-statement.ensures.value.lower.0) at (
                             (simp known.end-b at
                               (bridge.beside known.args.b.new known.loop-body.invariant.1)).0))
                           ((simp known.end-b at
@@ -357,7 +357,7 @@ decode-statements-read_statements-returns-then-not-is_reachable known =
     let given-fact =
       stops _
         (one_more _ _
-          (rw (rw known.in-Some.is at known.next-statement.ensures.value.lower) at
+          (rw (rw known.in-Some.is at known.next-statement.ensures.value.lower.0) at
             known.loop-body.invariant.1)
           known.loop-body.invariant.0
           (known.read_leaf.ensures.read (grind (usual, known.if-not-read_leaf))))
@@ -369,7 +369,7 @@ pub decode-statements-read_statements-loop-body-preserved :
 decode-statements-read_statements-loop-body-preserved known =
     (λ _. grind (usual, known.if-not-read_leaf),
       one_more _ _
-        (rw (rw known.in-Some.is at known.next-statement.ensures.value.lower) at
+        (rw (rw known.in-Some.is at known.next-statement.ensures.value.lower.0) at
           known.loop-body.invariant.1)
         known.loop-body.invariant.0
         (known.read_leaf.ensures.read (grind (usual, known.if-not-read_leaf))))

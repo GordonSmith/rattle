@@ -56,7 +56,13 @@ clause of `write_section`'s contract, the section reads as what its contents
 reader reads from exactly the payload. Then `decodes-after-header` and
 `decodes-four-sections` decode a module made of the header and the type,
 function, export and code sections to the module of what their payloads read
-as. `src/Writer.antt` proves `decodes-module-bytes`: the bytes that the
+as. The instruction decoder also proves that the backend's one-byte local-get
+and local-set encodings and `i32.add` opcode decode correctly, and that two
+such gets followed by `i32.add` and a local set decode instruction by
+instruction, leaving any suffix for the next decoder step. A separate theorem
+decodes the backend's wrapping-i32 assignment-then-return body bytes as those
+four instructions, then `local.get 0` and function end.
+`src/Writer.antt` proves `decodes-module-bytes`: the bytes that the
 backend's `module_bytes` writes, as the shared spec `backend.ModuleBytes`
 states them, decode as the module of its functions, whatever their number,
 parameter counts, export names and bodies. It assumes that the counts,

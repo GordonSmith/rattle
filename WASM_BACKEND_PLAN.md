@@ -16,7 +16,7 @@ implemented, not that the full compiler-correctness goal is proved.
    (`-64` through `63`). A general decoder, `wasm-model/src/Decode.antt`,
    reads any module of the model's profile from its bytes, and is proved to
    read both shapes as their modules. The spec reference is pinned to
-   `wg-3.0`; a no-cache check admits all 602 model declarations with no holes.
+   `wg-3.0`; a no-cache check admits all 611 model declarations with no holes.
    Comparing the
    control validator with wabt 1.0.36 and V8 found that it accepted five
    invalid functions and rejected three valid ones. A `return` inside a block,
@@ -328,11 +328,62 @@ implemented, not that the full compiler-correctness goal is proved.
    `written-module`. Together with the existing `[0, 63]` theorem, this covers
    the full one-byte signed-LEB fixture through the generic decoder. This does
    not prove that the expected code preserves the MIR body's behavior. The
-   exact remaining proof blocker is the missing representation/refinement
-   relation between Rattle's computation-tree denotation of MIR and the Wasm
-   model's value, local, control and call states. Without that relation, the
-   generic `bodies-decode` premise can certify binary structure but not
-   behavioral preservation for each supported `emit_function_body` branch.
+   first representation steps are now checked in
+   `rattle/compiler/backend/wasm/proofs/Representation.antt`. `ValueRelated`
+   relates Rattle's signed/unsigned i32 values by their bits and booleans by
+   their canonical i32 encoding. `LocalsRelated` relates every assigned source
+   local to the corresponding Wasm local, without requiring unassigned source
+   locals to equal Wasm's initial zeros. Parametric theorems connect the actual
+   denotation's local reads to `local.get`, preserve the relation through
+   successful `local.set` updates (including all other locals), and connect a
+   source local return to two Wasm control steps, with arbitrary enclosing
+   frames. The relation also covers wrapping i32 addition: Rattle's
+   `binary_value` result is related to the Wasm `i32.add` result for arbitrary
+   related inputs, and the model step is proved for arbitrary locals and stack
+   tails. A combined theorem records both computations and the value relation.
+   For one MIR assignment of wrapping i32 addition over two copied locals,
+   `run_statement` is proved to update the source locals, while the sequence
+   `local.get`, `local.get`, `i32.add`, `local.set` preserves `LocalsRelated`
+   and reaches the updated Wasm locals. The theorem states the operand reads,
+   typing and successful local-write premises explicitly.
+   All eighteen declarations pass the backend proof gate, including the
+   combined assignment-then-return simulation; the original nine local-state
+   declarations also passed an earlier no-cache check. Changing the get's local
+   index to its successor is rejected.
+   `emit_operand` also has a new checked `copy_decodes` clause: for a successful
+   copy at an index below 128, its written bytes are `[0x20, index]`, and the
+   model decodes that instruction with any following bytes as that `local.get`.
+   `Decode.antt` proves the decoding from its unsigned-LEB reader. Changing the
+   clause's opcode to `0x21` is refused by the proof-gated backend build.
+   `emit_rvalue` now has a checked `wrapping_i32_add` contract: on success, for
+   two copied i32 operands whose local indices are below 128, it appends exactly
+   `[0x20, left, 0x20, right, 0x6A]`. This connects the assignment's arithmetic
+   emission to the modeled instruction bytes. `emit_assignment` additionally
+   proves the complete bytes `[0x20, left, 0x20, right, 0x6A, 0x21, 0]` for a
+   successful assignment to local zero in a function with no parameters and
+   one i32 local. The decoder proves this sequence, with any suffix, reads as
+   `local.get left`, `local.get right`, `i32.add`, `local.set 0`. Together these
+   exact-byte and decoding contracts connect the one-assignment emitter result
+   to the instruction sequence in the source/model simulation, whose operand
+   reads, typing and successful write remain explicit premises. The body
+   invariant now records both the initial two-statement body and the state
+   after this assignment, and `loop-statements-preserved` proves the parser
+   transition using `Reads-deterministic`. `emit_function_body` therefore has
+   a checked assignment-then-return case that emits exactly
+   `[1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B]`.
+   The model decoder reads those bytes as `local.get left`, `local.get right`,
+   `i32.add`, `local.set 0`, `local.get 0`, and function `end`. A combined
+   simulation theorem composes the source assignment and return with the five
+   instruction steps, function completion, and the final `ValueRelated`
+   result. These results still require explicit operand-read, typing,
+   successful-write, and initial-local-relation premises. **Remaining:** this
+   is one assignment-then-return shape, not a whole-body refinement theorem.
+   Other arithmetic, general source assignment typing/evaluation,
+   control-stack and call relations, initial parameter/local states, and
+   composition with other supported `emit_function_body` branches still need
+   proofs. Thus the generic `bodies-decode` premise still cannot establish
+   behavioral preservation or unconditional validity for arbitrary generated
+   bodies.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
@@ -353,23 +404,25 @@ implemented, not that the full compiler-correctness goal is proved.
    now accepts `wasm_exports` and adds a `NAME.wasm` target without changing the
    native target or its defaults; the target makes MIR with `listing` and
    invokes `wasm_emit`. The scalar end-to-end test consumes this target.
-   **Still blocked:** adding target selection to the main `rattle` CLI requires
-   rebuilding `//compiler/cli/rattle:rattle` (whole-program proof,
-   `proof_megabytes = 21500`, hours). The earlier CLI integration attempt failed
-   on effect and panic obligations. A baseline build also reported existing
+   **Main CLI still pending:** the earlier CLI integration attempt failed
+   on effect and panic obligations. A baseline build initially reported
    proof failures in recursion/pass, lower, codegen/baseline,
    optimizing/lowering, quick-specialize and optimize before reaching the CLI;
    those included `TakesStatement` answers treating a product of facts as one
    equation and an unresolved `_` in an optimizing/lowering answer. The
    requested incremental rebuild `./bootstrap.sh build/rattle` completed from
    the existing compiler; stages 4 and 5 were byte-for-byte identical. A
-   post-rebuild attempt to build `//compiler/cli/rattle:rattle` again failed in
-   `recursion/pass` before reaching the CLI obligations: the answer at
-   `compiler/backend/passes/recursion/pass/proofs/Answers/Owed.antt:63` treats
-   `known.next.ensures.value.lower` as one equation, but it now contains a
-   product with `TakesStatement` and `ReadsNext`. The attempt was stopped after
-   that proof failure surfaced; the proof gate remains enabled. `wasm_emit`
-   itself is `proved = False`, like other drivers.
+   post-rebuild attempt again exposed that `Body.next`'s strengthened contract
+   returns a product with `TakesStatement` and `ReadsNext`, while some dependent
+   proof answers still used it as an equation. Those answers now select the
+   semantic component explicitly. The repaired recursion, lower, baseline and
+   optimizing lowering, quick-specialize, optimize, and quick-codegen theorem
+   tests all pass. `//compiler/cli/rattle:rattle` now builds successfully with
+   its proof gate intact, so the dependency-proof/rebuild blocker is resolved.
+   No main CLI target-selection code has been added: that still requires an
+   adapter whose effects and panic contract meet the CLI's
+   `panics_only_if { AnttMayPanic }` gate. The standalone `wasm_emit` driver is
+   still `proved = False`; reusing it is not a way to satisfy that gate.
    **Rebuild note:** when recompiling the Rattle compiler, rebuild from the
    latest existing compiler with `./bootstrap.sh build/rattle` (run from
    `rattle/`, about 45 minutes), not a complete bootstrap from AnTT
@@ -427,6 +480,32 @@ implemented, not that the full compiler-correctness goal is proved.
 7. **Release work — publish reproducible pins.** Publish fork commits and
    update parent submodule pins only after the implementation and validation
    workflow is reproducible.
+
+### Latest autonomous validation
+
+- An earlier uncached batch of 14 targeted theorem/runtime tests passed. They
+  include all seven
+  repaired compiler packages, both native runtime tests, x86 assembly, both
+  model packages, the Wasm runtime, and the 44-call source-to-Wasm test.
+- The final proof-gated Wasm library build and uncached `wasm_run` test pass.
+  The backend proof gate includes the representation and emitter theorems.
+- `antt check --no-cache wasm-model/src` admits 611 declarations, with no
+  errors or holes. The backend proof gate also passes with all 18 representation
+  declarations, including the wrapping-add and assignment-then-return
+  simulation theorems.
+- The documented 30-file official regression passes again: 1,524 assertions,
+  39 whole modules and 15 slices validated, 133 invalid and 877 malformed
+  modules rejected, and 172 decoded/455 decoder-rejected modules. Unsupported
+  cases remain counted rather than represented as passing assertions.
+- The OCaml reference interpreter and the missing native/JNI example remain
+  the TODO 6 environment/checkout blockers described above.
+- TODO 7 is deferred by the user's explicit no-push/no-publish/no-merge
+  instruction. No remote publication or parent submodule-pin update was made.
+- The assignment-then-return extension described under TODO 4 is retained:
+  the proof-gated `//compiler/backend/wasm:wasm` build and uncached
+  `//compiler/backend/wasm:wasm_run` test pass, and
+  `antt check --no-cache wasm-model/src` admits all 611 declarations with no
+  holes. `git diff --check` passes.
 
 ## Problem and agreed approach
 

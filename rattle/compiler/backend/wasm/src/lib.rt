@@ -24,6 +24,12 @@ ghost {
 ghost { from WasmModel.Decode use Code, all-bytes as all_bytes, decode-module as decode_module };
 ghost { from WasmModel.Machine use accepted };
 ghost {
+    from WasmModel.Decode use
+        SequenceDecoder, decode-instruction as decode_instruction, decoded
+};
+ghost { from WasmModel.Control use basic };
+ghost { use WasmModel.Machine };
+ghost {
     from WasmModel.Writer use
         bodies-decode as bodies_decode, names-utf8 as names_utf8, written-module as written_module
 };
@@ -36,7 +42,8 @@ ghost {
     from Rattle.mir.types use
         item-Entry as Entry_variants_, body-Statement as Statement_,
         rvalue-FunctionRef as FunctionRef_variants,
-        rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
+        rvalue-Operand as Operand_, rvalue-Rvalue as Rvalue_, operator-BinaryOp as BinaryOp_,
+        operator-Mode as Mode_, ty-IntTy as IntTy_, ty-Ty as Ty_
 };
 ghost { use Rattle.mir.specs.Internal.Grammar };
 
@@ -630,6 +637,32 @@ fn emit_function_body(
         → definition.function.now.result ≡ Ty_.Int IntTy_.I32
         → bytes ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
     }
+    ensures wrapping_i32_add_assignment {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (left right : ℕ)
+        → left < 128
+        → right < 128
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+                (Rvalue_.Binary
+                    (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy left) (Operand_.Copy right)))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → bytes ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B
+        ]
+    }
     ensures constant {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -824,7 +857,22 @@ fn emit_assignment(
     rvalue: Rvalue<'_>,
     function: &Function<'_>,
     local_count: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures wrapping_i32_add {
+        (left right : ℕ)
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → rvalue ≡ Rvalue_.Binary
+            (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+            (Operand_.Copy left) (Operand_.Copy right)
+        → left < 128
+        → right < 128
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [ 0x20, left, 0x20, right, 0x6A, 0x21, 0 ]
+    }
+{
     if local >= local_count {
         return Err(Error::IllTypedMir);
     }
@@ -1314,7 +1362,19 @@ fn emit_rvalue(
     rvalue: Rvalue<'_>,
     expected_ty: Ty,
     function: &Function<'_>,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures wrapping_i32_add {
+        (left right : ℕ)
+        → rvalue ≡ Rvalue_.Binary
+            (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+            (Operand_.Copy left) (Operand_.Copy right)
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → left < 128
+        → right < 128
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [ 0x20, left, 0x20, right, 0x6A ]
+    }
+{
     match rvalue {
         Rvalue::Operand(operand) => emit_operand(code, operand, expected_ty, function),
         Rvalue::Cast(from, to, operand) => {
@@ -1926,6 +1986,16 @@ fn emit_operand(
         → expected_ty ≡ Ty_.Int IntTy_.I32
         → operand ≡ Operand_.Copy 0
         → result ≡ Ok tt
+    }
+    ensures copy_decodes {
+        result ≡ Ok tt
+        → (local : ℕ)
+        → operand ≡ Operand_.Copy local
+        → local < 128
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [ 0x20, local ])
+        × (decode_instruction recur 0x20 (local ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-get local)) rest))
     }
 {
     match operand {

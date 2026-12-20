@@ -24,7 +24,7 @@ pack-write_other-unreachable!abort-allowed known = λ _.
     let other = known.leaf_of-other.result.now in
     let copied =
       copies known.requires.set.1 known.requires.kind other known.leaf_of-other.ensures.is_listed in
-    let ended = (rw known.in-None.is at known.next-leaf.ensures.value.lower).0 in
+    let ended = (rw known.in-None.is at known.next-leaf.ensures.value.lower.0).0 in
     absurd (not_none (rw (rw known.clone.ensures.value at ended) at copied.are_parts))
 
 pub pack-write_other-stack_operands-requires-clause-at_hand :
@@ -65,7 +65,7 @@ pack-write_other-replay_leaf-requires known =
     let leaf : own-first_of (body_of other.statement) ≡ statement_of known.in-Some.field-0 =
       ap own-first_of (
         rw known.clone.ensures.value at
-          (rw known.in-Some.is at known.next-leaf.ensures.value.lower)) in
+          (rw known.in-Some.is at known.next-leaf.ensures.value.lower.0)) in
     let operands = stacked_count _ _ known.list-2.result _ known.stack_operands.ensures.value (
       omega (known.list-2.ensures.value.0, known.list-2.ensures.value.1,
         known.leaf_of-other.ensures.terms.1)) in
@@ -90,7 +90,7 @@ pack-write_other-returns-clause-writes known = rw (ended_at known.args.p known.e
     let leaf : own-first_of (body_of other.statement) ≡ statement_of known.in-Some.field-0 =
       ap own-first_of (
         rw known.clone.ensures.value at
-          (rw known.in-Some.is at known.next-leaf.ensures.value.lower)) in
+          (rw known.in-Some.is at known.next-leaf.ensures.value.lower.0)) in
     other_row known.args.store.now _ known.args.it known.args.own other
       known.leaf_of-other.ensures.is_listed _ _ _ known.list-2.result
       (record { start = known.end-2.result; len = other.term_count })

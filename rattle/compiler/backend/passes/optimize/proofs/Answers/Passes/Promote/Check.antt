@@ -264,7 +264,7 @@ passes-promote-check-check_leaves-returns-then-ends_body known = bridge.but know
           ((simp (known.end-locals, known.end-scope) at
               (bridge.beside known.args.locals.new known.loop-rest.invariant.checks)).0)
             false
-            (rw (rw known.in-Some.is at known.next.ensures.value.lower) (
+            (rw (rw known.in-Some.is at known.next.ensures.value.lower.0) (
               checked_jump (statement_of known.in-Some.field-0) _
                 (rw known.if-ends_body.is at known.ends_body.ensures.value)
                 (rw
@@ -302,7 +302,7 @@ passes-promote-check-check_leaves-returns-then-holds_bodies known =
               ((simp known.end-locals at
                   (bridge.beside known.args.locals.new known.loop-rest.invariant.checks)).0)
                 flag
-                (rw (rw known.in-Some.is at known.next.ensures.value.lower) (
+                (rw (rw known.in-Some.is at known.next.ensures.value.lower.0) (
                   checked_from known.args.plan.now known.args.scope.old around previous flag safe
                     it)),
           refl))
@@ -311,7 +311,7 @@ pub passes-promote-check-check_leaves-loop-rest-preserved :
     goal.passes-promote-check-check_leaves-loop-rest-preserved-goal
 passes-promote-check-check_leaves-loop-rest-preserved known =
     let (names, (depth, tame)) =
-      rw (rw known.in-Some.is at known.next.ensures.value.lower) at
+      rw (rw known.in-Some.is at known.next.ensures.value.lower.0) at
         known.loop-rest.invariant.ready.body in
     let around : Around = record {
       statement = known.in-Some.field-0;
@@ -338,7 +338,7 @@ passes-promote-check-check_leaves-loop-rest-preserved known =
         body = (names.2, (depth, tame.1));
       };
       checks = λ flag rest. known.loop-rest.invariant.checks flag (
-          rw (rw known.in-Some.is at known.next.ensures.value.lower) (
+          rw (rw known.in-Some.is at known.next.ensures.value.lower.0) (
             checked_from known.args.plan.now known.args.scope.old around previous flag safe (None,
               checked_leaf leaf simple, (known.lasting-known.result,
               known.lasting-known.ensures.value, rest))));
@@ -351,7 +351,7 @@ passes-promote-check-check_leaves-returns known = bridge.but known.args.locals.n
             (bridge.beside known.args.locals.new known.loop-rest.invariant.scope)).0,
           ((simp (known.end-locals, known.end-scope) at
               (bridge.beside known.args.locals.new known.loop-rest.invariant.checks)).0)
-            true (rw (rw known.in-None.is at known.next.ensures.value.lower).0 checked_end)),
+            true (rw (rw known.in-None.is at known.next.ensures.value.lower.0).0 checked_end)),
         refl))
 
 pub passes-promote-check-check_next_arm-returns-else-next :

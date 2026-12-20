@@ -42,6 +42,15 @@ four of the lemmas after it: `names-utf8` without its UTF-8 check, at
 `all-bytes-of-items` for items below 257; and `u32-bytes-in-range` for values
 below 2^37.
 
+`Decode.antt` also proves `decodes-one-byte-local-get` for every local index
+below 128 and arbitrary following bytes. The backend's `emit_operand`
+`copy_decodes` contract connects it to the actual written copy-instruction
+bytes; changing its opcode from `local.get` to `local.set` fails the backend
+proof gate. `decodes-wrapping-i32-add-assignment-return` also decodes the exact
+assignment-then-return sequence, including `local.get 0` and function end.
+These are narrow fixture results, not general whole-body decoding or
+preservation.
+
 ## Official test files
 
 [`official.mjs`](./official.mjs) runs the assertions of official `.wast` files

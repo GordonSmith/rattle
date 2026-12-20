@@ -150,10 +150,10 @@ passes-sweep-census-impl-Census-a-d-count_leaves-loop-next-preserved known =
           let (so_far, items, types, named, typed) = known.loop-next.invariant in
           let it = way.count_pair.ensures in
           let left =
-            left_after_one _ _ _ known.in-Some.is known.next-after.ensures.value.lower
+            left_after_one _ _ _ known.in-Some.is known.next-after.ensures.value.lower.0
             ∙ ap (λ rest. statement_of known.in-Some.field-0 ⨾ rest)
                 (left_after_one _ _ _ way.in-Some-after.is
-                  way.next-next-in-Some.ensures.value.lower) in
+                  way.next-next-in-Some.ensures.value.lower.0) in
           rw (way.self-is, way.body-is, way.next-is)
             ((λ w h.
                 let (h, pair) = it.counts w h in
@@ -165,7 +165,7 @@ passes-sweep-census-impl-Census-a-d-count_leaves-loop-next-preserved known =
         | inl way_2 ↦
             let (so_far, items, types, named, typed) = known.loop-next.invariant in
             let it = way.count_alone-else-after.ensures in
-            let left = left_after_one _ _ _ known.in-Some.is known.next-after.ensures.value.lower in
+            let left = left_after_one _ _ _ known.in-Some.is known.next-after.ensures.value.lower.0 in
             rw (way.self-is, way.body-is, way.next-is)
               ((λ w h.
                   let (h, alone) = it.counts w h in
@@ -179,7 +179,7 @@ passes-sweep-census-impl-Census-a-d-count_leaves-loop-next-preserved known =
         | inr way_2 ↦
             let (so_far, items, types, named, typed) = known.loop-next.invariant in
             let it = way.count_alone-else-after.ensures in
-            let left = left_after_one _ _ _ known.in-Some.is known.next-after.ensures.value.lower in
+            let left = left_after_one _ _ _ known.in-Some.is known.next-after.ensures.value.lower.0 in
             rw (way.self-is, way.body-is, way.next-is)
               ((λ w h.
                   let (h, alone) = it.counts w h in

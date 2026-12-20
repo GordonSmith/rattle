@@ -360,7 +360,7 @@ from_code-others-stored-returns known = λ _ there.
                 known.element-value.value known.element-value.is)))) in
     let steps =
       rw (known.unwrap.ensures.value, known.clone.ensures.value) at
-        known.next.ensures.value.lower in
+        known.next.ensures.value.lower.0 in
     rw (← same, same_found listed own) (ap own-first_of steps)
 
 pub from_code-others-unaligned_load-address-from-requires-clause-exist :

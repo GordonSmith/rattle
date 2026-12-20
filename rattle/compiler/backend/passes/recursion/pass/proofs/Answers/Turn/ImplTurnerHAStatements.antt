@@ -17,7 +17,7 @@ turn-impl-Turner-h-a-statements-returns-then-ends_round known = λ old task star
     let (is_of, writing) = known.statements.invariant.leads old task start in
     let (advanced, turns) =
       ends_early writing (statement_of known.in-Some.field-0) (body_of known.borrow-next.new)
-        (rw known.in-Some.is at known.next.ensures.value.lower)
+        (rw known.in-Some.is at known.next.ensures.value.lower.0)
         (rw known.clone.ensures.value at
           (rw known.if-ends_round.is at known.ends_round.ensures.value)) in
     known.finish.ensures.value old task (is_of, advanced, turns)
@@ -43,7 +43,7 @@ turn-impl-Turner-h-a-statements-returns-in-Some known = λ old task start.
                 (rw known.clone-in-Some.ensures.value at known.push.ensures.value);
           goes_on = λ _ _.
               goes_on writing it (body_of known.borrow-next.new)
-                (rw known.in-Some.is at known.next.ensures.value.lower)
+                (rw known.in-Some.is at known.next.ensures.value.lower.0)
                 (rw known.if-ends_round.is at known.ends_round.ensures.value);
         })
 
@@ -71,12 +71,12 @@ turn-impl-Turner-h-a-statements-statements-preserved known =
           let (is_of, writing) = known.statements.invariant.leads old task start in
           (is_of,
             goes_on writing (statement_of known.in-Some.field-0) rest
-              (rw known.in-Some.is at known.next.ensures.value.lower) ended wrote);
+              (rw known.in-Some.is at known.next.ensures.value.lower.0) ended wrote);
     }
 
 pub turn-impl-Turner-h-a-statements-returns : goal.turn-impl-Turner-h-a-statements-returns-goal
 turn-impl-Turner-h-a-statements-returns known = λ old task start.
     let (is_of, writing) = known.statements.invariant.leads old task start in
     let (advanced, turns) =
-      finishes writing (rw known.in-None.is at known.next.ensures.value.lower).0 in
+      finishes writing (rw known.in-None.is at known.next.ensures.value.lower.0).0 in
     known.finish-2.ensures.value old task (is_of, advanced, turns)

@@ -60,7 +60,7 @@ owed-impl-Walk-a-body-loop-body-preserved known = elim known.match-statement.bra
         simp (way.holds-written-is, way.statement-is, way.statement-is_full-is)
           (known.loop-body.invariant
               ∙ at_statement known.args.self.now known.args.depth (holds_of holds)
-                  (rw known.in-Some.is at known.next.ensures.value.lower) way.in-Assign.is
+                  (rw known.in-Some.is at known.next.ensures.value.lower.0) way.in-Assign.is
               ∙ passes_assignment known.args.self.now known.args.depth way.in-Assign.field-0
                   (rvalue_of way.in-Assign.field-1) (body_of known.borrow-next.new) holds
                   (record holds { written = way.borrow-push.new }) way.in-Some-assigned.field-0

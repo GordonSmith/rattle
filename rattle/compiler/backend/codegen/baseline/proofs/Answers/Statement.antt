@@ -545,7 +545,7 @@ statement-impl-Codegen-a-with_next-returns-2-clause-compiles known = elim known.
   | inl way ↦
       let steps =
         rw known.rest-rest.ensures.value at
-          (rw known.in-Some.is at known.next-next.ensures.value.lower) in
+          (rw known.in-Some.is at known.next-next.ensures.value.lower.0) in
       let built = rw way.in_ok-build_behind.is at way.build_behind.ensures.value in
       let restores = rw way.self-is at known.free_temporaries.ensures.value in
       let first = way.in-Assign in
@@ -564,7 +564,7 @@ statement-impl-Codegen-a-with_next-returns-2-clause-compiles known = elim known.
   | inr (inl way) ↦
       let steps =
         rw known.rest-rest.ensures.value at
-          (rw known.in-Some.is at known.next-next.ensures.value.lower) in
+          (rw known.in-Some.is at known.next-next.ensures.value.lower.0) in
       let built = rw way.in_ok-build_result.is at way.build_result.ensures.value in
       let restores = rw way.self-is at known.free_temporaries.ensures.value in
       let first = way.in-Assign in
@@ -583,7 +583,7 @@ statement-impl-Codegen-a-with_next-returns-2-clause-compiles known = elim known.
   | inr (inr (inl way)) ↦
       let steps =
         rw known.rest-rest.ensures.value at
-          (rw known.in-Some.is at known.next-next.ensures.value.lower) in
+          (rw known.in-Some.is at known.next-next.ensures.value.lower.0) in
       let built = rw way.in_ok-call_behind.is at way.call_behind.ensures.value in
       let restores = rw way.self-is at known.free_temporaries.ensures.value in
       let first = way.in-Call in
@@ -603,7 +603,7 @@ statement-impl-Codegen-a-with_next-returns-2-clause-compiles known = elim known.
   | inr (inr (inr way)) ↦
       let steps =
         rw known.rest-rest.ensures.value at
-          (rw known.in-Some.is at known.next-next.ensures.value.lower) in
+          (rw known.in-Some.is at known.next-next.ensures.value.lower.0) in
       let built = rw way.in_ok-call_result.is at way.call_result.ensures.value in
       let restores = rw way.self-is at known.free_temporaries.ensures.value in
       let first = way.in-Call in

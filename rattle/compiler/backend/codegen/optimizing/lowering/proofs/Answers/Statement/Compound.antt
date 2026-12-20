@@ -584,7 +584,7 @@ statement-compound-in_spot-returns known =
       let in_sight = known.if-not-in_shadow.is in
       let plain = sym known.is_shadowed-in_shadow.ensures.value ∙ in_sight in
       let is_rest =
-        is_rest_of known.args.body known.borrow-next.new _ _ _ known.next.ensures.value.lower
+        is_rest_of known.args.body known.borrow-next.new _ _ _ known.next.ensures.value.lower.0
           may.fills in
       let owned = ap (λ (it : Lowering). it.owned) takes.is_new in
       rw same (

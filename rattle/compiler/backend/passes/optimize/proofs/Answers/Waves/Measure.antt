@@ -33,7 +33,7 @@ waves-measure-read-loop-later-init known = record {
 
 pub waves-measure-read-loop-next-preserved : goal.waves-measure-read-loop-next-preserved-goal
 waves-measure-read-loop-next-preserved known =
-    let steps = rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let steps = rw known.in-Some-next.is at known.next.ensures.value.lower.0 in
     record {
       same = known.add-depth.ensures.value ∙ known.loop-next.invariant.same;
       typed = known.loop-next.invariant.typed;
@@ -46,7 +46,7 @@ waves-measure-read-loop-next-preserved known =
 pub waves-measure-read-loop-later-preserved : goal.waves-measure-read-loop-later-preserved-goal
 waves-measure-read-loop-later-preserved known = elim known.after-loop-next.branch [
   | inl way ↦
-      let steps = rw way.in-Some-next.is at known.next.ensures.value.lower in
+      let steps = rw way.in-Some-next.is at known.next.ensures.value.lower.0 in
       let left = rw steps at known.loop-next.invariant.next in
       let holds = rw way.if-holds_bodies.is at way.holds_bodies.ensures.kind in
       record {
@@ -60,7 +60,7 @@ waves-measure-read-loop-later-preserved known = elim known.after-loop-next.branc
               (rw steps at known.loop-next.invariant.adds);
       }
   | inr way ↦
-      let ends = rw way.in-None-next.is at known.next.ensures.value.lower in
+      let ends = rw way.in-None-next.is at known.next.ensures.value.lower.0 in
       record {
         same = rw way.sizes-is known.loop-next.invariant.same;
         typed = rw way.later-is known.loop-next.invariant.typed;

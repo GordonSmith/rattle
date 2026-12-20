@@ -103,7 +103,7 @@ pub walk-rewriting-leaves-returns-then-holds_bodies :
     → goal.walk-rewriting-leaves-returns-then-holds_bodies-goal
 walk-rewriting-leaves-returns-then-holds_bodies generics known =
     let (ready, finishes) = known.loop-body.invariant in
-    let next = rw known.in-Some.is at known.next.ensures.value.lower in
+    let next = rw known.in-Some.is at known.next.ensures.value.lower.0 in
     let first = statement_of known.in-Some.field-0 in
     let rest = body_of known.borrow-next.new in
     let ready = rw next at ready in
@@ -148,7 +148,7 @@ pub walk-rewriting-leaves-loop-body-preserved :
     → goal.walk-rewriting-leaves-loop-body-preserved-goal
 walk-rewriting-leaves-loop-body-preserved generics known =
     let (ready, finishes) = known.loop-body.invariant in
-    let next = rw known.in-Some.is at known.next.ensures.value.lower in
+    let next = rw known.in-Some.is at known.next.ensures.value.lower.0 in
     let first = statement_of known.in-Some.field-0 in
     let rest = body_of known.borrow-next.new in
     let ready = rw next at ready in
@@ -222,7 +222,7 @@ walk-rewriting-leaves-returns generics known =
     bridge.but known.args.out.new (
       simp (known.end-out, known.end-rewriter)
         (finishes (known.loop-body.rewriter, known.loop-body.out) tt
-            (rw (rw known.in-None.is at known.next.ensures.value.lower).0 (
+            (rw (rw known.in-None.is at known.next.ensures.value.lower.0).0 (
               did_empty_body
                 (record {
                   rewriting = generics.R-Rewriter.rewriting;

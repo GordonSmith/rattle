@@ -18,7 +18,7 @@ passes-control-points-impl-Points-b-shortcut-returns-else-next-clause-knows know
     (known.requires.inside.1.next,
       always λ reading.
         subst (λ body. IsShortcut known.args.around.next known.args.around body reading)
-          (sym (rw known.in-None.is at known.next-statement.ensures.value.lower).0) at_end)
+          (sym (rw known.in-None.is at known.next-statement.ensures.value.lower.0).0) at_end)
 
 pub passes-control-points-impl-Points-b-shortcut-returns-clause-knows :
     goal.passes-control-points-impl-Points-b-shortcut-returns-clause-knows-goal
@@ -29,6 +29,6 @@ passes-control-points-impl-Points-b-shortcut-returns-clause-knows known =
       hence known.target-target.ensures.knows.1 λ reading same.
         subst (λ body. IsShortcut target known.args.around body reading)
           (sym (
-            (rw known.in-Some.is at known.next-statement.ensures.value.lower) ∙ λ i.
+            (rw known.in-Some.is at known.next-statement.ensures.value.lower.0) ∙ λ i.
             statement_of (known.in-Exit.is i) ⨾ rest))
           (exit_leads target known.args.around known.in-Exit.field-0 rest reading same))

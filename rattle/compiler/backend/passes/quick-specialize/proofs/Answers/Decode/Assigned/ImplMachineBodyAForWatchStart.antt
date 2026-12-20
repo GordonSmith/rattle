@@ -39,7 +39,7 @@ decode-assigned-impl-Machine-Body-a-for-Watch-start-returns-in-Some known = reco
               ready_inside _ _ _ _ _
                 (rw known.in-Some-open_statement.is at known.open_statement.ensures.value)),
             lift (known.loop-rest.self, statement_of known.in-Some.field-0,
-              rw (rw known.in-Some.is at known.next.ensures.value.lower) at (
+              rw (rw known.in-Some.is at known.next.ensures.value.lower.0) at (
                 (simp known.end-self at
                   (bridge.beside known.args.self.new known.loop-rest.invariant)).0),
               rw known.in-Some-open_statement.is at known.open_statement.ensures.value)),
@@ -51,7 +51,7 @@ pub decode-assigned-impl-Machine-Body-a-for-Watch-start-loop-rest-preserved :
     goal.decode-assigned-impl-Machine-Body-a-for-Watch-start-loop-rest-preserved-goal
 decode-assigned-impl-Machine-Body-a-for-Watch-start-loop-rest-preserved known =
     comes_past _ _ _
-      (rw (rw known.in-Some.is at known.next.ensures.value.lower) at known.loop-rest.invariant)
+      (rw (rw known.in-Some.is at known.next.ensures.value.lower.0) at known.loop-rest.invariant)
       (rw known.in-None-open_statement.is at known.open_statement.ensures.value)
 
 pub decode-assigned-impl-Machine-Body-a-for-Watch-start-returns :
@@ -64,7 +64,7 @@ decode-assigned-impl-Machine-Body-a-for-Watch-start-returns known = record {
               ((simp known.end-self at
                 (bridge.beside known.args.self.new known.loop-rest.invariant)).0)
               λ _ _ _ earlier. earlier _ (
-                rw (rw known.in-None.is at known.next.ensures.value.lower).0
+                rw (rw known.in-None.is at known.next.ensures.value.lower.0).0
                   (at_the_end λ _ p. p))),
           refl));
   shrinks = grind_qf;

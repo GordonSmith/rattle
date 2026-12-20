@@ -492,7 +492,7 @@ openings-impl-Rewriter-run-returns-in_err-next known =
     let job = job_of known.args.cx.now known.args.self.old known.args.generic.now in
     let given-fact =
       fails_to_begin job.opens job.generic known.args.self.old
-        (rw (rw known.in-Some.is at known.next.ensures.value.lower) at known.loop-rest.invariant)
+        (rw (rw known.in-Some.is at known.next.ensures.value.lower.0) at known.loop-rest.invariant)
         (rw known.in_err-next.is at known.begin-next.ensures.value) in
     grind_qf
 
@@ -506,7 +506,7 @@ openings-impl-Rewriter-run-returns-else-pop known =
         known.pop.ensures.rest).0 in
     rw known.end-self (
       arrives job.opens job.generic start (
-        rw (is_empty, (rw known.in-None.is at known.next.ensures.value.lower).0) at
+        rw (is_empty, (rw known.in-None.is at known.next.ensures.value.lower.0).0) at
           known.loop-rest.invariant))
 
 pub openings-impl-Rewriter-run-loop-rest-preserved :
@@ -522,7 +522,7 @@ openings-impl-Rewriter-run-loop-rest-preserved known = elim known.after-match-ne
           | inl w ↦
               rw (w.self-is, w.open-is, w.rest-is, w.next-is)
                 (has_begun job.opens job.generic start
-                  (rw (rw w.in-Some.is at known.next.ensures.value.lower) at
+                  (rw (rw w.in-Some.is at known.next.ensures.value.lower.0) at
                     known.loop-rest.invariant)
                   (rw w.in_ok-next.is at w.begin-next.ensures.value))
           | inr w ↦
@@ -531,7 +531,7 @@ openings-impl-Rewriter-run-loop-rest-preserved known = elim known.after-match-ne
                 rw w.in-Some-pop.is at (bridge.popped _ w.pop.ensures.last w.pop.ensures.rest) in
               rw (w.self-is, w.open-is, w.rest-is, w.next-is)
                 (has_ended job.opens job.generic start top.0 top.1 top.2
-                  (rw (popped, (rw w.in-None.is at known.next.ensures.value.lower).0) at
+                  (rw (popped, (rw w.in-None.is at known.next.ensures.value.lower.0).0) at
                     known.loop-rest.invariant)
                   (rw (w.replace-inside.ensures.value, w.replace-inside.ensures.unnamed-2) at
                     w.end-next.ensures.value))
@@ -552,7 +552,7 @@ openings-impl-Rewriter-run-loop-rest-preserved known = elim known.after-match-ne
           | inl w ↦
               rw (w.self-is, w.open-is, w.rest-is, w.next-is)
                 (has_begun job.opens job.generic start
-                  (rw (rw w.in-Some.is at known.next.ensures.value.lower) at
+                  (rw (rw w.in-Some.is at known.next.ensures.value.lower.0) at
                     known.loop-rest.invariant)
                   (rw w.in_ok-next.is at w.begin-next.ensures.value))
           | inr w ↦
@@ -561,7 +561,7 @@ openings-impl-Rewriter-run-loop-rest-preserved known = elim known.after-match-ne
                 rw w.in-Some-pop.is at (bridge.popped _ w.pop.ensures.last w.pop.ensures.rest) in
               rw (w.self-is, w.open-is, w.rest-is, w.next-is)
                 (has_ended job.opens job.generic start top.0 top.1 top.2
-                  (rw (popped, (rw w.in-None.is at known.next.ensures.value.lower).0) at
+                  (rw (popped, (rw w.in-None.is at known.next.ensures.value.lower.0).0) at
                     known.loop-rest.invariant)
                   (rw (w.replace-inside.ensures.value, w.replace-inside.ensures.unnamed-2) at
                     w.end-next.ensures.value))

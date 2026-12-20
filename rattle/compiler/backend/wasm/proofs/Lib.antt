@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod DirectCallBytes
+pub mod Representation
 pub mod Writing
 
 from RattleGenerated.Prelude use
@@ -23,8 +24,9 @@ from RattleLemmas.Digits use to_le_bytes
 from RattleLemmas.Proofs.Digits use from_le_bytes-to_le_bytes
 from RattleLemmas.Widths use w32
 from Rattle.mir.types use
-    body-Statement as Statement_, rvalue-FunctionRef as FunctionRef_variants,
-    rvalue-Operand as Operand_
+    body-Statement as Statement_, operator-BinaryOp as BinaryOp_, operator-Mode as Mode_,
+    rvalue-FunctionRef as FunctionRef_variants, rvalue-Rvalue as Rvalue_,
+    rvalue-Operand as Operand_, ty-Ty as Ty_, ty-IntTy as IntTy_
 from Rattle.mir.specs.Internal.Parser use Bytes, Parser, Reads
 use Rattle.mir.specs.Internal.Grammar
 from Rattle.wasm.specs.DirectCallBytes use
@@ -81,8 +83,14 @@ from Rattle.wasm.crate.needs use
   emit_i32_constant-returns-clause-three_byte_negative-goal,
   emit_i32_constant-returns-clause-four_byte_negative-goal,
   emit_i32_constant-returns-clause-five_byte_negative-goal
-from Rattle.wasm.crate.needs use emit_function_body-returns-goal
+from Rattle.wasm.crate.needs use
+  emit_function_body-loop-statements-preserved-goal, emit_function_body-returns-goal,
+  emit_function_body-returns-clause-wrapping_i32_add_assignment-goal
 from Rattle.wasm.crate.needs use emit_operand-returns-clause-unnamed-12-goal
+from Rattle.wasm.crate.needs use emit_operand-returns-clause-copy_decodes-goal
+from Rattle.wasm.crate.needs use emit_rvalue-returns-clause-wrapping_i32_add-goal
+from Rattle.wasm.crate.needs use emit_assignment-returns-clause-wrapping_i32_add-goal
+from WasmModel.Decode use decodes-one-byte-local-get
 from Rattle.wasm.crate.needs use emit_call_instruction-returns-goal
 from Rattle.wasm.crate.needs use emit_call-returns-2-clause-direct-goal
 from Rattle.wasm.crate.needs use
@@ -443,6 +451,76 @@ emit_operand-returns-clause-unnamed-12 known is-success local is-copy is-small =
     | inr way ↦ absurd (grind (way.in-Constant.is, is-copy))
   ]
 
+pub emit_operand-returns-clause-copy_decodes {𝓁} :
+  emit_operand-returns-clause-copy_decodes-goal {𝓁}
+emit_operand-returns-clause-copy_decodes known success local copy small rest recur =
+  (emit_operand-returns-clause-unnamed-12 known success local copy small,
+    decodes-one-byte-local-get recur local rest small)
+
+pub emit_rvalue-returns-clause-wrapping_i32_add {𝓁} :
+  emit_rvalue-returns-clause-wrapping_i32_add-goal {𝓁}
+emit_rvalue-returns-clause-wrapping_i32_add known left right rvalue-is expected-is
+    left-small right-small success =
+  elim known.after-match-rvalue.branch [
+    | inl way ↦ grind (way, rvalue-is, expected-is, left-small, right-small, success)
+    | inr way ↦ elim way [
+      | inl way ↦ absurd (grind (way, rvalue-is))
+      | inr way ↦ elim way [
+        | inl way ↦ absurd (grind (way, rvalue-is))
+        | inr way ↦ elim way [
+          | inl way ↦ absurd (grind (way, rvalue-is))
+          | inr way ↦ elim way [
+            | inl way ↦ absurd (grind (way, rvalue-is))
+            | inr way ↦ elim way [
+              | inl way ↦ absurd (grind (way, rvalue-is))
+              | inr way ↦ elim way [
+                | inl way ↦
+                    let left-copy :
+                        way.in-Binary.field-2 ≡ Operand_.Copy left =
+                      grind (rvalue-is, way.in-Binary.is) in
+                    let right-copy :
+                        way.in-Binary.field-3 ≡ Operand_.Copy right =
+                      grind (rvalue-is, way.in-Binary.is) in
+                    let left-bytes =
+                      way.emit_operand-in-Binary.ensures.unnamed-12
+                        way.in_ok-emit_operand-4.is left left-copy left-small in
+                    let right-bytes =
+                      way.emit_operand-in-Binary-2.ensures.unnamed-12
+                        way.in_ok-emit_operand-5.is right right-copy right-small in
+                    grind (way, left-bytes, right-bytes, append_assoc,
+                      rvalue-is, expected-is, left-small, right-small, success)
+                | inr way ↦ absurd (grind (way, rvalue-is))
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]
+
+pub emit_assignment-returns-clause-wrapping_i32_add {𝓁} :
+  emit_assignment-returns-clause-wrapping_i32_add-goal {𝓁}
+emit_assignment-returns-clause-wrapping_i32_add known left right parameters-is
+    variables-is local-count-is local-is rvalue-is left-small right-small success =
+  let parameters-empty :
+      known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-is) in
+  let variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-is) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable parameters-empty variables-i32 local-is in
+  let expected-is :
+      known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-bytes =
+    known.emit_rvalue.ensures.wrapping_i32_add left right rvalue-is
+      expected-is left-small right-small known.in_ok-emit_rvalue.is in
+  grind (rvalue-bytes, known.push_byte.ensures.value,
+    known.push_u32.ensures.value.0 (omega local-is),
+    local-is, local-count-is, append_assoc, success)
+
 pub emit_call_instruction-returns {𝓁} :
   emit_call_instruction-returns-goal {𝓁}
 emit_call_instruction-returns known function-index-small local-small =
@@ -451,6 +529,96 @@ emit_call_instruction-returns known function-index-small local-small =
     known.push_byte-2.ensures.value,
     known.push_u32-2.ensures.value.0 local-small,
     append_assoc, function-index-small, local-small)
+
+pub emit_function_body-loop-statements-preserved {𝓁} :
+  emit_function_body-loop-statements-preserved-goal {𝓁}
+emit_function_body-loop-statements-preserved known =
+  (grind,
+    λ function-shape left right left-small right-small assign-rest reads-assignment reads-return.
+      let current-state =
+        known.loop-statements.invariant.1 function-shape left right
+          left-small right-small assign-rest reads-assignment reads-return in
+      let current-read : Reads Grammar.statement known.in-Some-next.field-0
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+        (rw known.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+      elim current-state [
+      | inl before ↦
+        let current-and-initial-bytes :
+            known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+          ap (λ body. body.bytes) before.2 in
+        let expected-read =
+          rw (sym current-and-initial-bytes) at reads-assignment in
+        let parsed =
+          Reads-deterministic Grammar.statement known.in-Some-next.field-0
+            (Statement_.Assign 0
+              (Rvalue_.Binary
+                (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                (Operand_.Copy left) (Operand_.Copy right)))
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes
+            assign-rest current-read expected-read in
+        let count-step =
+          (rw known.in-Some-next.is at known.next-2.ensures.value.lower).1.0 in
+        let remaining-count : known.borrow-next-2.new.count ≡ 1 =
+          omega (before.0, count-step) in
+        let remaining-read :
+            Reads Grammar.statement (Statement_.Return (Operand_.Copy 0))
+              known.borrow-next-2.new.bytes [] =
+          rw (sym parsed.1) at reads-return in
+        let expected-statement :
+            known.match-statement.statement ≡
+              Statement_.Assign 0
+                (Rvalue_.Binary
+                  (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                  (Operand_.Copy left) (Operand_.Copy right)) =
+          grind (parsed.0, known.match-statement.statement) in
+        elim known.match-statement.branch [
+        | inl assignment ↦
+          let local-zero : assignment.in-Assign.field-0 ≡ 0 =
+            grind (assignment.in-Assign.is, expected-statement) in
+          let rvalue-is : assignment.in-Assign.field-1 ≡
+              Rvalue_.Binary (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                (Operand_.Copy left) (Operand_.Copy right) =
+            grind (assignment.in-Assign.is, expected-statement) in
+          let assignment-bytes =
+            assignment.emit_assignment.ensures.wrapping_i32_add
+              left right function-shape.2 function-shape.3 function-shape.1 local-zero
+              rvalue-is left-small right-small assignment.in_ok-emit_assignment.is in
+          let emitted-code :
+              known.match-statement.code ≡
+                [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0 ] =
+            grind (before.1, assignment-bytes, assignment.code-is, append_assoc) in
+          inr (remaining-count, emitted-code, remaining-read)
+        | inr (inl other) ↦ absurd (cc (expected-statement, other.statement-is))
+        | inr (inr (inl other)) ↦ absurd (cc (expected-statement, other.statement-is))
+        | inr (inr (inr (inl other))) ↦ absurd (cc (expected-statement, other.statement-is))
+        | inr (inr (inr (inr (inl other)))) ↦
+            absurd (cc (expected-statement, other.statement-is))
+        | inr (inr (inr (inr (inr other)))) ↦
+            absurd (cc (expected-statement, other.statement-is))
+        ]
+      | inr after ↦
+        let conflicts =
+          Reads-deterministic Grammar.statement known.in-Some-next.field-0
+            (Statement_.Return (Operand_.Copy 0))
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+            current-read after.2 in
+        let return-statement :
+            known.match-statement.statement ≡
+              Statement_.Return (Operand_.Copy 0) =
+          grind (conflicts.0, known.match-statement.statement) in
+        elim known.match-statement.branch [
+        | inl other ↦ absurd (cc (return-statement, other.statement-is))
+        | inr (inl other) ↦ absurd (cc (return-statement, other.statement-is))
+        | inr (inr (inl other)) ↦ absurd (cc (return-statement, other.statement-is))
+        | inr (inr (inr (inl other))) ↦
+            absurd (cc (return-statement, other.statement-is))
+        | inr (inr (inr (inr (inl other)))) ↦
+            absurd (cc (return-statement, other.statement-is))
+        | inr (inr (inr (inr (inr other)))) ↦
+            absurd (cc (return-statement, other.statement-is))
+        ]
+      ],
+    grind, grind, grind)
 
 pub emit_function_body-returns {𝓁} :
   emit_function_body-returns-goal {𝓁}
@@ -506,6 +674,56 @@ emit_function_body-returns known output-bytes is-success variable-count-one loca
       ]
     | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
     ]
+
+pub emit_function_body-returns-clause-wrapping_i32_add_assignment {𝓁} :
+  emit_function_body-returns-clause-wrapping_i32_add_assignment-goal {𝓁}
+unfolding emit_function_body Rattle.mir.specs.Bodies.body_of
+    Rattle.mir.specs.Internal.Nesting.nested
+    Rattle.mir.specs.Internal.Parser.items Rattle.mir.specs.Internal.Grammar.statement Reads
+emit_function_body-returns-clause-wrapping_i32_add_assignment
+    known output-bytes is-success variable-count-one local-count-one parameters-empty
+    variables-i32 result-i32 body-count-two left right left-small right-small assign-rest
+    reads-assignment reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let current-read :
+        Reads Grammar.statement way.in-Some-next.field-0
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let function-shape :
+        known.args.variable_count ≡ 1
+        × known.args.local_count ≡ 1
+        × known.args.function.now.parameters ≡ []
+        × known.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × known.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × known.args.function.now.body.count ≡ 2 =
+      (variable-count-one, local-count-one, parameters-empty, variables-i32,
+        result-i32, body-count-two) in
+    let after-assignment =
+      known.loop-statements.invariant.1 function-shape left right
+        left-small right-small assign-rest reads-assignment reads-return in
+    elim after-assignment [
+    | inl initial ↦ absurd (grind (initial.0, known.loop-statements.statements.count))
+    | inr state ↦
+      let copy-is : way.in-Return.field-0 ≡ Operand_.Copy 0 =
+        let same = Reads-deterministic Grammar.statement
+            way.in-Some-next.field-0
+            (Statement_.Return (Operand_.Copy 0))
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+            current-read state.2 in
+        grind (same.0, way.in-Return.is) in
+      let returned-code :
+          way.borrow-emit_operand.new ≡
+            [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0 ] =
+        grind (state.1, copy-is, variable-count-one, local-count-one,
+          parameters-empty, variables-i32, result-i32, body-count-two,
+          way.emit_operand.ensures.unnamed-12 way.in_ok-emit_operand.is 0 copy-is omega,
+          way.code-is, append_assoc) in
+      grind (returned-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, way.code-is, append_assoc, is-success)
+    ]
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
 
 pub emit_call-returns-2-clause-direct {𝓁} :
   emit_call-returns-2-clause-direct-goal {𝓁}

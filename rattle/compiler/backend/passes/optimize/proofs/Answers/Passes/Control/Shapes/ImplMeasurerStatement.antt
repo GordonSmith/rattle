@@ -21,14 +21,14 @@ passes-control-shapes-impl-Measurer-statement-returns-else-next known =
     let is_over : known.next-next.result ≡ None = grind_qf only known.in-None.is in
     rw (ended_at known.args.rest known.end-rest, ended_at known.args.self known.end-self)
       (measures_nothing known.args.self.old known.args.rest.old.nest known.args.rest.old.candidate
-        (rw is_over at known.next-next.ensures.value.lower).0)
+        (rw is_over at known.next-next.ensures.value.lower.0).0)
 
 pub passes-control-shapes-impl-Measurer-statement-returns :
     goal.passes-control-shapes-impl-Measurer-statement-returns-goal
 passes-control-shapes-impl-Measurer-statement-returns known =
     let nest = known.args.rest.old.nest in
     let first = statement_of known.in-Some.field-0 in
-    let taken = rw known.in-Some.is at known.next-next.ensures.value.lower in
+    let taken = rw known.in-Some.is at known.next-next.ensures.value.lower.0 in
     let (scoped, tame) = subst (CanMeasure known.args.self.old) taken known.requires.1 in
     let step =
       leaf_steps nest false known.args.rest.old.candidate known.leaf-candidate.result first

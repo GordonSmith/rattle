@@ -54,7 +54,9 @@ bytes of each width of `push_u32` and `push_i32`, followed by any others, back
 as the number written, and the bytes of each width of `write_section` back as
 the section of its payload.
 Operand copies also have a checked byte contract when their local index is below
-128. Direct-call instruction emission has a checked byte contract for function
+128. The named `copy_decodes` clause also proves that the model decodes those
+bytes as `local.get` at that index, with any following bytes; its decoder lemma
+is `decodes-one-byte-local-get`. Direct-call instruction emission has a checked byte contract for function
 and local indices below 128. `emit_function_body` proves success and exact
 bytes for single i32 constant returns in `[0, 63]` and throughout the
 one-byte negative signed-LEB range (u32 bits `[4294967232, 4294967296)`), as
@@ -88,8 +90,14 @@ their parameter counts and export names, and some bodies, as many as the
 definitions. With the model's `decodes-written-module`, it also proves that
 `decode-module` reads those bytes as `written-module` of the definitions'
 parameter counts and export names and the bodies' codes, if each body decodes
-as its code. No theorem yet says that `emit_function_body`'s bodies decode, so
-that stays a hypothesis.
+as its code. `emit_function_body` now proves one assignment-then-return body
+shape: for no parameters, one i32 local, and wrapping addition of two copied
+locals with indices below 128, it emits exactly
+`[1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B]`.
+The model decodes this exact sequence as the two local reads, `i32.add`,
+`local.set 0`, `local.get 0`, and function end. No general theorem yet says
+that every `emit_function_body` output decodes as its code, so that remains a
+hypothesis of `compile_module`'s general decoding result.
 `validate_function` proves the counts for any successful layout, plus exact
 layouts for a nullary i32 function and a function with one i32 local.
 `validate_definitions` proves the
@@ -119,6 +127,36 @@ general decoder, `decode-module`, is proved to read these bytes the same way.
 The uncached `wasm_run` test also checks compiler output at runtime. These are
 fixture-level connections, not general MIR-to-Wasm preservation or module
 validity proofs.
+
+[`proofs/Representation.antt`](proofs/Representation.antt) starts a source/model
+state relation for signed and unsigned i32 values, canonical booleans, and
+assigned locals. Its parametric proofs connect source local reads to Wasm
+`local.get`, preserve the relation under successful local updates, and connect
+a source local return to two Wasm control steps. Unassigned source locals impose
+no value requirement on Wasm's initialized locals. These are local simulation
+lemmas, not proofs for whole bodies, calls, initial states, or the general
+emitter. Wrapping i32 addition is also related directly: Rattle's
+`binary_value` result and the Wasm model's `i32.add` result preserve
+`ValueRelated`, and the model step is proved for arbitrary locals and stack
+tails. For one MIR assignment from two copied i32 locals, `run_statement` is
+proved to update the source locals, while the corresponding `local.get`,
+`local.get`, `i32.add`, `local.set` steps preserve `LocalsRelated`. The proof
+assumes the operand reads and types and a successful target local write. This
+assignment's `emit_rvalue` case now has a checked byte contract: when it
+successfully emits wrapping i32 addition over two copied locals with indices
+below 128, it appends `[0x20, left, 0x20, right, 0x6A]`. This connects the
+assignment's arithmetic emission to exact bytes. For the narrower function
+shape with no parameters and one i32 local, `emit_assignment` proves the full
+bytes `[0x20, left, 0x20, right, 0x6A, 0x21, 0]` for a successful assignment to
+local zero. The decoder proves these bytes, followed by any suffix, read as
+`local.get left`, `local.get right`, `i32.add`, and `local.set 0`. Together with
+the new assignment-then-return body contract, decoder theorem, and combined
+source/model simulation, this establishes that narrow body's
+byte-to-instruction-to-state connection under the stated read/type/write and
+initial-local-relation premises. The body invariant explicitly proves the
+assignment transition and remaining return parse. This still does not prove
+whole-body preservation for other MIR shapes. The proof gate rejects a changed
+local index and a changed decoding opcode.
 
 The backend is not a target of the main `rattle` compiler yet. [`emit`](emit)
 has a separate program, `wasm_emit`, that compiles functions from the MIR of
