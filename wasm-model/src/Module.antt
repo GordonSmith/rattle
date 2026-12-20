@@ -13,12 +13,12 @@ from WasmModel.Control use
     validate-control-function-with-calls
 from WasmModel.Machine use
     Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, eval-state-step, eval-step,
-    i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get, local-get-reads-first-local,
+    i32-binary, i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get, local-get-reads-first-local,
     local-read-step, local-set, local-set-updates-first-local, local-write-step, push-i32,
     push-i32-evaluates, push-i64, read-local, rebuild-local, rejected, result-i32, result-i64,
     type-at, validate-local-get, validate-local-set, validate-step, write-local
 from WasmModel.Scalar use
-    add, bit-and, bit-or, bit-xor, bool-to-i32, count-leading-zeros, count-leading-zeros-from,
+    add, add-op, bit-and, bit-or, bit-xor, bool-to-i32, count-leading-zeros, count-leading-zeros-from,
     count-ones, count-ones-from, count-trailing-zeros, count-trailing-zeros-from, eqz,
     eval-binary, eval-compare, extend-i32-s-to-i64, extend-i32-u-to-i64, extend-narrow-signed,
     is-negative, magnitude, mul, normalize, rotl, rotr, sdiv, sdiv-overflows, shift-amount, shl,
@@ -509,6 +509,35 @@ unfolding validate-module finish-module-validation validate-module-functions val
     validate-control-function-with-calls direct-call-module validate-module-exports
     function-exports-valid has-function function-at valid-export-name-bytes export-name-absent
 module-validates-direct-call = refl
+
+unfoldable pub wrapping-add-assignment-return-module : WasmModule
+wrapping-add-assignment-return-module =
+    wasm-module [ function-type [] i32-result ]
+      [ function-declaration 0 [ i32-ty ] (
+          sequence-cons (basic (local-get 0))
+            (sequence-cons (basic (local-get 0))
+              (sequence-cons (basic (i32-binary add-op))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end))))) ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+pub wrapping-add-assignment-return-module-validates :
+    validate-module wrapping-add-assignment-return-module
+      ≡ accepted wrapping-add-assignment-return-module
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at validate-function-body
+    validate-control-function validate-control-function-with-calls
+    wrapping-add-assignment-return-module validate-module-exports function-exports-valid
+    has-function function-at valid-export-name-bytes export-name-absent
+    validate-step type-at validate-local-get validate-local-set
+wrapping-add-assignment-return-module-validates = refl
+
+pub wrapping-add-assignment-return-module-executes :
+    run-export 6 wrapping-add-assignment-return-module [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 0) ])
+unfolding run-export wrapping-add-assignment-return-module normalize
+wrapping-add-assignment-return-module-executes = refl
 
 pub module-rejects-direct-call-with-missing-argument :
     validate-module (

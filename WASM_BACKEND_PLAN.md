@@ -16,7 +16,7 @@ implemented, not that the full compiler-correctness goal is proved.
    (`-64` through `63`). A general decoder, `wasm-model/src/Decode.antt`,
    reads any module of the model's profile from its bytes, and is proved to
    read both shapes as their modules. The spec reference is pinned to
-   `wg-3.0`; a no-cache check admits all 611 model declarations with no holes.
+   `wg-3.0`; a no-cache check admits all 617 model declarations with no holes.
    Comparing the
    control validator with wabt 1.0.36 and V8 found that it accepted five
    invalid functions and rejected three valid ones. A `return` inside a block,
@@ -383,7 +383,25 @@ implemented, not that the full compiler-correctness goal is proved.
    composition with other supported `emit_function_body` branches still need
    proofs. Thus the generic `bodies-decode` premise still cannot establish
    behavioral preservation or unconditional validity for arbitrary generated
-   bodies.
+   bodies. `WasmModel.Module` also validates and executes a one-function module
+   containing that sequence, with one zero-initialized local; its `main` export
+   returns zero. This confirms the model's validation and execution semantics
+   for the concrete code shape. `Writer.antt` now also proves that the complete
+   module bytes in the shared `backend.ModuleBytes` specification decode to
+   this one-function module. This is a decoder theorem about the shared byte
+   specification. `compile_module` now has a checked `assignment_return`
+   clause for this shape (one exported `main`, no parameters, one i32 local,
+   `x = x + x; return x`): `result ≡ Ok (module_bytes_of 1 [0] [Some "main"]
+   [[1,1,0x7F,0x20,left,0x20,right,0x6A,0x21,0,0x20,0,0x0B]])` with
+   `left ≡ 0`, `right ≡ 0` (the only local). It rests on new clauses:
+   `validate_definitions.single`, `emit_rvalue`/`emit_assignment`
+   `wrapping_i32_add_success`, `emit_function_body`
+   `wrapping_i32_add_assignment_success`, and `module_bytes.assignment_return`
+   (literal bytes), plus a third shape in the `compile_module` and
+   `module_bytes` loop invariants. The proof-gated build (`~/.local/bin/bazel
+   build //compiler/backend/wasm:wasm`) passes. **Remaining:** relate this
+   clause's bytes to `Writer.antt`'s `decodes-assignment-return-module-bytes`
+   in a single statement over the compiler output.
 5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
@@ -489,7 +507,7 @@ implemented, not that the full compiler-correctness goal is proved.
   model packages, the Wasm runtime, and the 44-call source-to-Wasm test.
 - The final proof-gated Wasm library build and uncached `wasm_run` test pass.
   The backend proof gate includes the representation and emitter theorems.
-- `antt check --no-cache wasm-model/src` admits 611 declarations, with no
+- `antt check --no-cache wasm-model/src` admits 617 declarations, with no
   errors or holes. The backend proof gate also passes with all 18 representation
   declarations, including the wrapping-add and assignment-then-return
   simulation theorems.
@@ -504,8 +522,14 @@ implemented, not that the full compiler-correctness goal is proved.
 - The assignment-then-return extension described under TODO 4 is retained:
   the proof-gated `//compiler/backend/wasm:wasm` build and uncached
   `//compiler/backend/wasm:wasm_run` test pass, and
-  `antt check --no-cache wasm-model/src` admits all 611 declarations with no
-  holes. `git diff --check` passes.
+  `antt check --no-cache wasm-model/src` admits all 617 declarations with no
+  holes. The model also validates and executes the concrete one-local module
+  whose body is this assignment-return sequence, and `Writer.antt` decodes its
+  complete shared-spec module bytes as that module. This remains separate from
+  a theorem about `compile_module`'s actual complete output. `git diff --check`
+  passes. Bazel lives at `~/.local/bin/bazel` (not on PATH); uncached
+  `//compiler/backend/wasm/model:model_test` and `//compiler/backend/wasm:wasm_run`
+  pass with this change. No unproved CLI integration was added.
 
 ## Problem and agreed approach
 

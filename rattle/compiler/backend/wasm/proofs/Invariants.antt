@@ -181,7 +181,19 @@ module_bytes = record {
           × now.types ≡ [ 2, 0x60, 0, 1, 0x7F ])
         ⊎ (now.definition-iterator.left ≡ []
           × now.definition-iterator.right ≡ []
-          × now.types ≡ [ 2, 0x60, 0, 1, 0x7F, 0x60, 0, 1, 0x7F ]))));
+          × now.types ≡ [ 2, 0x60, 0, 1, 0x7F, 0x60, 0, 1, 0x7F ]))))
+    × ((only : _)
+    → now.args.function_count ≡ 1
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → now.args.layouts.now ≡ [ (0, 1, 1) ]
+    → only.function.now.parameters ≡ []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+          × now.types ≡ [ 1 ])
+      ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.types ≡ [ 1, 0x60, 0, 1, 0x7F ])));
   loop-types = λ now.
     (now.types ++ replicate (length now.iterator) 127
       ≡ now.types-initial
@@ -194,7 +206,10 @@ module_bytes = record {
     × (now.args.function_count ≡ 2
     → ((now.index ≡ 0 × now.functions ≡ [ 2 ])
       ⊎ ((now.index ≡ 1 × now.functions ≡ [ 2, 0 ])
-        ⊎ (now.index ≡ 2 × now.functions ≡ [ 2, 0, 1 ]))));
+        ⊎ (now.index ≡ 2 × now.functions ≡ [ 2, 0, 1 ]))))
+    × (now.args.function_count ≡ 1
+    → ((now.index ≡ 0 × now.functions ≡ [ 1 ])
+      ⊎ (now.index ≡ 1 × now.functions ≡ [ 1, 0 ])));
   loop-export_definition = λ now.
     (now.export_count + length now.export_definition-iterator
       < address_space now.target)
@@ -212,7 +227,16 @@ module_bytes = record {
         ⊎ ((now.export_definition-iterator ≡ [ second ]
             × now.export_count ≡ 0)
           ⊎ (now.export_definition-iterator ≡ []
-            × now.export_count ≡ 1))));
+            × now.export_count ≡ 1))))
+    × ((only : _)
+      → now.args.function_count ≡ 1
+      → length now.args.definitions.now ≡ 1
+      → get_elem? now.args.definitions.now 0 ≡ Some only
+      → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+      → ((now.export_definition-iterator ≡ [ only ]
+            × now.export_count ≡ 0)
+        ⊎ (now.export_definition-iterator ≡ []
+            × now.export_count ≡ 1)));
   loop-index-2 = λ now.
     (now.index-iterator.count + length now.index-iterator.source
         ≡ length now.args.definitions.now
@@ -237,7 +261,18 @@ module_bytes = record {
           × now.exports ≡ [ 1 ])
         ⊎ (now.index-iterator.source ≡ []
           × now.index-iterator.count ≡ 2
-          × now.exports ≡ [ 1, 4, 109, 97, 105, 110, 0, 1 ]))));
+          × now.exports ≡ [ 1, 4, 109, 97, 105, 110, 0, 1 ]))))
+    × ((only : _)
+    → now.args.function_count ≡ 1
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → ((now.index-iterator.source ≡ [ only ]
+          × now.index-iterator.count ≡ 0
+          × now.exports ≡ [ 1 ])
+      ⊎ (now.index-iterator.source ≡ []
+          × now.index-iterator.count ≡ 1
+          × now.exports ≡ [ 1, 4, 109, 97, 105, 110, 0, 0 ])));
   loop-body = λ now.
     (now.code ++ code-entries now.body-iterator
       ≡ u32-bytes now.args.function_count ++ code-entries now.args.bodies.now)
@@ -290,7 +325,16 @@ module_bytes = record {
             × now.code ≡ [ 2, 4, 0, 0x41, 127, 0x0B ])
           ⊎ (now.body-iterator ≡ []
             × now.code ≡ [ 2, 4, 0, 0x41, 127, 0x0B,
-              10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]))));
+              10, 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]))))
+    × (now.args.function_count ≡ 1
+      → now.args.bodies.now ≡ [
+          [ 1, 1, 0x7F, 0x20, 0, 0x20, 0, 0x6A, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+      → ((now.body-iterator ≡ [
+            [ 1, 1, 0x7F, 0x20, 0, 0x20, 0, 0x6A, 0x21, 0, 0x20, 0, 0x0B ],
+          ] × now.code ≡ [ 1 ])
+        ⊎ (now.body-iterator ≡ []
+          × now.code ≡ [ 1, 13, 1, 1, 0x7F, 0x20, 0, 0x20, 0, 0x6A, 0x21, 0, 0x20, 0, 0x0B ])));
 }
 
 abbrev pub compile_module {𝓁} : compile_module-given {𝓁, _}
@@ -338,7 +382,18 @@ compile_module = record {
       ⊎ ((now.definition-iterator ≡ [ second ]
             × now.layouts ≡ [ (0, 0, 0) ])
         ⊎ (now.definition-iterator ≡ []
-          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))));
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → ((now.definition-iterator ≡ [ only ] × now.layouts ≡ [])
+      ⊎ (now.definition-iterator ≡ [] × now.layouts ≡ [ (0, 1, 1) ])));
   loop-definition-2 = λ now.
     (length now.function_bodies + length now.definition-iterator.left
         ≡ length now.args.definitions.now
@@ -402,7 +457,37 @@ compile_module = record {
               × now.function_bodies ≡ [
                   [ 0, 0x41, byte, 0x0B ],
                   [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
-                ]))))));
+                ]))))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → only.function.now.body.count ≡ 2
+    → (left right : ℕ)
+    → left ≡ 0
+    → right ≡ 0
+    → (assign_rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Assign 0
+            (Rvalue_.Binary
+                (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                (Operand_.Copy left) (Operand_.Copy right)))
+        only.function.now.body.bytes assign_rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        assign_rest []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B ] ])));
 }
 
 abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}

@@ -105,7 +105,9 @@ from Rattle.wasm.crate.needs use
   module_bytes-loop-index-2-init-goal, module_bytes-loop-types-preserved-goal,
   module_bytes-returns-clause-direct_call-goal,
   module_bytes-returns-clause-direct_call_one_byte_negative-goal,
-  module_bytes-returns-in_err-write_section-clause-direct_call-goal
+  module_bytes-returns-in_err-write_section-clause-direct_call-goal,
+  module_bytes-returns-clause-assignment_return-goal,
+  module_bytes-returns-in_err-write_section-clause-assignment_return-goal
 from Rattle.wasm.crate.needs use
   compile_module-returns-in_err-validate_function-clause-direct_call-goal,
   compile_module-loop-definition-preserved-goal,
@@ -118,7 +120,10 @@ from Rattle.wasm.crate.needs use
   compile_module-returns-in_err-validate_function-clause-direct_call_one_byte_negative-goal,
   compile_module-returns-in_err-emit_function_body-clause-direct_call_one_byte_negative-goal,
   compile_module-returns-clause-direct_call_one_byte_negative-goal,
-  compile_module-returns-clause-general-goal
+  compile_module-returns-clause-general-goal,
+  compile_module-returns-in_err-validate_function-clause-assignment_return-goal,
+  compile_module-returns-in_err-emit_function_body-clause-assignment_return-goal,
+  compile_module-returns-clause-assignment_return-goal
 
 Reads-deterministic :
     {A : Type 0} → (parser : Parser A) → (value other : A) → (bytes rest other-rest : Bytes)
@@ -817,6 +822,11 @@ compile_module-loop-definition-preserved known =
           second-body-count id id-first call-rest call-read return-read in
       grind (before, known.next.ensures.value.lower, known.push.ensures.value,
         known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables.
+      let before = known.loop-definition.invariant.2 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
         known.validate_function.ensures.one_i32_local)))
 
 pub compile_module-returns-in_err-emit_function_body-clause-direct_call {𝓁} :
@@ -1034,6 +1044,37 @@ compile_module-loop-definition-2-preserved known =
               ]
           ]
         ]
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count left right left-zero right-zero assign-rest assign-read return-read.
+      let before = known.loop-definition-2.invariant.2 only length-one only-at generics-count
+          generics-terms result entry parameters variables body-count left right left-zero
+          right-zero assign-rest assign-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+            grind (state.1, zip-step.1.lower) in
+          let success = known.emit_function_body.ensures.wrapping_i32_add_assignment_success
+            (grind (is-layout))
+            (grind (is-layout))
+            (grind (is-only, parameters))
+            (grind (is-only, variables))
+            (grind (is-only, result))
+            (grind (is-only, body-count))
+            left right left-zero right-zero assign-rest
+            (grind (is-only, assign-read))
+            (grind (is-only, return-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡
+                [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B ] =
+            grind (known.in_ok-emit_function_body.is, success) in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is))
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
       ]))
 
 pub compile_module-returns-clause-direct_call {𝓁} :
@@ -1650,14 +1691,14 @@ module_bytes-loop-definition-preserved known =
           type-entries-step known.loop-definition.types
             (length known.in-Some.field-0.0.now.function.now.parameters)
             (parameter-counts known.borrow-next.new.left)))),
-    grind)
+    grind, grind)
 
 pub module_bytes-loop-index-init {𝓁} :
   module_bytes-loop-index-init-goal {𝓁}
 unfolding index-entries
 module_bytes-loop-index-init known =
   ((omega, grind (known.push_u32-4.ensures.written, known.new-functions.ensures.value, append-nil)),
-    grind)
+    grind, grind)
 
 pub module_bytes-loop-index-preserved {𝓁} :
   module_bytes-loop-index-preserved-goal {𝓁}
@@ -1666,7 +1707,7 @@ module_bytes-loop-index-preserved known =
       grind (known.loop-index.invariant.0, known.push_u32-5.ensures.written,
         index-entries-snoc 0 known.loop-index.index, append_assoc, known.loop-index-test.is,
         known.ranges.function_count)),
-    grind)
+    grind, grind)
 
 pub module_bytes-loop-export_definition-preserved {𝓁} :
   module_bytes-loop-export_definition-preserved-goal {𝓁}
@@ -1687,7 +1728,7 @@ module_bytes-loop-export_definition-preserved known =
             (export-names known.borrow-next-3.new)
             (sym known.is_some.ensures.value ∙ way.if-is_some.is))
     ],
-    grind)
+    grind, grind)
 
 pub module_bytes-loop-index-2-preserved {𝓁} :
   module_bytes-loop-index-2-preserved-goal {𝓁}
@@ -1712,7 +1753,7 @@ module_bytes-loop-index-2-preserved known =
           (rw step.0.lower
             (names-utf8-unnamed known.in-Some-next-3.field-0.1.now.export_name
               (export-names known.borrow-next-4.new.source) known.in-None-export_name.is names))),
-    grind)
+    grind, grind)
 
 pub module_bytes-loop-index-2-preserved-2 {𝓁} :
   module_bytes-loop-index-2-preserved-2-goal {𝓁}
@@ -1743,7 +1784,7 @@ module_bytes-loop-index-2-preserved-2 known =
             (names-utf8-named known.in-Some-next-3.field-0.1.now.export_name
               known.in-Some-export_name.field-0 (export-names known.borrow-next-4.new.source)
               known.in-Some-export_name.is known.as_bytes.ensures.is_utf8 names))),
-    grind)
+    grind, grind)
 
 pub module_bytes-loop-body-preserved {𝓁} :
   module_bytes-loop-body-preserved-goal {𝓁}
@@ -1756,7 +1797,7 @@ module_bytes-loop-body-preserved known =
       known.push_bytes-2.ensures.value,
       code-entries-step known.loop-body.code known.in-Some-next-4.field-0.now
         known.borrow-next-5.new),
-    grind, grind, grind)
+    grind, grind, grind, grind)
 
 pub module_bytes-returns-clause-general {𝓁} :
   module_bytes-returns-clause-general-goal {𝓁}
@@ -1848,3 +1889,68 @@ module_bytes-returns-clause-direct_call_one_byte_negative known = grind
 pub module_bytes-returns-in_err-write_section-clause-direct_call {𝓁} :
   module_bytes-returns-in_err-write_section-clause-direct_call-goal {𝓁}
 module_bytes-returns-in_err-write_section-clause-direct_call known = grind
+
+pub module_bytes-returns-clause-assignment_return {𝓁} :
+  module_bytes-returns-clause-assignment_return-goal {𝓁}
+module_bytes-returns-clause-assignment_return known = grind
+
+pub module_bytes-returns-in_err-write_section-clause-assignment_return {𝓁} :
+  module_bytes-returns-in_err-write_section-clause-assignment_return-goal {𝓁}
+module_bytes-returns-in_err-write_section-clause-assignment_return known = grind
+
+pub compile_module-returns-in_err-validate_function-clause-assignment_return {𝓁} :
+  compile_module-returns-in_err-validate_function-clause-assignment_return-goal {𝓁}
+compile_module-returns-in_err-validate_function-clause-assignment_return known
+    only length-one only-at export generics-count generics-terms result entry
+    parameters variables body-count left right left-zero right-zero assign-rest assign-read
+    return-read =
+  let before = known.loop-definition.invariant.2 only length-one only-at generics-count
+      generics-terms result entry parameters variables in
+  grind (before, known.next.ensures.value.lower,
+    known.validate_function.ensures.one_i32_local)
+
+pub compile_module-returns-in_err-emit_function_body-clause-assignment_return {𝓁} :
+  compile_module-returns-in_err-emit_function_body-clause-assignment_return-goal {𝓁}
+compile_module-returns-in_err-emit_function_body-clause-assignment_return known
+    only length-one only-at export generics-count generics-terms result entry
+    parameters variables body-count left right left-zero right-zero assign-rest assign-read
+    return-read =
+  let layouts = known.loop-definition.invariant.2 only length-one only-at generics-count
+      generics-terms result entry parameters variables in
+  let before = known.loop-definition-2.invariant.2 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count left right left-zero
+      right-zero assign-rest assign-read return-read in
+  let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+  elim before [
+    | inl state ↦
+      let is-only : known.in-Some-next.field-0.0.now ≡ only =
+        grind (state.0, zip-step.0.lower) in
+      let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+        grind (state.1, zip-step.1.lower) in
+      let success = known.emit_function_body.ensures.wrapping_i32_add_assignment_success
+        (grind (is-layout))
+        (grind (is-layout))
+        (grind (is-only, parameters))
+        (grind (is-only, variables))
+        (grind (is-only, result))
+        (grind (is-only, body-count))
+        left right left-zero right-zero assign-rest
+        (grind (is-only, assign-read))
+        (grind (is-only, return-read)) in
+      absurd (grind (known.in_err-emit_function_body.is, success))
+    | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+  ]
+
+pub compile_module-returns-clause-assignment_return {𝓁} :
+  compile_module-returns-clause-assignment_return-goal {𝓁}
+compile_module-returns-clause-assignment_return known
+    only length-one only-at export generics-count generics-terms result entry
+    parameters variables body-count left right left-zero right-zero assign-rest assign-read
+    return-read =
+  let layouts = known.loop-definition.invariant.2 only length-one only-at generics-count
+      generics-terms result entry parameters variables in
+  let bodies = known.loop-definition-2.invariant.2 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count left right left-zero
+      right-zero assign-rest assign-read return-read in
+  grind (layouts, bodies, known.next.ensures.value.lower, known.next-2.ensures.value,
+    known.module_bytes.ensures.assignment_return)

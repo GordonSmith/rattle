@@ -13,11 +13,12 @@ from WasmModel.Decode use
     read-signed, read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32,
     reads-one-byte-negative-s32, reads-one-byte-u32,
     reads-three-byte-u32, reads-two-byte-u32, splits-off-prefix, wasm-header
-from WasmModel.Machine use Check, accepted, i32-ty, local-get, local-set, push-i32
+from WasmModel.Machine use Check, accepted, i32-binary, i32-ty, local-get, local-set, push-i32
 from WasmModel.Module use
     Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
-    function-declaration, function-export, function-type, wasm-module
-from WasmModel.Scalar use normalize, w32
+    function-declaration, function-export, function-type, wasm-module,
+    wrapping-add-assignment-return-module
+from WasmModel.Scalar use add-op, normalize, w32
 from backend.DirectCallBytes use direct-call-bytes, direct-call-prefix, direct-call-suffix
 from backend.ModuleBytes use
     code-entries, code-payload, export-count, export-entries, export-payload, function-payload,
@@ -647,3 +648,38 @@ decodes-function-of-200-parameters =
     decodes-module-bytes 1 [ 200 ] [ some [ 102 ] ] [ [ 0, 32, 199, 1, 11 ] ]
       [ last-parameter-code ] refl refl refl grind (grind, tt) (grind, last-parameter-facts.0, tt)
       (grind, last-parameter-facts.1, tt) grind grind grind grind last-parameter-facts.2
+
+pub assignment-return-code : Code
+assignment-return-code =
+    function-code [ i32-ty ]
+      (sequence-cons (basic (local-get 0))
+        (sequence-cons (basic (local-get 0))
+          (sequence-cons (basic (i32-binary add-op))
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end)))))
+
+pub assignment-return-module-facts :
+    (is-utf8 [ 109, 97, 105, 110 ] ≡ true)
+    × (decode-code [ 1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11 ]
+        ≡ accepted assignment-return-code)
+    × (all-bytes (module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+        [ [ 1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11 ] ]) ≡ true)
+unfolding decode-module assignment-return-code module-bytes section-bytes type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+assignment-return-module-facts = (refl, refl, refl)
+
+pub decodes-assignment-return-module-bytes :
+    decode-module (module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+        [ [ 1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11 ] ])
+      ≡ accepted wrapping-add-assignment-return-module
+unfolding type-payload function-payload export-payload code-payload u32-bytes type-entries
+    index-entries export-count export-entries code-entries replicate function-types declared-from
+    exports-from assignment-return-code wrapping-add-assignment-return-module
+decodes-assignment-return-module-bytes =
+    decodes-module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+      [ [ 1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11 ] ]
+      [ assignment-return-code ] refl refl refl grind (grind, tt)
+      (grind, assignment-return-module-facts.0, tt)
+      (grind, assignment-return-module-facts.1, tt)
+      grind grind grind grind assignment-return-module-facts.2
