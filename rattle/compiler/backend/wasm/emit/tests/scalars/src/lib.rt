@@ -70,7 +70,48 @@ pub fn negate(a: i32) -> i32 {
     a.wrapping_neg()
 }
 
+pub fn unsigned_divide(a: u32, b: u32) -> u32
+    requires { b ≢ 0 }
+{
+    a / b
+}
+
+pub fn bit_mix(a: u32, b: u32) -> u32 {
+    (a & b) | (a ^ b)
+}
+
+pub fn unsigned_ge(a: u32, b: u32) -> bool {
+    a >= b
+}
+
+pub fn signed_shift(a: i32, k: u32) -> i32 {
+    a.wrapping_shr(k)
+}
+
+pub fn nested_exit(outer: u32, inner: u32) -> u32 {
+    let mut result: u32 = 0;
+    let mut i: u32 = 0;
+    'outer: while i < outer {
+        let mut j: u32 = 0;
+        while j < inner {
+            if j == 2 {
+                break 'outer;
+            }
+            result = result.wrapping_add(1);
+            j += 1;
+        }
+        i += 1;
+    }
+    result
+}
+
 /// Wasm has an `i64`, but the backend doesn't use it yet, so it rejects this.
 pub fn widen(n: u32) -> u64 {
     n as u64
 }
+
+pub fn narrow(n: u8) -> u8 {
+    n
+}
+
+pub fn unit() {}

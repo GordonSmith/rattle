@@ -174,7 +174,7 @@ implemented, not that the full compiler-correctness goal is proved.
    `//compiler/backend/runtime/tests:runtime_example_run` and
    `//compiler/backend/runtime/tests:linked_test`, plus
    `//compiler/backend/codegen/optimizing/x86/assemble:x64_assemble_test`,
-   pass (re-run; Bazel reported cached passes). The recorded
+   passed uncached in the latest run. The recorded
    `//examples/math:libarith.so` target is not present in this checkout: Bazel
    cannot resolve `examples/math` as a package, and repository search finds no
    `libarith` or `math_core` target/source references. Thus the earlier
@@ -184,17 +184,20 @@ implemented, not that the full compiler-correctness goal is proved.
    Real Rattle source now runs in an independent engine:
    `//compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test` (manual; needs
    wabt) proves the `scalars` crate, makes its MIR with `listing mir`, emits one
-   module exporting 13 functions (constant, wrapping add through core's
+   module exporting 18 functions (constant, wrapping add through core's
    `i32::wrapping_add`, a direct call, if/else, match → switch, bool `%`, strict
    `+` under `requires`, a `while` loop, signed `/` and `%`, `wrapping_shl`,
-   `cast_unsigned`, `wrapping_neg`), validates it with `wasm-validate`, runs 28
-   calls with `wasm-interp`, including i32 extrema, `MIN / 2`, negative
-   remainders and shift counts above 31, and diffs them against both a native
-   Rattle program making the same calls and hand-written results. It also
-   checks that `widen` (a `u64` result), a module containing it, and a missing
-   function are refused with no module. A changed expected value and a changed
-   native call each made the test fail. The `.wast` reference-interpreter
-   harness is still blocked on OCaml, dune and Menhir.
+   `cast_unsigned`, `wrapping_neg`, unsigned division and comparison, bitwise
+   operations, signed right shift, and a labeled exit from a nested loop),
+   validates it with `wasm-validate`, runs 40 calls with `wasm-interp`, including
+   i32 extrema, `MIN / 2`, negative remainders, shift counts above 31, and
+   nested-loop exit paths, and diffs them against both a native Rattle program
+   making the same calls and hand-written results. It also checks that `widen`
+   (a `u64` result), `narrow` (u8 parameters/results), `unit` (a unit result), a
+   module containing an unsupported function, and a missing function are
+   refused with no module. A changed expected value and a changed native call
+   each made the test fail. The `.wast` reference-interpreter harness is still
+   blocked on OCaml, dune and Menhir.
    Compile a real Rattle source program through the target, execute its output
    in an independent Wasm engine, run the relevant reference tests and native
    regressions, and verify unsupported cases fail explicitly.
@@ -375,6 +378,17 @@ Primary references:
 - Run targeted existing compiler tests and native JNI regression checks.
 - Publish fork commits before updating the parent submodule pin. Preserve the
   independent wit-bindgen staged changes and avoid unrelated cleanup.
+
+The source-to-Wasm differential test currently covers the supported i32/u32
+profile's wrapping arithmetic, strict addition under its precondition, signed
+and unsigned division/comparison, bitwise operations, shifts, one
+same-width signedness conversion, boolean results, direct calls, branches,
+loops and nested exits. It explicitly rejects u8, u64 and unit-return
+functions. Saturating casts, a broader conversion matrix, an AnTT-model
+differential run, narrow-width normalization, module validity beyond the
+independent engine's validator, and a pinned Core 3.0 reference-interpreter run
+remain open; the present results are not a complete supported-profile
+verification.
 
 ## Deferred expansion
 

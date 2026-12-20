@@ -47,6 +47,22 @@ fn main() -> ExitCode {
     call(&mut lines, "reinterpret", &[4294967295], scalars::reinterpret(-1));
     call(&mut lines, "negate", &[2147483648], scalars::negate(i32::MIN) as u32);
     call(&mut lines, "negate", &[5], scalars::negate(5) as u32);
+    call(&mut lines, "unsigned_divide", &[10, 3], scalars::unsigned_divide(10, 3));
+    call(
+        &mut lines,
+        "unsigned_divide",
+        &[4294967295, 3],
+        scalars::unsigned_divide(u32::MAX, 3),
+    );
+    call(&mut lines, "bit_mix", &[240, 204], scalars::bit_mix(240, 204));
+    call(&mut lines, "unsigned_ge", &[4294967295, 7], scalars::unsigned_ge(u32::MAX, 7) as u32);
+    call(&mut lines, "unsigned_ge", &[7, 4294967295], scalars::unsigned_ge(7, u32::MAX) as u32);
+    call(&mut lines, "signed_shift", &[4294967288, 1], scalars::signed_shift(-8, 1) as u32);
+    call(&mut lines, "signed_shift", &[4294967295, 32], scalars::signed_shift(-1, 32) as u32);
+    call(&mut lines, "nested_exit", &[0, 5], scalars::nested_exit(0, 5));
+    call(&mut lines, "nested_exit", &[2, 2], scalars::nested_exit(2, 2));
+    call(&mut lines, "nested_exit", &[4, 5], scalars::nested_exit(4, 5));
+    call(&mut lines, "nested_exit", &[1, 0], scalars::nested_exit(1, 0));
     match std::io::stdout().write_all(lines.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,

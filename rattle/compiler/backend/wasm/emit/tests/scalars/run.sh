@@ -17,7 +17,8 @@ library=$(sed -n 's|=library/.*||p' "$CRATES" | paste -sd,)
 "$LISTING" mir --threads 8 --library-crates "$library" "${crates[@]}" < "$out/sources" > "$out/mir"
 
 "$EMIT" "$CRATE" answer add twice larger grade is_even increment sum_to halve remainder shift \
-  reinterpret negate < "$out/mir" > "$out/module.wasm"
+  reinterpret negate unsigned_divide bit_mix unsigned_ge signed_shift nested_exit \
+  < "$out/mir" > "$out/module.wasm"
 wasm-validate "$out/module.wasm"
 
 run() {
@@ -47,6 +48,17 @@ run() {
   run reinterpret 4294967295
   run negate 2147483648
   run negate 5
+  run unsigned_divide 10 3
+  run unsigned_divide 4294967295 3
+  run bit_mix 240 204
+  run unsigned_ge 4294967295 7
+  run unsigned_ge 7 4294967295
+  run signed_shift 4294967288 1
+  run signed_shift 4294967295 32
+  run nested_exit 0 5
+  run nested_exit 2 2
+  run nested_exit 4 5
+  run nested_exit 1 0
 } > "$out/runs"
 "$NATIVE" > "$out/native"
 diff -u "$out/native" "$out/runs"
@@ -79,6 +91,17 @@ shift(i32:3, i32:31) => i32:2147483648
 reinterpret(i32:4294967295) => i32:4294967295
 negate(i32:2147483648) => i32:2147483648
 negate(i32:5) => i32:4294967291
+unsigned_divide(i32:10, i32:3) => i32:3
+unsigned_divide(i32:4294967295, i32:3) => i32:1431655765
+bit_mix(i32:240, i32:204) => i32:252
+unsigned_ge(i32:4294967295, i32:7) => i32:1
+unsigned_ge(i32:7, i32:4294967295) => i32:0
+signed_shift(i32:4294967288, i32:1) => i32:4294967292
+signed_shift(i32:4294967295, i32:32) => i32:4294967295
+nested_exit(i32:0, i32:5) => i32:0
+nested_exit(i32:2, i32:2) => i32:4
+nested_exit(i32:4, i32:5) => i32:2
+nested_exit(i32:1, i32:0) => i32:0
 END
 
 # What the backend doesn't support fails the whole module, and says so.
@@ -90,8 +113,11 @@ refuses() {
     exit 1
   fi
   grep -qxF "$expected" "$out/error" || { cat "$out/error"; exit 1; }
+  [[ ! -s "$out/refused.wasm" ]] || { echo "expected $* to emit no module"; exit 1; }
 }
 refuses "error: the Wasm backend can't compile these 1 functions: UnsupportedMir" widen
 refuses "error: the Wasm backend can't compile these 2 functions: UnsupportedMir" answer widen
+refuses "error: the Wasm backend can't compile these 1 functions: UnsupportedMir" narrow
+refuses "error: the Wasm backend can't compile these 1 functions: UnsupportedMir" unit
 refuses "error: the MIR has no function \`$CRATE::missing\`" missing
 echo "passed"

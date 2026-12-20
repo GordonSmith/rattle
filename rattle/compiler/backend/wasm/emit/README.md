@@ -11,7 +11,8 @@ bazel-bin/compiler/backend/wasm/emit/wasm_emit CRATE NAME.. < crate.mir > crate.
 ```
 
 Each `NAME` is a function at the root of `CRATE`, and is exported under that
-name. The functions they call directly are compiled too, and not exported.
+name. The functions they call, directly or transitively, are compiled too, and
+not exported.
 If the backend can't compile any of them, `wasm_emit` writes no module and
 fails, with each function's error.
 
@@ -31,11 +32,13 @@ function if one isn't there.
 
 `wasm_test` in [defs.bzl](defs.bzl) runs a script with the sources of a crate,
 `listing`, `wasm_emit` and a native program. [tests/scalars](tests/scalars) makes
-a module of its functions, validates it, and runs each one in wabt's
-`wasm-interp`, another implementation of Wasm. The results have to match those
-of the same calls in native code, and those written in the script. It also
-checks that a function the backend doesn't support, or one that isn't there,
-fails. It needs wabt on the `PATH`, so it's `manual`:
+a module of 18 functions, validates it, and runs 40 calls in wabt's
+`wasm-interp`, another implementation of Wasm. The supported examples cover
+arithmetic, signedness, bitwise operations, shifts, branches, direct calls,
+loops and nested exits. Each result must match both the same call in native
+Rattle and the script's expected output. It also checks that u8, u64 and unit
+functions, a module containing an unsupported function, and a missing function
+fail without writing a module. It needs wabt on the `PATH`, so it's `manual`:
 
 ```sh
 bazelisk test //compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test
