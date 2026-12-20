@@ -349,12 +349,31 @@ implemented, not that the full compiler-correctness goal is proved.
    changes found on real MIR: non-empty generic terms (core's methods) are
    accepted, since all their uses are rejected; strict add/sub/mul lower like
    wrapping, since an out-of-range strict result is MIR undefined behaviour that
-   proved code rules out. Saturating arithmetic stays rejected. **Blocked:** main
-   CLI and `rattle_library` target selection need a rebuilt
-   `//compiler/cli/rattle:rattle` (whole-program proof, `proof_megabytes = 21500`,
-   hours) that replaces `build/rattle` and invalidates every cache. The earlier
-   attempt failed on effect and panic obligations. `wasm_emit` itself is
-   `proved = False`, like other drivers.
+   proved code rules out. Saturating arithmetic stays rejected. `rattle_library`
+   now accepts `wasm_exports` and adds a `NAME.wasm` target without changing the
+   native target or its defaults; the target makes MIR with `listing` and
+   invokes `wasm_emit`. The scalar end-to-end test consumes this target.
+   **Still blocked:** adding target selection to the main `rattle` CLI requires
+   rebuilding `//compiler/cli/rattle:rattle` (whole-program proof,
+   `proof_megabytes = 21500`, hours). The earlier CLI integration attempt failed
+   on effect and panic obligations. A baseline build also reported existing
+   proof failures in recursion/pass, lower, codegen/baseline,
+   optimizing/lowering, quick-specialize and optimize before reaching the CLI;
+   those included `TakesStatement` answers treating a product of facts as one
+   equation and an unresolved `_` in an optimizing/lowering answer. The
+   requested incremental rebuild `./bootstrap.sh build/rattle` completed from
+   the existing compiler; stages 4 and 5 were byte-for-byte identical. A
+   post-rebuild attempt to build `//compiler/cli/rattle:rattle` again failed in
+   `recursion/pass` before reaching the CLI obligations: the answer at
+   `compiler/backend/passes/recursion/pass/proofs/Answers/Owed.antt:63` treats
+   `known.next.ensures.value.lower` as one equation, but it now contains a
+   product with `TakesStatement` and `ReadsNext`. The attempt was stopped after
+   that proof failure surfaced; the proof gate remains enabled. `wasm_emit`
+   itself is `proved = False`, like other drivers.
+   **Rebuild note:** when recompiling the Rattle compiler, rebuild from the
+   latest existing compiler with `./bootstrap.sh build/rattle` (run from
+   `rattle/`, about 45 minutes), not a complete bootstrap from AnTT
+   (`./bootstrap.sh` with no argument, four to six hours).
 6. **Then — verify end to end.** The targeted native runtime tests
    `//compiler/backend/runtime/tests:runtime_example_run` and
    `//compiler/backend/runtime/tests:linked_test`, plus
@@ -368,7 +387,9 @@ implemented, not that the full compiler-correctness goal is proved.
    regression remains pending until the intended target is available.
    Real Rattle source now runs in an independent engine:
    `//compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test` (manual; needs
-   wabt) proves the `scalars` crate, makes its MIR with `listing mir`, emits one
+   wabt) proves the `scalars` crate and consumes its `scalars.wasm` target,
+   generated from source by `listing mir` and `wasm_emit`. The target built
+   successfully, and the end-to-end test passed uncached. It validates one
    module exporting 18 functions (constant, wrapping add through core's
    `i32::wrapping_add`, a direct call, if/else, match → switch, bool `%`, strict
    `+` under `requires`, a `while` loop, signed `/` and `%`, `wrapping_shl`,

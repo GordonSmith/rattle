@@ -28,13 +28,33 @@ function if one isn't there.
 
 `wasm_emit` isn't proved, while the backend it calls is.
 
+## Building a Wasm target
+
+Pass `wasm_exports` to `rattle_library` to add a sibling `NAME.wasm` target,
+without changing the library's native target or its defaults:
+
+```starlark
+rattle_library(
+    name = "scalars",
+    wasm_exports = ["answer", "increment"],
+)
+```
+
+Build it with `bazelisk build //PACKAGE:scalars.wasm`. The target makes MIR
+from the crate's sources with `listing`, then passes that MIR to `wasm_emit`.
+Only the named root functions are exported. The driver is unproved, and this
+target does not prove that the Wasm module preserves the source program's
+behavior; the remaining refinement-proof gap is recorded in
+[WASM_BACKEND_PLAN.md](../../../../../WASM_BACKEND_PLAN.md).
+
 ## Tests
 
 `wasm_test` in [defs.bzl](defs.bzl) runs a script with the sources of a crate,
 `listing`, `wasm_emit`, a native program, [calls.mjs](calls.mjs),
 [model.mjs](model.mjs), `antt` and the
 [AnTT Wasm model](../../../../../wasm-model). [tests/scalars](tests/scalars)
-makes a module of 18 functions, validates it, checks that it exports just those
+uses its `scalars.wasm` target, makes a module of 18 functions, validates it,
+checks that it exports just those
 functions, in order, and runs 44 calls in two other implementations of Wasm:
 wabt's `wasm-interp`, and V8 in Node, through `calls.mjs`. The supported
 examples cover arithmetic, signedness, bitwise operations, shifts, branches,

@@ -6,6 +6,26 @@ load("//compiler/backend/wasm/emit:defs.bzl", "wasm_test")
 
 rattle_library(
     name = "scalars",
+    wasm_exports = [
+        "answer",
+        "add",
+        "twice",
+        "larger",
+        "grade",
+        "is_even",
+        "increment",
+        "sum_to",
+        "halve",
+        "remainder",
+        "shift",
+        "reinterpret",
+        "negate",
+        "unsigned_divide",
+        "bit_mix",
+        "unsigned_ge",
+        "signed_shift",
+        "nested_exit",
+    ],
 )
 
 # It compares Wasm with native code, and needs wabt's tools and Node on the PATH.
@@ -13,6 +33,7 @@ wasm_test(
     name = "scalars_wasm_test",
     size = "small",
     crate = ":scalars",
+    module = ":scalars.wasm",
     native = "//compiler/backend/wasm/emit/tests/scalars/native",
     script = "run.sh",
     tags = ["manual"],

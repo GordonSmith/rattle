@@ -43,6 +43,81 @@ CrateInfo = provider(
     },
 )
 
+WasmSourcesInfo = provider(
+    doc = "A crate and all the crates below it, with their sources.",
+    fields = {
+        "files": "A depset of their source Files.",
+        "words": "A depset with NAME=ROOT,DEPENDENCY.. for each, with dependencies first.",
+    },
+)
+
+def _gather_wasm_sources_impl(target, ctx):
+    deps = ctx.rule.attr.deps
+    word = ",".join(["%s=%s" % (target.label.name, ctx.rule.file.root.short_path)] + [dep.label.name for dep in deps])
+    return WasmSourcesInfo(
+        files = depset([ctx.rule.file.root] + ctx.rule.files.srcs, transitive = [dep[WasmSourcesInfo].files for dep in deps]),
+        words = depset([word], transitive = [dep[WasmSourcesInfo].words for dep in deps], order = "postorder"),
+    )
+
+wasm_sources_aspect = aspect(implementation = _gather_wasm_sources_impl, attr_aspects = ["deps"])
+
+def _wasm_output_impl(ctx):
+    info = ctx.attr.crate[WasmSourcesInfo]
+    crates = ctx.actions.declare_file(ctx.label.name + ".crates")
+    exports = ctx.actions.declare_file(ctx.label.name + ".exports")
+    paths = ctx.actions.declare_file(ctx.label.name + ".paths")
+    module = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.write(crates, "\n".join(info.words.to_list()) + "\n")
+    ctx.actions.write(exports, "\n".join(ctx.attr.exports) + "\n")
+    ctx.actions.write(paths, "\n".join([source.path for source in info.files.to_list()]) + "\n")
+
+    ctx.actions.run_shell(
+        command = """\
+set -euo pipefail
+listing="$1"
+emit="$2"
+crate="$3"
+crates_file="$4"
+exports_file="$5"
+paths_file="$6"
+module="$7"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mapfile -t crates < "$crates_file"
+mapfile -t exports < "$exports_file"
+library=$(sed -n 's|=library/.*||p' "$crates_file" | paste -sd,)
+tar c --format=ustar --dereference --hard-dereference -T "$paths_file" > "$tmp/sources"
+"$listing" mir --threads 8 --library-crates "$library" "${crates[@]}" < "$tmp/sources" > "$tmp/mir"
+"$emit" "$crate" "${exports[@]}" < "$tmp/mir" > "$module"
+""",
+        arguments = [
+            ctx.executable._listing.path,
+            ctx.executable._emit.path,
+            ctx.attr.crate.label.name,
+            crates.path,
+            exports.path,
+            paths.path,
+            module.path,
+        ],
+        inputs = depset([crates, exports, paths], transitive = [info.files]),
+        tools = [
+            ctx.attr._listing[DefaultInfo].files_to_run,
+            ctx.attr._emit[DefaultInfo].files_to_run,
+        ],
+        outputs = [module],
+    )
+    return [DefaultInfo(files = depset([module]))]
+
+_wasm_output = rule(
+    implementation = _wasm_output_impl,
+    attrs = {
+        "crate": attr.label(aspects = [wasm_sources_aspect], mandatory = True, providers = [CrateInfo]),
+        "exports": attr.string_list(mandatory = True),
+        "_emit": attr.label(default = Label("//compiler/backend/wasm/emit:wasm_emit"), cfg = "exec", executable = True),
+        "_listing": attr.label(default = Label("//compiler/cli/listing"), cfg = "exec", executable = True),
+    },
+)
+
 # This leaves the amount to the compiler.
 _DEFAULT_FUEL = -1
 
@@ -447,18 +522,21 @@ def _sizes(stack_size, table_space, foreign_stack):
         "table_space": str(table_space) if table_space else None,
     }
 
-def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], **kwargs):
+def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core = True, test_deps = [], unproved_tests = [], wasm_exports = [], **kwargs):
     """A crate that others can depend on, made of its package's src/, specs/, lemmas/ and proofs/.
 
     A crate with `extern` blocks gives the libraries that define their items, in `cc_deps` or `rust_deps`.
     An empty list is enough for libc, and for a `rust_path` in `std`.
 
     `test_deps` has the crates that only its tests name, and `unproved_tests` is like `unproved`, for modules that only tests have.
+    `wasm_exports` adds a `NAME.wasm` target that compiles those root functions to WebAssembly.
     """
     _export_files(name)
     attributes = _defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs
     _add_dev(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
+    if wasm_exports:
+        _wasm_output(name = name + ".wasm", crate = ":" + name, exports = wasm_exports)
 
 def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = [], stack_size = 0, table_space = 0, foreign_stack = 0, test_deps = [], unproved_tests = [], **kwargs):
     """A crate with a `main`, linked into a Linux executable.

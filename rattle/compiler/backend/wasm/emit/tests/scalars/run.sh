@@ -8,20 +8,23 @@
 # model has to finish each call with the native program's result.
 set -euo pipefail
 CRATE={crate} CRATES={crates} PATHS={paths} LISTING={listing} EMIT={emit} NATIVE={native} CALLS={calls}
-ANTT=$PWD/{antt} LAY_OUT={lay_out} LAYOUT=({layout}) MODEL={model} TRANSLATE={translate}
+MODULE={module} ANTT=$PWD/{antt} LAY_OUT={lay_out} LAYOUT=({layout}) MODEL={model} TRANSLATE={translate}
 out=$TEST_TMPDIR
 for tool in wasm-interp wasm-validate wasm-objdump node; do
   command -v "$tool" > /dev/null || { echo "this test needs $tool on the PATH"; exit 1; }
 done
 
+exports=(answer add twice larger grade is_even increment sum_to halve remainder shift reinterpret negate
+  unsigned_divide bit_mix unsigned_ge signed_shift nested_exit)
 tar c --format=ustar --dereference --hard-dereference -T "$PATHS" > "$out/sources"
 mapfile -t crates < "$CRATES"
 library=$(sed -n 's|=library/.*||p' "$CRATES" | paste -sd,)
 "$LISTING" mir --threads 8 --library-crates "$library" "${crates[@]}" < "$out/sources" > "$out/mir"
-
-exports=(answer add twice larger grade is_even increment sum_to halve remainder shift reinterpret negate
-  unsigned_divide bit_mix unsigned_ge signed_shift nested_exit)
-"$EMIT" "$CRATE" "${exports[@]}" < "$out/mir" > "$out/module.wasm"
+if [[ -n "$MODULE" ]]; then
+  cp "$MODULE" "$out/module.wasm"
+else
+  "$EMIT" "$CRATE" "${exports[@]}" < "$out/mir" > "$out/module.wasm"
+fi
 wasm-validate "$out/module.wasm"
 
 # The named functions are the module's first functions, exported in order. What they call isn't exported.
