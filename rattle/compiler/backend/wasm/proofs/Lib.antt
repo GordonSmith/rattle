@@ -221,7 +221,9 @@ from WasmModel.Decode use
   decodes-wrapping-i32-sub-assignment-return-code
 from WasmModel.Decode use decodes-wrapping-i32-mul-assignment
 from Rattle.wasm.crate.needs use emit_call_instruction-returns-goal
-from Rattle.wasm.crate.needs use emit_call-returns-2-clause-direct-goal
+from Rattle.wasm.crate.needs use
+  emit_call-returns-2-clause-direct-goal,
+  emit_call-returns-2-clause-first_i32_copy_argument-goal
 from Rattle.wasm.crate.needs use
   find_function_index-returns-then-to_bits-to_bits-clause-first-goal,
   find_function_index-returns-clause-first-goal
@@ -2752,6 +2754,26 @@ emit_call-returns-2-clause-direct known is-success operands-empty definitions-sm
       known.loop-parameters, is-success, operands-empty, definitions-small, local-small) in
   (index, (index-bound, id,
     (callee-is, definition, (entry-is, (definition-id, code-is)))))
+
+pub emit_call-returns-2-clause-first_i32_copy_argument {𝓁} :
+  emit_call-returns-2-clause-first_i32_copy_argument-goal {𝓁}
+emit_call-returns-2-clause-first_i32_copy_argument known is-success operands-one
+    definitions-small local-one local-count-two function-parameters function-variables
+    id callee-is definition entry-is definition-id callee-parameters callee-result =
+  let definition-id-found : definition.id ≡ known.in-Function.field-0 =
+    grind (definition-id, callee-is, known.in-Function.is) in
+  let index-zero : known.in-Ok.field-0 ≡ 0 =
+    grind (known.find_function_index.ensures.first definition entry-is definition-id-found,
+      known.in-Some.is, known.in-Ok.is) in
+  let index-small : known.in-Ok.field-0 < 128 = omega (index-zero) in
+  let local-small : known.args.local < 128 = omega (local-one) in
+  let code-is :
+      known.args.code.new ≡ known.args.code.old ++ [ 0x20, 0, 0x10, 0, 0x21, 1 ] =
+    grind (known.emit_call_instruction.ensures.value index-small local-small,
+      known.loop-parameters, is-success, operands-one, definitions-small,
+      local-one, local-count-two, function-parameters, function-variables,
+      callee-parameters, callee-result, append_assoc) in
+  code-is
 
 pub find_function_index-returns-then-to_bits-to_bits-clause-first {𝓁} :
   find_function_index-returns-then-to_bits-to_bits-clause-first-goal {𝓁}

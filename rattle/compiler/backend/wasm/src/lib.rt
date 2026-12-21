@@ -2606,6 +2606,32 @@ fn emit_function_body(
         → definition.function.now.result ≡ Ty_.Int IntTy_.I32
         → result ≡ Ok [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
     }
+    ensures direct_i32_call_success {
+        variable_count ≡ 1
+        → local_count ≡ 2
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → length definitions.now < 128
+        → (id : ℕ)
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 1 (FunctionRef_variants.Function id [])
+              [ Operand_.Copy 0 ])
+            function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 1))
+            call-rest []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → definition.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → result ≡ Ok [
+            1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B
+          ]
+    }
     ensures constant_i32_conditional_return_decodes {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -3026,6 +3052,23 @@ fn emit_call(
         → get_elem? definitions.now 0 ≡ Some definition
         → definition.id ≡ id
         → code.new ≡ code.old ++ [ 0x10, 0, 0x21, local ]
+    }
+    ensures first_i32_copy_argument {
+        result ≡ Ok tt
+        → operands ≡ [ Operand_.Copy 0 ]
+        → length definitions.now < 128
+        → local ≡ 1
+        → local_count ≡ 2
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → (id : ℕ)
+        → callee ≡ FunctionRef_variants.Function id []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → definition.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → code.new ≡ code.old ++ [ 0x20, 0, 0x10, 0, 0x21, 1 ]
     }
 {
     let (id, generic_arguments) = match callee {

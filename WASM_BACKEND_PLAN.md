@@ -643,6 +643,11 @@ implemented, not that the full compiler-correctness goal is proved.
    and validity specialization close those obligations for the copy-only
    function shape. A separate `direct_call_decodes` contract proves that the
    narrow direct-call emitter output decodes as the corresponding model code.
+   `emit_call` now also proves exact bytes for a one-i32-argument copied-local
+   call (`local.get 0`, `call 0`, `local.set 0`). This only extends the
+   argument-emission slice: it does not yet prove decoding of the complete
+   argument-bearing function body or establish a general body-decoding
+   invariant.
    `compiled-constant-return-preserves` now composes a compiled-byte decoding
    premise with the source constant-return run, model validation and execution,
    and derives the `ValueRelated` result for every i32 bit pattern from the
@@ -1085,9 +1090,13 @@ implemented, not that the full compiler-correctness goal is proved.
   two-step caller-frame resumption that stores the returned i32. The source and
   module result relation remains an explicit premise; this does not interpret
   `reserve for_frame` or derive the selected callee body from MIR. The backend
-  proof gate passes with this theorem. The model's 785 declarations pass an
-  uncached check with zero rejections or holes, and the model/runtime/scalar
-  regression targets pass.
+  proof gate passes with this theorem, and the model/runtime/scalar regression
+  targets pass.
+  `WasmModel.Writer.bodies-decode-append` now composes body-decoding evidence
+  for concatenated body/code lists. This supports accumulating decoded bodies
+  compositionally, but does not yet prove that `emit_function_body` outputs
+  decode. The uncached model check admits 786 declarations with zero
+  rejections or holes.
   The latest conditional-body extension proves exact complete function-body
   bytes and model decoding for a constant Bool conditional with two
   one-byte constant-i32 return arms followed by a one-byte constant-i32

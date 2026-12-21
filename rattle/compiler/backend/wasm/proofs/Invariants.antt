@@ -1974,6 +1974,15 @@ emit_function_body = record {
         × ((now.args.variable_count ≡ 1 × now.args.function.now.parameters ≡ [])
           → (now.parameters ≡ [] × now.parameter_index ≡ 0 × now.code ≡ [ 1, 1, 0x7F ]))
         × ((now.args.variable_count ≡ 1
+          × now.args.local_count ≡ 2
+          × now.args.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ])
+          → ((now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+                × now.parameter_index ≡ 0
+                × now.code ≡ [ 1, 1, 0x7F ])
+            ⊎ (now.parameters ≡ []
+                × now.parameter_index ≡ 1
+                × now.code ≡ [ 1, 1, 0x7F ])))
+        × ((now.args.variable_count ≡ 1
           × now.args.local_count ≡ 3
           × now.args.function.now.parameters ≡ [
               Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
@@ -2045,6 +2054,36 @@ emit_function_body = record {
                 [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0 ]
             × Reads Grammar.statement
                 (Statement_.Return (Operand_.Copy 0)) now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 2
+        × now.args.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2
+        × length now.args.definitions.now < 128
+        × (id : ℕ)
+        × (call-rest : Bytes)
+        × Reads Grammar.statement
+            (Statement_.Call 1 (FunctionRef_variants.Function id [])
+              [ Operand_.Copy 0 ])
+            now.args.function.now.body.bytes call-rest
+        × Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 1))
+            call-rest []
+        × (definition : _)
+        × get_elem? now.args.definitions.now 0 ≡ Some definition
+        × definition.id ≡ id
+        × definition.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        × definition.function.now.result ≡ Ty_.Int IntTy_.I32)
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 1, 1, 0x7F ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [
+                1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1
+              ]
+            × Reads Grammar.statement
+                (Statement_.Return (Operand_.Copy 1)) now.statements.bytes [])))
       × ((now.args.variable_count ≡ 1
         × now.args.local_count ≡ 3
         × now.args.function.now.parameters ≡ [
@@ -2271,6 +2310,14 @@ emit_call = record {
     × (now.args.operands ≡ []
       → now.parameters-initial ≡ []
       → now.parameters ≡ [] × now.operands ≡ [] × now.code ≡ now.args.code)
+    × (now.args.operands ≡ [ Operand_.Copy 0 ]
+      → now.parameters-initial ≡ [ Ty_.Int IntTy_.I32 ]
+      → ((now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+            × now.operands ≡ [ Operand_.Copy 0 ]
+            × now.code ≡ now.args.code)
+        ⊎ (now.parameters ≡ []
+            × now.operands ≡ []
+            × now.code.old ≡ now.args.code.old ++ [ 0x20, 0 ])))
 }
 
 abbrev pub find_function_index {𝓁} : find_function_index-given {𝓁, _}

@@ -110,6 +110,10 @@ has a checked decoder result for arbitrary one-byte local indices. Both
 nonnegative and negative one-byte i32 constant returns also have checked body
 decoder results. These narrow body-decoding results do not discharge the
 general premise.
+`emit_call` additionally proves exact bytes for the one-i32-argument copied
+local case: `local.get 0`, `call 0`, and `local.set 0`. This extends
+argument-bearing call emission, but does not yet prove that this call body or
+arbitrary call operands decode as part of a complete emitted function body.
 For a constant Bool condition with one constant-i32 return in each arm,
 followed by a top-level constant-i32 return, `emit_function_body` proves the
 exact complete function-body bytes and that the model decodes them as its
@@ -121,6 +125,9 @@ bounds and parser reads are explicit premises. This fixed shape does not
 discharge `bodies_decode` for arbitrary `emit_function_body` or
 `compile_module` output, and does not prove source/Wasm execution
 correspondence for arbitrary conditional bodies.
+`WasmModel.Writer.bodies-decode-append` composes decoding evidence for
+concatenated body/code lists, but it does not prove that the emitter's
+individual function-body outputs decode.
 For this one-function shape, a `compile_module` clause proves the exact module
 bytes, that they decode to the corresponding `written-module`, and that the
 decoded module passes `validate-module`.

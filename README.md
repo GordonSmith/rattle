@@ -20,6 +20,7 @@ This repository contains several major artifacts:
 | [`rattle/`](rattle/README.md) | The Rattle language: its compiler, program logic, standard library and examples |
 | [`antt/`](antt/README.md) | AnTT, the dependent type theory and proof assistant in which contracts and proofs are written |
 | [`x86-model/`](x86-model/README.md) | A formal model of x86 processors and Linux processes, in both Lean and AnTT |
+| [`wasm-model/`](wasm-model/README.md) | An experimental executable AnTT model of an integer-only WebAssembly profile, with validation, execution and binary decoding |
 
 ## Overview
 
@@ -38,6 +39,8 @@ pub fn at(&self, index: usize) -> &T
 Rattle has fully defined formal semantics on its MIR, the compiler's intermediate representation, and a function's contracts are lifted into proof obligations over its MIR. The compiler then lowers MIR into an x86 Linux executable via its verified backends, and each backend has to prove that it preserves the original program's semantics. Because the surface language does not currently have defined semantics, the frontend's compilation of Rattle source to MIR is trusted. 
 
 The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootstrapping). See [the threat model](rattle/docs/THREAT_MODEL.md) for more details.
+
+An experimental [Wasm backend](rattle/compiler/backend/wasm/README.md) also lowers a scalar MIR subset to WebAssembly. Checked contracts and scoped proofs connect emitted bytes to the [Wasm model](wasm-model/README.md), but general MIR-to-Wasm semantic preservation remains unproved.
 
 ## Demos
 
@@ -58,13 +61,19 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 - [Full user-space applications](x86-model/x86-examples/README.md), such as GCC, Python, Java with its JIT, nginx and Doom run. Even Lean runs on the model, where it checks a proof about the model while running on the model.
 - [A verified compiler for a small expression language in Lean](x86-model/x86-demo/README.md), the counterpart of the Rattle one, shows how to prove programs against the model.
 
+### The experimental WebAssembly model
+
+- [An executable integer-only model](wasm-model/README.md) covers `i32`/`i64` operations, traps, locals, structured control, direct calls and exported functions, with typed validation and a binary decoder for its restricted profile.
+- [Compiler-to-model proofs](rattle/compiler/backend/wasm/README.md) connect byte writing and decoding, with validation and execution results for selected emitted module shapes. These are scoped results, not a fully verified Wasm backend.
+- [Official test coverage](wasm-model/TESTS.md#official-test-files) records 1,524 passing assertions across 30 official test files, alongside invalid and malformed module checks and explicit counts of unsupported cases. These comparisons test the model; they do not prove equivalence to the full WebAssembly specification.
+
 ## Getting Started
 
 - To write Rattle programs, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
 - To learn AnTT, read [the primer](antt/docs/primer.md).
 - To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
 - To run binaries on the x86 processor model, follow [its build instructions](x86-model/README.md#building) and look at [the demo applications](x86-model/x86-examples/README.md).
-- To run the experimental Wasm model's official reference tests, follow the [persistent OCaml toolchain setup](wasm-model/README.md#reference-interpreter) and [test commands](wasm-model/TESTS.md#official-reference-interpreter).
+- To check the experimental Wasm model and explore its supported profile, follow [its README](wasm-model/README.md). See [model test coverage](wasm-model/TESTS.md#official-test-files) for running official assertions in the model, or the [OCaml toolchain setup](wasm-model/README.md#reference-interpreter) and [reference-interpreter commands](wasm-model/TESTS.md#official-reference-interpreter) to run the upstream interpreter separately.
 
 ## Security considerations
 
@@ -85,7 +94,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 - **Proving liveness and constant time**: We can prove termination but can't show liveness or security properties around timing or side channels.
 - **Proving FFI**: Calls to C take their declared contract as an axiom, and no theorem covers the resulting executable. Is there a way we can easily compose theorems across languages?
 - **Rattle for kernel development**: Rattle is ideal for high assurance kernel development but needs a freestanding target, model of the hardware, and assembly stubs that don't conform to the calling convention.
-- **More targets**: How should library crates be proven across multiple target architectures and operating systems? We currently only support x86-64 Linux with no glibc.
+- **More targets**: How should library crates be proven across multiple target architectures and operating systems? End-to-end verified compilation currently targets x86-64 Linux with no glibc; the experimental scalar Wasm backend and model do not yet have a general preservation theorem.
 - **Scaling verification**: Rattle currently verifies a single userspace Linux process. How can it scale up to theorems for large distributed systems?
 - **Incremental adoption**: How can we make it easy to incrementally adopt Rattle within an existing Rust crate graph as well as from other language ecosystems, like JavaScript, the JVM, and .NET?
 - **Toolchain and package management**: Rattle currently assumes a monorepo-like setup driven by Bazel and doesn't provide any package registry.

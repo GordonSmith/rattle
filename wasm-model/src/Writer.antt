@@ -158,6 +158,20 @@ bodies-decode (body ∷ bodies) (code ∷ codes) =
     (length body < 4294967296) × (decode-code body ≡ accepted code) × bodies-decode bodies codes
 bodies-decode _ _ = ⊥
 
+pub bodies-decode-append :
+    (left : List (List ℕ)) (left-codes : List Code)
+    (right : List (List ℕ)) (right-codes : List Code)
+    → bodies-decode left left-codes
+    → bodies-decode right right-codes
+    → bodies-decode (left ++ right) (left-codes ++ right-codes)
+bodies-decode-append [] [] right right-codes _ right-decoded = right-decoded
+bodies-decode-append [] (_ ∷ _) right right-codes left-decoded _ = absurd left-decoded
+bodies-decode-append (_ ∷ _) [] right right-codes left-decoded _ = absurd left-decoded
+bodies-decode-append (body ∷ bodies) (code ∷ codes) right right-codes left-decoded
+    right-decoded =
+  (left-decoded.0, left-decoded.1,
+    bodies-decode-append bodies codes right right-codes left-decoded.2 right-decoded)
+
 pub reads-code-entries : (bodies : List (List ℕ)) (codes : List Code) (rest : List ℕ)
     → bodies-decode bodies codes
     → read-items read-code (length bodies) (code-entries bodies ++ rest)
