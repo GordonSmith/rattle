@@ -37,11 +37,25 @@ from Rattle.wasm.specs.DirectCallBytes use
 from backend.ModuleBytes use
   code-entries, code-payload, export-count, export-entries, export-payload, function-payload,
   index-entries, module-bytes, section-bytes, type-entries, type-payload, u32-bytes
-from WasmModel.Decode use all-bytes, one-i32-local-code
-from WasmModel.Module use copy-code-module-validates
+from WasmModel.Decode use
+  all-bytes, decode-code, one-i32-local-code,
+  decodes-i32-constant-return-two-byte-positive-code,
+  decodes-i32-constant-return-three-byte-positive-code,
+  decodes-i32-constant-return-four-byte-positive-code,
+  decodes-i32-constant-return-five-byte-positive-code,
+  decodes-i32-constant-return-negative-code,
+  decodes-i32-constant-return-two-byte-negative-code,
+  decodes-i32-constant-return-three-byte-negative-code,
+  decodes-i32-constant-return-four-byte-negative-code,
+  decodes-i32-constant-return-five-byte-negative-code,
+  decodes-i32-constant-return-code, i32-constant-return-code
+from WasmModel.Machine use accepted
+from WasmModel.Module use
+  copy-code-module-validates, constant-return-module,
+  constant-return-module-validates, constant-return-module-executes
 from WasmModel.Writer use
   all-bytes-of-items, bodies-decode, decodes-written-module, module-in-range
-from WasmModel.Writer use written-module
+from WasmModel.Writer use written-module, written-constant-return-module
 from WasmModel.Writer use
   decodes-assignment-return-literal-bytes,
   decodes-two-parameter-mul-assignment-return-literal-bytes,
@@ -106,11 +120,21 @@ from Rattle.wasm.crate.needs use
   emit_function_body-returns-clause-direct_call_decodes-goal,
   emit_function_body-returns-clause-constant_decodes-goal,
   emit_function_body-returns-clause-constant_one_byte_negative_decodes-goal,
+  emit_function_body-returns-clause-constant_two_byte_positive_decodes-goal,
+  emit_function_body-returns-clause-constant_two_byte_negative_decodes-goal,
+  emit_function_body-returns-clause-constant_three_byte_positive_decodes-goal,
+  emit_function_body-returns-clause-constant_three_byte_negative_decodes-goal,
+  emit_function_body-returns-clause-constant_four_byte_positive_decodes-goal,
+  emit_function_body-returns-clause-constant_four_byte_negative_decodes-goal,
+  emit_function_body-returns-clause-constant_five_byte_positive_decodes-goal,
+  emit_function_body-returns-clause-constant_five_byte_negative_decodes-goal,
   emit_function_body-returns-clause-wrapping_i32_add_assignment_decodes-goal,
   emit_function_body-returns-clause-wrapping_i32_add_assignment-goal,
   emit_function_body-returns-clause-copy_sequence_assignment_return-goal,
   emit_function_body-returns-clause-copy_sequence_assignment_return_decodes-goal,
-  emit_function_body-returns-clause-two_i32_parameter_mul_assignment_decodes-goal
+  emit_function_body-returns-clause-two_i32_parameter_mul_assignment_decodes-goal,
+  emit_function_body-returns-clause-two_i32_parameter_add_assignment_decodes-goal,
+  emit_function_body-returns-clause-two_i32_parameter_sub_assignment_decodes-goal
 from Rattle.wasm.crate.needs use emit_operand-returns-clause-unnamed-12-goal
 from Rattle.wasm.crate.needs use emit_operand-returns-clause-copy_decodes-goal
 from Rattle.wasm.crate.needs use
@@ -150,8 +174,14 @@ from WasmModel.Decode use
   decode-sequence, decodes-one-byte-local-get, decodes-one-byte-local-set,
   decodes-call-assignment-return-code, decodes-wrapping-i32-add-assignment-return-code,
   decodes-i32-constant-return-code, decodes-i32-constant-return-negative-code,
+  decodes-i32-constant-return-two-byte-positive-code,
+  decodes-i32-constant-return-three-byte-positive-code,
+  decodes-i32-constant-return-four-byte-positive-code,
+  decodes-i32-constant-return-five-byte-positive-code,
   decodes-wrapping-i32-sub-assignment,
-  decodes-wrapping-i32-mul-assignment-return-code
+  decodes-wrapping-i32-mul-assignment-return-code,
+  decodes-wrapping-i32-add-local-assignment-return-code,
+  decodes-wrapping-i32-sub-assignment-return-code
 from WasmModel.Decode use decodes-wrapping-i32-mul-assignment
 from Rattle.wasm.crate.needs use emit_call_instruction-returns-goal
 from Rattle.wasm.crate.needs use emit_call-returns-2-clause-direct-goal
@@ -191,6 +221,17 @@ from Rattle.wasm.crate.needs use
   compile_module-returns-clause-direct_call_one_byte_negative-goal,
   compile_module-returns-clause-direct_call_one_byte_negative_decodes-goal,
   compile_module-returns-clause-general-goal,
+  compile_module-returns-clause-constant_return_decodes-goal,
+  compile_module-returns-clause-constant_two_byte_positive_decodes-goal,
+  compile_module-returns-clause-constant_three_byte_positive_decodes-goal,
+  compile_module-returns-clause-constant_four_byte_positive_decodes-goal,
+  compile_module-returns-clause-constant_five_byte_positive_decodes-goal,
+  compile_module-returns-clause-constant_one_byte_negative_decodes-goal,
+  compile_module-returns-clause-constant_two_byte_negative_decodes-goal,
+  compile_module-returns-clause-constant_three_byte_negative_decodes-goal,
+  compile_module-returns-clause-constant_four_byte_negative_decodes-goal,
+  compile_module-returns-clause-constant_five_byte_negative_decodes-goal,
+  compile_module-loop-definition-2-init-goal,
   compile_module-returns-in_err-validate_function-clause-assignment_return-goal,
   compile_module-returns-in_err-emit_function_body-clause-assignment_return-goal,
   compile_module-returns-in_err-emit_function_body-clause-two_parameter_assignment_return-goal,
@@ -222,6 +263,58 @@ pub one-byte-negative-immediate : (byte : ℕ) → 64 ≤ byte → byte < 128
     → modulo (signed (natural 32) (4294967168 + byte)) 128 ≡ byte
 unfolding signed
 one-byte-negative-immediate byte at-least below = grind
+
+pub two-byte-negative-immediate : (n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → modulo (signed (natural 32) (4294967295 - n)) 128 + 128
+        ≡ 128 - suc (n % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 128) 128
+        ≡ 128 - suc (n / 128 % 128)
+unfolding signed
+two-byte-negative-immediate n lower upper = grind
+
+pub three-byte-negative-immediate : (n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → modulo (signed (natural 32) (4294967295 - n)) 128 + 128
+        ≡ 128 - suc (n % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 128) 128 + 128
+        ≡ 128 - suc (n / 128 % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 16384) 128
+        ≡ 128 - suc (n / 16384 % 128)
+unfolding signed
+three-byte-negative-immediate n lower upper = grind
+
+pub four-byte-negative-immediate : (n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → modulo (signed (natural 32) (4294967295 - n)) 128 + 128
+        ≡ 128 - suc (n % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 128) 128 + 128
+        ≡ 128 - suc (n / 128 % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 16384) 128 + 128
+        ≡ 128 - suc (n / 16384 % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 2097152) 128
+        ≡ 128 - suc (n / 2097152 % 128)
+unfolding signed
+four-byte-negative-immediate n lower upper = grind
+
+pub five-byte-negative-immediate : (n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → modulo (signed (natural 32) (4294967295 - n)) 128 + 128
+        ≡ 128 - suc (n % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 128) 128 + 128
+        ≡ 128 - suc (n / 128 % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 16384) 128 + 128
+        ≡ 128 - suc (n / 16384 % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 2097152) 128 + 128
+        ≡ 128 - suc (n / 2097152 % 128) + 128
+      × modulo (floor_div (signed (natural 32) (4294967295 - n)) 268435456) 128
+        ≡ 128 - suc (n / 268435456 % 128)
+unfolding signed
+five-byte-negative-immediate n lower upper = grind
 
 pub emit_i32_constant-returns {𝓁} :
   emit_i32_constant-returns-goal {𝓁}
@@ -1243,7 +1336,9 @@ emit_function_body-loop-statements-preserved known =
         | inr (inr (inr (inr (inr other)))) ↦
             absurd (cc (return-statement, other.statement-is))
         ]
-      ]
+      ],
+    grind,
+    grind
   )
 
 pub emit_function_body-returns {𝓁} :
@@ -1393,6 +1488,408 @@ emit_function_body-returns-clause-constant_one_byte_negative_decodes
   | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
   ]
 
+pub emit_function_body-returns-clause-constant_two_byte_positive_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_two_byte_positive_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_two_byte_positive_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one bits bits-at-least bits-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits-positive-range : bits < 2147483648 = omega bits-below in
+    let function-state =
+        known.loop-statements.invariant.9
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, bits-at-least, bits-positive-range, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_two_byte
+          bits operand-is result-i32 bits-at-least bits-below in
+    let emitted-code :
+        way.borrow-emit_operand.new ≡ [ 0, 0x41, bits % 128 + 128, bits / 128 ] =
+      grind (function-state.0, operand-result.1, way.code-is, append_assoc) in
+    let bytes-exact :
+        output-bytes ≡ [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-two-byte-positive-code bits bits-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-constant_two_byte_negative_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_two_byte_negative_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_two_byte_negative_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one n n-at-least n-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits = 4294967295 - n in
+    let bits-negative-range : 2147483648 ≤ bits × bits < 4294967296 = omega in
+    let function-state =
+        known.loop-statements.invariant.10
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, bits-negative-range.0, bits-negative-range.1, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_two_byte_negative
+          bits operand-is result-i32
+          (omega (n-at-least, n-below))
+          (omega (n-at-least, n-below)) in
+    let immediate-encoding = two-byte-negative-immediate n n-at-least n-below in
+    let emitted-code : way.borrow-emit_operand.new ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128)
+      ] =
+      grind (function-state.0, operand-result.1, immediate-encoding,
+        way.code-is, append_assoc) in
+    let bytes-exact : output-bytes ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128), 0x0B
+      ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-two-byte-negative-code n n-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-constant_three_byte_negative_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_three_byte_negative_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_three_byte_negative_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one n n-at-least n-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits = 4294967295 - n in
+    let bits-negative-range : 2147483648 ≤ bits × bits < 4294967296 = omega in
+    let function-state =
+        known.loop-statements.invariant.10
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, bits-negative-range.0, bits-negative-range.1, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_three_byte_negative
+          bits operand-is result-i32
+          (omega (n-at-least, n-below))
+          (omega (n-at-least, n-below)) in
+    let immediate-encoding = three-byte-negative-immediate n n-at-least n-below in
+    let emitted-code : way.borrow-emit_operand.new ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128)
+      ] =
+      grind (function-state.0, operand-result.1, immediate-encoding,
+        way.code-is, append_assoc) in
+    let bytes-exact : output-bytes ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128), 0x0B
+      ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-three-byte-negative-code n n-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-constant_three_byte_positive_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_three_byte_positive_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_three_byte_positive_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one bits bits-at-least bits-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits-positive-range : bits < 2147483648 = omega bits-below in
+    let function-state =
+        known.loop-statements.invariant.9
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, omega bits-at-least, bits-positive-range, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_three_byte_positive
+          bits operand-is result-i32 bits-at-least bits-below in
+    let emitted-code :
+        way.borrow-emit_operand.new ≡ [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384
+        ] =
+      grind (function-state.0, operand-result.1, way.code-is, append_assoc) in
+    let bytes-exact :
+        output-bytes ≡ [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384, 0x0B
+        ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-three-byte-positive-code bits bits-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-constant_four_byte_negative_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_four_byte_negative_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_four_byte_negative_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one n n-at-least n-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits = 4294967295 - n in
+    let bits-negative-range : 2147483648 ≤ bits × bits < 4294967296 = omega in
+    let function-state =
+        known.loop-statements.invariant.10
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, bits-negative-range.0, bits-negative-range.1, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_four_byte_negative
+          bits operand-is result-i32
+          (omega (n-at-least, n-below))
+          (omega (n-at-least, n-below)) in
+    let immediate-encoding = four-byte-negative-immediate n n-at-least n-below in
+    let emitted-code : way.borrow-emit_operand.new ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128,
+        128 - suc (n / 2097152 % 128)
+      ] =
+      grind (function-state.0, operand-result.1, immediate-encoding,
+        way.code-is, append_assoc) in
+    let bytes-exact : output-bytes ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128,
+        128 - suc (n / 2097152 % 128), 0x0B
+      ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-four-byte-negative-code n n-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-constant_four_byte_positive_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_four_byte_positive_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_four_byte_positive_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one bits bits-at-least bits-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits-positive-range : bits < 2147483648 = omega bits-below in
+    let function-state =
+        known.loop-statements.invariant.9
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, omega bits-at-least, bits-positive-range, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_four_byte_positive
+          bits operand-is result-i32 bits-at-least bits-below in
+    let emitted-code :
+        way.borrow-emit_operand.new ≡ [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152
+        ] =
+      grind (function-state.0, operand-result.1, way.code-is, append_assoc) in
+    let bytes-exact :
+        output-bytes ≡ [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+        ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-four-byte-positive-code bits bits-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-constant_five_byte_negative_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_five_byte_negative_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_five_byte_negative_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one n n-at-least n-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits = 4294967295 - n in
+    let bits-negative-range : 2147483648 ≤ bits × bits < 4294967296 = omega in
+    let function-state =
+        known.loop-statements.invariant.10
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, bits-negative-range.0, bits-negative-range.1, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_five_byte_negative
+          bits operand-is result-i32
+          (omega (n-at-least, n-below))
+          (omega (n-at-least, n-below)) in
+    let immediate-encoding = five-byte-negative-immediate n n-at-least n-below in
+    let emitted-code : way.borrow-emit_operand.new ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128,
+        128 - suc (n / 2097152 % 128) + 128,
+        128 - suc (n / 268435456 % 128)
+      ] =
+      grind (function-state.0, operand-result.1, immediate-encoding,
+        way.code-is, append_assoc) in
+    let bytes-exact : output-bytes ≡ [
+        0, 0x41, 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128,
+        128 - suc (n / 2097152 % 128) + 128,
+        128 - suc (n / 268435456 % 128), 0x0B
+      ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-five-byte-negative-code n n-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-constant_five_byte_positive_decodes {𝓁} :
+    emit_function_body-returns-clause-constant_five_byte_positive_decodes-goal {𝓁}
+emit_function_body-returns-clause-constant_five_byte_positive_decodes
+    known output-bytes is-success variable-count-zero parameters-empty result-i32
+    body-count-one bits bits-at-least bits-below reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let bits-positive-range : bits < 2147483648 = omega bits-below in
+    let function-state =
+        known.loop-statements.invariant.9
+          (variable-count-zero, parameters-empty, result-i32, body-count-one,
+            bits, omega bits-at-least, bits-positive-range, reads-return) in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.1 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0
+        ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-result =
+        way.emit_operand.ensures.constant_i32_five_byte_positive
+          bits operand-is result-i32 bits-at-least bits-below in
+    let emitted-code :
+        way.borrow-emit_operand.new ≡ [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+          bits / 268435456
+        ] =
+      grind (function-state.0, operand-result.1, way.code-is, append_assoc) in
+    let bytes-exact :
+        output-bytes ≡ [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+          bits / 268435456, 0x0B
+        ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact
+      (decodes-i32-constant-return-five-byte-positive-code bits bits-below))
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
 pub emit_function_body-returns-clause-direct_call_decodes {𝓁} :
     emit_function_body-returns-clause-direct_call_decodes-goal {𝓁}
 emit_function_body-returns-clause-direct_call_decodes
@@ -1469,6 +1966,132 @@ emit_function_body-returns-clause-wrapping_i32_add_assignment_decodes
     rw bytes-exact
       (decodes-wrapping-i32-add-assignment-return-code
         left right left-small right-small))
+
+pub emit_function_body-returns-clause-two_i32_parameter_add_assignment_decodes {𝓁} :
+    emit_function_body-returns-clause-two_i32_parameter_add_assignment_decodes-goal {𝓁}
+emit_function_body-returns-clause-two_i32_parameter_add_assignment_decodes
+    known output-bytes is-success variable-count-one local-count-three parameters-i32
+    variables-i32 result-i32 body-count destination left right destination-small
+    left-small right-small assign-rest reads-assignment reads-return =
+  let function-shape :
+      known.args.variable_count ≡ 1
+      × known.args.local_count ≡ 3
+      × known.args.function.now.parameters ≡ [
+          Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+        ]
+      × known.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+      × known.args.function.now.result ≡ Ty_.Int IntTy_.I32
+      × known.args.function.now.body.count ≡ 2 =
+    (variable-count-one, local-count-three, parameters-i32, variables-i32,
+      result-i32, body-count) in
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let progress = known.loop-statements.invariant.2 function-shape
+        destination left right destination-small left-small right-small
+        assign-rest reads-assignment reads-return in
+    elim progress [
+    | inl initial ↦
+      absurd (grind (initial.0, known.loop-statements.statements.count))
+    | inr state ↦
+      let current-read :
+          Reads Grammar.statement way.in-Some-next.field-0
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+        (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+      let copy-is : way.in-Return.field-0 ≡ Operand_.Copy destination =
+        let same = Reads-deterministic Grammar.statement
+            way.in-Some-next.field-0
+            (Statement_.Return (Operand_.Copy destination))
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+            current-read state.2 in
+        grind (same.0, way.in-Return.is) in
+      let returned-code :
+          way.borrow-emit_operand.new ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, destination,
+            0x20, destination
+          ] =
+        grind (state.1, copy-is, variable-count-one, local-count-three,
+          parameters-i32, variables-i32, result-i32, body-count,
+          way.emit_operand.ensures.unnamed-12
+            way.in_ok-emit_operand.is destination copy-is omega,
+          way.code-is, append_assoc) in
+      let bytes-exact :
+          output-bytes ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, destination,
+            0x20, destination, 0x0B
+          ] =
+        grind (returned-code, known.push_byte-2.ensures.value,
+          known.finish.ensures.value, way.code-is, append_assoc, is-success) in
+      (bytes-exact,
+        rw bytes-exact
+          (decodes-wrapping-i32-add-local-assignment-return-code
+            destination left right (omega destination-small) (omega left-small)
+            (omega right-small)))
+    ]
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
+pub emit_function_body-returns-clause-two_i32_parameter_sub_assignment_decodes {𝓁} :
+    emit_function_body-returns-clause-two_i32_parameter_sub_assignment_decodes-goal {𝓁}
+emit_function_body-returns-clause-two_i32_parameter_sub_assignment_decodes
+    known output-bytes is-success variable-count-one local-count-three parameters-i32
+    variables-i32 result-i32 body-count destination left right destination-small
+    left-small right-small assign-rest reads-assignment reads-return =
+  let function-shape :
+      known.args.variable_count ≡ 1
+      × known.args.local_count ≡ 3
+      × known.args.function.now.parameters ≡ [
+          Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+        ]
+      × known.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+      × known.args.function.now.result ≡ Ty_.Int IntTy_.I32
+      × known.args.function.now.body.count ≡ 2 =
+    (variable-count-one, local-count-three, parameters-i32, variables-i32,
+      result-i32, body-count) in
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let progress = known.loop-statements.invariant.6 function-shape
+        destination left right destination-small left-small right-small
+        assign-rest reads-assignment reads-return in
+    elim progress [
+    | inl initial ↦
+      absurd (grind (initial.0, known.loop-statements.statements.count))
+    | inr state ↦
+      let current-read :
+          Reads Grammar.statement way.in-Some-next.field-0
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+        (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+      let copy-is : way.in-Return.field-0 ≡ Operand_.Copy destination =
+        let same = Reads-deterministic Grammar.statement
+            way.in-Some-next.field-0
+            (Statement_.Return (Operand_.Copy destination))
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+            current-read state.2 in
+        grind (same.0, way.in-Return.is) in
+      let returned-code :
+          way.borrow-emit_operand.new ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6B, 0x21, destination,
+            0x20, destination
+          ] =
+        grind (state.1, copy-is, variable-count-one, local-count-three,
+          parameters-i32, variables-i32, result-i32, body-count,
+          way.emit_operand.ensures.unnamed-12
+            way.in_ok-emit_operand.is destination copy-is omega,
+          way.code-is, append_assoc) in
+      let bytes-exact :
+          output-bytes ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6B, 0x21, destination,
+            0x20, destination, 0x0B
+          ] =
+        grind (returned-code, known.push_byte-2.ensures.value,
+          known.finish.ensures.value, way.code-is, append_assoc, is-success) in
+      (bytes-exact,
+        rw bytes-exact
+          (decodes-wrapping-i32-sub-assignment-return-code
+            destination left right (omega destination-small) (omega left-small)
+            (omega right-small)))
+    ]
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
 
 pub emit_function_body-returns-clause-two_i32_parameter_mul_assignment_decodes {𝓁} :
     emit_function_body-returns-clause-two_i32_parameter_mul_assignment_decodes-goal {𝓁}
@@ -1720,7 +2343,29 @@ compile_module-loop-definition-preserved known =
       let before = known.loop-definition.invariant.4 only length-one only-at generics-count
           generics-terms result entry parameters variables in
       grind (before, known.next.ensures.value.lower, known.push.ensures.value,
-        known.validate_function.ensures.two_i32_parameters_one_local)))
+        known.validate_function.ensures.two_i32_parameters_one_local)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let step = rw known.in-Some.is at known.next.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some.field-0.now ≡ only =
+            grind (state.0, step.lower) in
+          let valid = known.validate_function.ensures.nullary_i32
+              (grind (is-only, generics-count))
+              (grind (is-only, generics-terms))
+              (grind (is-only, result))
+              (grind (is-only, entry))
+              (grind (is-only, parameters))
+              (grind (is-only, variables)) in
+          let layout-is :
+              known.in_ok-validate_function.field-0 ≡ (0, 0, 0) =
+            grind (valid, known.in_ok-validate_function.is) in
+          inr (grind (step.lower, is-only),
+            grind (state.1, known.push.ensures.value, layout-is))
+        | inr finished ↦ absurd (grind (finished.0, step.lower))
+      ]))
 
 pub compile_module-returns-in_err-emit_function_body-clause-direct_call {𝓁} :
   compile_module-returns-in_err-emit_function_body-clause-direct_call-goal {𝓁}
@@ -2098,7 +2743,644 @@ compile_module-loop-definition-2-preserved known =
             grind (state.1, zip-step.1.lower, is-layout),
             grind (state.2, known.push-2.ensures.value, body-is))
         | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits bits-small body-read.
+      let before = known.loop-definition-2.invariant.7 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          bits bits-small body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              bits bits-small
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [ 0, 0x41, bits, 0x0B ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [ 0, 0x41, bits, 0x0B ]
+                ≡ accepted (i32-constant-return-code bits) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition-2.invariant.8 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          bits at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_two_byte_positive_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              bits at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, bits % 128 + 128, bits / 128, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ]
+                ≡ accepted (i32-constant-return-code bits) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition-2.invariant.9 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          bits at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_three_byte_positive_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              bits at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384, 0x0B
+              ] ≡ accepted (i32-constant-return-code bits) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition-2.invariant.10 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          bits at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_four_byte_positive_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              bits at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+              ] ≡ accepted (i32-constant-return-code bits) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition-2.invariant.11 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          bits at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_five_byte_positive_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              bits at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+                bits / 268435456, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+                bits / 268435456, 0x0B
+              ] ≡ accepted (i32-constant-return-code bits) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count byte at-least below body-read.
+      let before = known.loop-definition-2.invariant.12 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          byte at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_one_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              byte at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [ 0, 0x41, byte, 0x0B ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [ 0, 0x41, byte, 0x0B ]
+                ≡ accepted (i32-constant-return-code (4294967168 + byte)) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition-2.invariant.13 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          n at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_two_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              n at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128), 0x0B
+              ] ≡ accepted (i32-constant-return-code (4294967295 - n)) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition-2.invariant.14 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          n at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_three_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              n at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128), 0x0B
+              ] ≡ accepted (i32-constant-return-code (4294967295 - n)) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition-2.invariant.15 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          n at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_four_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              n at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128), 0x0B
+              ] ≡ accepted (i32-constant-return-code (4294967295 - n)) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ]),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition-2.invariant.16 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          n at-least below body-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_five_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-layout)
+              (grind (is-only, parameters))
+              (grind (is-only, result))
+              (grind (is-only, body-count))
+              n at-least below
+              (grind (is-only, body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128) + 128,
+                128 - suc (n / 268435456 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          let code-is :
+              decode-code [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128) + 128,
+                128 - suc (n / 268435456 % 128), 0x0B
+              ] ≡ accepted (i32-constant-return-code (4294967295 - n)) =
+            rw (sym body-is) emitted.1 in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is),
+            code-is)
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
       ]))
+
+pub compile_module-loop-definition-2-init {𝓁} :
+  compile_module-loop-definition-2-init-goal {𝓁}
+unfolding Zips YieldsFirstRef
+compile_module-loop-definition-2-init known =
+  ((grind, grind),
+    (λ bits byte bits-small first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry
+        second-parameters second-variables second-body-count id id-first call-rest call-read
+        return-read.
+      let before = known.loop-definition.invariant.1 bits byte bits-small first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      elim bits-small [
+        | inl positive ↦
+          inl (positive,
+            inl (left, right, known.new-function_bodies.ensures.value))
+        | inr negative ↦
+          inr (negative,
+            inl (left, right, known.new-function_bodies.ensures.value))
+      ]),
+    grind, grind, grind, grind, grind,
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits bits-small body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count bits at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count byte at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ only length-one only-at generics-count generics-terms result entry parameters variables
+        body-count n at-least below body-read.
+      let before = known.loop-definition.invariant.5 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0) ] =
+        elim before [
+          | inl active ↦ absurd (grind (active.0, iterator-empty))
+          | inr finished ↦ finished.1
+        ] in
+      let left :
+          known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)))
 
 pub compile_module-returns-clause-direct_call {𝓁} :
   compile_module-returns-clause-direct_call-goal {𝓁}
@@ -2464,6 +3746,401 @@ compile_module-returns-clause-general known bytes is-ok =
         decodes-written-module count parameters names emitted codes
           (parameter-counts-length definitions) (export-names-length definitions) emitted-length
           written.6 decodes types-short functions-short written.3 code-short in-range))
+
+pub compile_module-returns-clause-constant_return_decodes {𝓁} :
+      compile_module-returns-clause-constant_return_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_return_decodes known only length-one only-at export
+      generics-count generics-terms result entry parameters variables body-count bits bits-small
+      body-read bytes is-ok =
+    let state = known.loop-definition-2.invariant.7 only length-one only-at generics-count
+        generics-terms result entry parameters variables body-count bits bits-small body-read in
+    let done = rw known.in-None-next.is at known.next-2.ensures.value in
+    let body-is :
+        known.loop-definition-2.function_bodies ≡ [ [ 0, 0x41, bits, 0x0B ] ] =
+      grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+    let code-is :
+        decode-code [ 0, 0x41, bits, 0x0B ] ≡
+          accepted (i32-constant-return-code bits) =
+      grind (state, done, known.next-2.ensures.value) in
+    let general = compile_module-returns-clause-general known bytes is-ok in
+    let emitted-is :
+        general.0 ≡ [ [ 0, 0x41, bits, 0x0B ] ] =
+      grind only (general.0, known.deref-3.ensures.value, body-is) in
+    let bytes-are :
+        bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ [ 0, 0x41, bits, 0x0B ] ] =
+      grind (general.2, emitted-is, length-one, only-at, export,
+        generics-count, generics-terms, result, entry, parameters, variables, body-count,
+        known.deref-3.ensures.value) in
+    let decoded-bodies :
+        bodies-decode [ [ 0, 0x41, bits, 0x0B ] ] [ i32-constant-return-code bits ] =
+      ((omega), code-is, tt) in
+    let decoded = general.3 [ i32-constant-return-code bits ]
+        (rw emitted-is decoded-bodies) in
+    let decoded-bytes :
+        decode_module bytes ≡
+          accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-constant-return-code bits ]) =
+      grind (decoded, length-one, only-at, parameters, export) in
+    (bytes-are, decoded-bytes, constant-return-module-validates bits,
+      constant-return-module-executes bits)
+
+pub compile_module-returns-clause-constant_two_byte_positive_decodes {𝓁} :
+    compile_module-returns-clause-constant_two_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_two_byte_positive_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    bits at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.8 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count bits at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ] in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code bits) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code bits ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code bits ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code bits ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates bits,
+    constant-return-module-executes bits)
+
+pub compile_module-returns-clause-constant_three_byte_positive_decodes {𝓁} :
+    compile_module-returns-clause-constant_three_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_three_byte_positive_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    bits at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.9 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count bits at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [
+    0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384, 0x0B
+  ] in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code bits) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code bits ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code bits ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code bits ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates bits,
+    constant-return-module-executes bits)
+
+pub compile_module-returns-clause-constant_four_byte_positive_decodes {𝓁} :
+    compile_module-returns-clause-constant_four_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_four_byte_positive_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    bits at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.10 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count bits at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [
+    0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+    bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+  ] in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code bits) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code bits ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code bits ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code bits ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates bits,
+    constant-return-module-executes bits)
+
+pub compile_module-returns-clause-constant_five_byte_positive_decodes {𝓁} :
+    compile_module-returns-clause-constant_five_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_five_byte_positive_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    bits at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.11 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count bits at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [
+    0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+    bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+    bits / 268435456, 0x0B
+  ] in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code bits) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code bits ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code bits ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code bits ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates bits,
+    constant-return-module-executes bits)
+
+pub compile_module-returns-clause-constant_one_byte_negative_decodes {𝓁} :
+    compile_module-returns-clause-constant_one_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_one_byte_negative_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    byte at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.12 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count byte at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [ 0, 0x41, byte, 0x0B ] in
+  let value = 4294967168 + byte in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code value) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code value ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code value ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code value ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates value,
+    constant-return-module-executes value)
+
+pub compile_module-returns-clause-constant_two_byte_negative_decodes {𝓁} :
+    compile_module-returns-clause-constant_two_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_two_byte_negative_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    n at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.13 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count n at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [
+    0, 0x41, 128 - suc (n % 128) + 128,
+    128 - suc (n / 128 % 128), 0x0B
+  ] in
+  let value = 4294967295 - n in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code value) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code value ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code value ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code value ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates value,
+    constant-return-module-executes value)
+
+pub compile_module-returns-clause-constant_three_byte_negative_decodes {𝓁} :
+    compile_module-returns-clause-constant_three_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_three_byte_negative_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    n at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.14 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count n at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [
+    0, 0x41, 128 - suc (n % 128) + 128,
+    128 - suc (n / 128 % 128) + 128,
+    128 - suc (n / 16384 % 128), 0x0B
+  ] in
+  let value = 4294967295 - n in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code value) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code value ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code value ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code value ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates value,
+    constant-return-module-executes value)
+
+pub compile_module-returns-clause-constant_four_byte_negative_decodes {𝓁} :
+    compile_module-returns-clause-constant_four_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_four_byte_negative_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    n at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.15 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count n at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [
+    0, 0x41, 128 - suc (n % 128) + 128,
+    128 - suc (n / 128 % 128) + 128,
+    128 - suc (n / 16384 % 128) + 128,
+    128 - suc (n / 2097152 % 128), 0x0B
+  ] in
+  let value = 4294967295 - n in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code value) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code value ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code value ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code value ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates value,
+    constant-return-module-executes value)
+
+pub compile_module-returns-clause-constant_five_byte_negative_decodes {𝓁} :
+    compile_module-returns-clause-constant_five_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general i32-constant-return-code
+compile_module-returns-clause-constant_five_byte_negative_decodes known only length-one
+    only-at export generics-count generics-terms result entry parameters variables body-count
+    n at-least below body-read bytes is-ok =
+  let state = known.loop-definition-2.invariant.16 only length-one only-at generics-count
+      generics-terms result entry parameters variables body-count n at-least below body-read in
+  let done = rw known.in-None-next.is at known.next-2.ensures.value in
+  let body = [
+    0, 0x41, 128 - suc (n % 128) + 128,
+    128 - suc (n / 128 % 128) + 128,
+    128 - suc (n / 16384 % 128) + 128,
+    128 - suc (n / 2097152 % 128) + 128,
+    128 - suc (n / 268435456 % 128), 0x0B
+  ] in
+  let value = 4294967295 - n in
+  let body-is :
+      known.loop-definition-2.function_bodies ≡ [ body ] =
+    grind (state, done, known.next-2.ensures.value, known.deref-3.ensures.value) in
+  let code-is :
+      decode-code body ≡ accepted (i32-constant-return-code value) =
+    grind (state, done, known.next-2.ensures.value) in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let emitted-is : general.0 ≡ [ body ] =
+    grind only (general.0, known.deref-3.ensures.value, body-is) in
+  let bytes-are :
+      bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
+    grind (general.2, emitted-is, length-one, only-at, export,
+      generics-count, generics-terms, result, entry, parameters, variables, body-count,
+      known.deref-3.ensures.value) in
+  let decoded-bodies : bodies-decode [ body ] [ i32-constant-return-code value ] =
+    (omega, code-is, tt) in
+  let decoded = general.3 [ i32-constant-return-code value ]
+      (rw emitted-is decoded-bodies) in
+  let decoded-bytes :
+      decode_module bytes ≡
+        accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-constant-return-code value ]) =
+    grind (decoded, length-one, only-at, parameters, export) in
+  (bytes-are, decoded-bytes, constant-return-module-validates value,
+    constant-return-module-executes value)
 
 pub impl-Writer-write_section-returns {𝓁} :
   impl-Writer-write_section-returns-goal {𝓁}

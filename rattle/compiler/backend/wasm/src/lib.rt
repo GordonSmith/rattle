@@ -16,6 +16,7 @@ ghost { from native.List use get_elem? };
 ghost { from std.List use List };
 ghost { from RattleIntegers.Integer use floor_div, modulo, negsuc };
 ghost { from RattleGenerated.Logic use natural };
+ghost { from Prim.Native.Nat use suc };
 ghost { from Rattle.core.specs.Numbers.Int use signed };
 ghost { from Rattle.wasm.specs.DirectCallBytes use direct-call-bytes as direct_call_bytes };
 ghost {
@@ -30,8 +31,18 @@ ghost {
         decode-code as decode_code,
         one-i32-local-code as one_i32_local_code,
         wrapping-add-assignment-return-code as wrapping_add_assignment_return_code,
+        wrapping-add-local-assignment-return-code as wrapping_add_local_assignment_return_code,
+        wrapping-sub-assignment-return-code as wrapping_sub_assignment_return_code,
         wrapping-mul-assignment-return-code as wrapping_mul_assignment_return_code,
-        i32-constant-return-code as i32_constant_return_code
+        i32-constant-return-code as i32_constant_return_code,
+        decodes-i32-constant-return-two-byte-negative-code
+            as decodes_i32_constant_return_two_byte_negative_code,
+        decodes-i32-constant-return-three-byte-negative-code
+            as decodes_i32_constant_return_three_byte_negative_code,
+        decodes-i32-constant-return-four-byte-negative-code
+            as decodes_i32_constant_return_four_byte_negative_code,
+        decodes-i32-constant-return-five-byte-negative-code
+            as decodes_i32_constant_return_five_byte_negative_code
 };
 ghost { from WasmModel.Machine use accepted };
 ghost { use WasmModel.Module };
@@ -44,6 +55,8 @@ ghost {
         wrapping-sub-two-parameters-module-execution as wrapping_sub_two_parameters_module_execution,
         wrapping-add-two-parameters-module-validates as wrapping_add_two_parameters_module_validates,
         wrapping-add-two-parameters-module-execution as wrapping_add_two_parameters_module_execution,
+        constant-return-module as constant_return_module,
+        run-export as run_export,
         emitted-direct-call-module as emitted_direct_call_module,
         emitted-direct-call-module-validates as emitted_direct_call_module_validates,
         emitted-direct-call-start-state as emitted_direct_call_start_state,
@@ -59,7 +72,11 @@ ghost {
     from WasmModel.Decode use
         decodes-wrapping-i32-mul-assignment as decodes_wrapping_i32_mul_assignment,
         decodes-wrapping-i32-mul-assignment-return-code
-            as decodes_wrapping_i32_mul_assignment_return_code
+            as decodes_wrapping_i32_mul_assignment_return_code,
+        decodes-wrapping-i32-add-local-assignment-return-code
+            as decodes_wrapping_i32_add_local_assignment_return_code,
+        decodes-wrapping-i32-sub-assignment-return-code
+            as decodes_wrapping_i32_sub_assignment_return_code
 };
 ghost {
     from WasmModel.Control use basic, call-assignment-return-code as call_assignment_return_code
@@ -638,6 +655,393 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
                         (written_module (parameter_counts definitions.now)
                             (export_names definitions.now) codes))
     }
+    ensures constant_return_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → bits < 64
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [ 0, 0x41, bits, 0x0B ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code bits ]))
+          × (validate_module (constant_return_module bits)
+              ≡ accepted (constant_return_module bits))
+          × (run_export 2 (constant_return_module bits) [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 bits) ]))
+    }
+    ensures constant_two_byte_positive_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 64 ≤ bits
+        → bits < 8192
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code bits ]))
+          × (validate_module (constant_return_module bits)
+              ≡ accepted (constant_return_module bits))
+          × (run_export 2 (constant_return_module bits) [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 bits) ]))
+    }
+    ensures constant_three_byte_positive_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 8192 ≤ bits
+        → bits < 1048576
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                  bits / 16384, 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code bits ]))
+          × (validate_module (constant_return_module bits)
+              ≡ accepted (constant_return_module bits))
+          × (run_export 2 (constant_return_module bits) [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 bits) ]))
+    }
+    ensures constant_four_byte_positive_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                  bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code bits ]))
+          × (validate_module (constant_return_module bits)
+              ≡ accepted (constant_return_module bits))
+          × (run_export 2 (constant_return_module bits) [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 bits) ]))
+    }
+    ensures constant_five_byte_positive_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                  bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+                  bits / 268435456, 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code bits ]))
+          × (validate_module (constant_return_module bits)
+              ≡ accepted (constant_return_module bits))
+          × (run_export 2 (constant_return_module bits) [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 bits) ]))
+    }
+    ensures constant_one_byte_negative_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (byte : ℕ)
+        → 64 ≤ byte
+        → byte < 128
+        → Reads Grammar.statement
+            (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967168 + byte)))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [ 0, 0x41, byte, 0x0B ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code (4294967168 + byte) ]))
+          × (validate_module (constant_return_module (4294967168 + byte))
+              ≡ accepted (constant_return_module (4294967168 + byte)))
+          × (run_export 2 (constant_return_module (4294967168 + byte))
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 (4294967168 + byte)) ]))
+    }
+    ensures constant_two_byte_negative_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 64 ≤ n
+        → n < 8192
+        → Reads Grammar.statement
+            (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128), 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code (4294967295 - n) ]))
+          × (validate_module (constant_return_module (4294967295 - n))
+              ≡ accepted (constant_return_module (4294967295 - n)))
+          × (run_export 2 (constant_return_module (4294967295 - n))
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 (4294967295 - n)) ]))
+    }
+    ensures constant_three_byte_negative_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 8192 ≤ n
+        → n < 1048576
+        → Reads Grammar.statement
+            (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128), 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code (4294967295 - n) ]))
+          × (validate_module (constant_return_module (4294967295 - n))
+              ≡ accepted (constant_return_module (4294967295 - n)))
+          × (run_export 2 (constant_return_module (4294967295 - n))
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 (4294967295 - n)) ]))
+    }
+    ensures constant_four_byte_negative_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → Reads Grammar.statement
+            (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128), 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code (4294967295 - n) ]))
+          × (validate_module (constant_return_module (4294967295 - n))
+              ≡ accepted (constant_return_module (4294967295 - n)))
+          × (run_export 2 (constant_return_module (4294967295 - n))
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 (4294967295 - n)) ]))
+    }
+    ensures constant_five_byte_negative_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → Reads Grammar.statement
+            (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            only.function.now.body.bytes []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128) + 128,
+                  128 - suc (n / 268435456 % 128), 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ]
+                    [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_return_code (4294967295 - n) ]))
+          × (validate_module (constant_return_module (4294967295 - n))
+              ≡ accepted (constant_return_module (4294967295 - n)))
+          × (run_export 2 (constant_return_module (4294967295 - n))
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 (4294967295 - n)) ]))
+    }
     ensures assignment_return {
         (only : _)
         → length definitions.now ≡ 1
@@ -1209,6 +1613,66 @@ fn emit_function_body(
           × (decode_code bytes
             ≡ accepted (wrapping_mul_assignment_return_code destination left right))
     }
+    ensures two_i32_parameter_add_assignment_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 3
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (destination left right : ℕ)
+        → destination < 3
+        → left < 3
+        → right < 3
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign destination
+                (Rvalue_.Binary
+                    (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy left) (Operand_.Copy right)))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy destination))
+            assign_rest []
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, destination,
+            0x20, destination, 0x0B
+        ])
+          × (decode_code bytes
+            ≡ accepted (wrapping_add_local_assignment_return_code destination left right))
+    }
+    ensures two_i32_parameter_sub_assignment_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 3
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (destination left right : ℕ)
+        → destination < 3
+        → left < 3
+        → right < 3
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign destination
+                (Rvalue_.Binary
+                    (BinaryOp_.Sub Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy left) (Operand_.Copy right)))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy destination))
+            assign_rest []
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6B, 0x21, destination,
+            0x20, destination, 0x0B
+        ])
+          × (decode_code bytes
+            ≡ accepted (wrapping_sub_assignment_return_code destination left right))
+    }
     ensures copy_sequence_assignment_return {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -1291,6 +1755,173 @@ fn emit_function_body(
         → (bytes ≡ [ 0, 0x41, byte, 0x0B ])
           × (decode_code bytes
             ≡ accepted (i32_constant_return_code (4294967168 + byte)))
+    }
+    ensures constant_two_byte_positive_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 64 ≤ bits
+        → bits < 8192
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → (bytes ≡ [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code bits))
+    }
+    ensures constant_two_byte_negative_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 64 ≤ n
+        → n < 8192
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            function.now.body.bytes []
+        → (bytes ≡ [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128), 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code (4294967295 - n)))
+    }
+    ensures constant_three_byte_positive_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 8192 ≤ bits
+        → bits < 1048576
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → (bytes ≡ [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code bits))
+    }
+    ensures constant_three_byte_negative_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 8192 ≤ n
+        → n < 1048576
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            function.now.body.bytes []
+        → (bytes ≡ [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128), 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code (4294967295 - n)))
+    }
+    ensures constant_four_byte_positive_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → (bytes ≡ [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code bits))
+    }
+    ensures constant_four_byte_negative_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            function.now.body.bytes []
+        → (bytes ≡ [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128), 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code (4294967295 - n)))
+    }
+    ensures constant_five_byte_positive_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → (bytes ≡ [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+            bits / 268435456, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code bits))
+    }
+    ensures constant_five_byte_negative_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            function.now.body.bytes []
+        → (bytes ≡ [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128) + 128,
+            128 - suc (n / 268435456 % 128), 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code (4294967295 - n)))
     }
     ensures constant_success {
         variable_count ≡ 0
@@ -3197,6 +3828,23 @@ mod tests {
         compile_module(&definitions)
     }
 
+    fn assert_direct_call_bytes(bits: u64, immediate: &[u8]) {
+        let mut expected = Vec::new();
+        expected.extend_from_slice(&[
+            0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x09, 0x02, 0x60, 0x00,
+            0x01, 0x7F, 0x60, 0x00, 0x01, 0x7F, 0x03, 0x03, 0x02, 0x00, 0x01, 0x07, 0x08,
+            0x01, 0x04, b'm', b'a', b'i', b'n', 0x00, 0x01, 0x0A,
+        ]);
+        expected.push((16 + immediate.len()) as u8);
+        expected.extend_from_slice(&[0x02, (3 + immediate.len()) as u8, 0x00, 0x41]);
+        expected.extend_from_slice(immediate);
+        expected.extend_from_slice(&[
+            0x0B, 0x0A, 0x01, 0x01, 0x7F, 0x10, 0x00, 0x21, 0x00, 0x20, 0x00, 0x0B,
+        ]);
+
+        assert_eq!(compile_direct_call(bits).unwrap(), expected);
+    }
+
     fn compile_binary(
         operation: BinaryOp,
         operand_ty: Ty,
@@ -3457,6 +4105,44 @@ mod tests {
                 b'w', b'e', b'r', 0x00, 0x00, 0x0A, 0x06, 0x01, 0x04, 0x00, 0x41, 0x7F, 0x0B
             ]
         );
+    }
+
+    #[test]
+    fn compiles_i32_constants_across_signed_leb_boundaries() {
+        let cases = [
+            (63, vec![0x3F]),
+            (64, vec![0xC0, 0x00]),
+            (8191, vec![0xFF, 0x3F]),
+            (8192, vec![0x80, 0xC0, 0x00]),
+            (1048575, vec![0xFF, 0xFF, 0x3F]),
+            (1048576, vec![0x80, 0x80, 0xC0, 0x00]),
+            (134217727, vec![0xFF, 0xFF, 0xFF, 0x3F]),
+            (134217728, vec![0x80, 0x80, 0x80, 0xC0, 0x00]),
+            (2147483647, vec![0xFF, 0xFF, 0xFF, 0xFF, 0x07]),
+            (0xFFFF_FFFF, vec![0x7F]),
+            (0xFFFF_FFC0, vec![0x40]),
+            (0xFFFF_FFBF, vec![0xBF, 0x7F]),
+            (0xFFFF_E000, vec![0x80, 0x40]),
+            (0xFFFF_DFFF, vec![0xFF, 0xBF, 0x7F]),
+            (0xFFF0_0000, vec![0x80, 0x80, 0x40]),
+            (0xFFEF_FFFF, vec![0xFF, 0xFF, 0xBF, 0x7F]),
+            (0xF800_0000, vec![0x80, 0x80, 0x80, 0x40]),
+            (0xF7FF_FFFF, vec![0xFF, 0xFF, 0xFF, 0xBF, 0x7F]),
+            (0x8000_0000, vec![0x80, 0x80, 0x80, 0x80, 0x78]),
+        ];
+
+        for (bits, immediate) in cases {
+            let body_length = immediate.len() + 3;
+            let mut expected = vec![
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00,
+                0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x07, 0x0A, 0x01, 0x06, b'a', b'n', b's',
+                b'w', b'e', b'r', 0x00, 0x00, 0x0A, (body_length + 2) as u8, 0x01,
+                body_length as u8, 0x00, 0x41,
+            ];
+            expected.extend_from_slice(&immediate);
+            expected.push(0x0B);
+            assert_eq!(compile_constant(bits).unwrap(), expected);
+        }
     }
 
     #[test]
@@ -3939,6 +4625,20 @@ mod tests {
 
             assert_eq!(compile_direct_call(value).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn direct_call_bytes_match_signed_leb_boundaries() {
+        assert_direct_call_bytes(64, &[0xC0, 0x00]);
+        assert_direct_call_bytes(8_192, &[0x80, 0xC0, 0x00]);
+        assert_direct_call_bytes(1_048_576, &[0x80, 0x80, 0xC0, 0x00]);
+        assert_direct_call_bytes(134_217_728, &[0x80, 0x80, 0x80, 0xC0, 0x00]);
+        assert_direct_call_bytes(2_147_483_647, &[0xFF, 0xFF, 0xFF, 0xFF, 0x07]);
+        assert_direct_call_bytes(4_294_967_231, &[0xBF, 0x7F]);
+        assert_direct_call_bytes(4_294_959_103, &[0xFF, 0xBF, 0x7F]);
+        assert_direct_call_bytes(4_293_918_719, &[0xFF, 0xFF, 0xBF, 0x7F]);
+        assert_direct_call_bytes(4_160_749_567, &[0xFF, 0xFF, 0xFF, 0xBF, 0x7F]);
+        assert_direct_call_bytes(2_147_483_648, &[0x80, 0x80, 0x80, 0x80, 0x78]);
     }
 
     #[test]

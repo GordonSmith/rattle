@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use
   ThisTarget, Some, None, List, inl, inr, [], length, ℕ, ℤ, pos, ⊤, ◌<◌, ◌≤◌, ◌+◌, ◌/◌, ◌%◌, ◌≡◌,
-  ◌++◌, ◌≢◌, ◌∷◌, ◌⊎◌, ◌≥ℤ◌, ◌<ℤ◌
+  ◌++◌, ◌≢◌, ◌∷◌, ◌⊎◌, ◌≥ℤ◌, ◌<ℤ◌, ◌-◌
+from Prim.Native.Nat use suc
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wasm.crate.given use emit_function_body-given
@@ -24,6 +25,8 @@ from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-co
 from Rattle.wasm.specs.CopyBody use
   CopyIndicesBelow, CopyStatements, copy-instructions as copy_instructions
 from WasmModel.Writer use names-utf8
+from WasmModel.Decode use decode-code, i32-constant-return-code
+from WasmModel.Machine use accepted
 from Rattle.core.specs.Traits.Iterator use YieldsFirstRef
 
 from Rattle.wasm.crate.given use module_bytes-given
@@ -168,7 +171,10 @@ module_bytes = record {
         × (now.types ++ type-entries (parameter-counts now.definition-iterator.left)
           ≡ u32-bytes now.args.function_count
             ++ type-entries (parameter-counts now.args.definitions.now)))
-    × ((first second : _)
+    × ((n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → (first second : _)
     → now.args.function_count ≡ 2
     → length now.args.definitions.now ≡ 2
     → get_elem? now.args.definitions.now 0 ≡ Some first
@@ -448,7 +454,18 @@ compile_module = record {
     → only.function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
     → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
     → ((now.definition-iterator ≡ [ only ] × now.layouts ≡ [])
-      ⊎ (now.definition-iterator ≡ [] × now.layouts ≡ [ (2, 1, 3) ])));
+      ⊎ (now.definition-iterator ≡ [] × now.layouts ≡ [ (2, 1, 3) ])))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → ((now.definition-iterator ≡ [ only ] × now.layouts ≡ [])
+      ⊎ (now.definition-iterator ≡ [] × now.layouts ≡ [ (0, 0, 0) ])));
   loop-definition-2 = λ now.
     (length now.function_bodies + length now.definition-iterator.left
         ≡ length now.args.definitions.now
@@ -650,7 +667,316 @@ compile_module = record {
       ⊎ (now.definition-iterator.left ≡ []
         × now.definition-iterator.right ≡ []
         × now.function_bodies ≡ [
-            [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x6C, 0x21, 2, 0x20, 2, 0x0B ] ])));
+            [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x6C, 0x21, 2, 0x20, 2, 0x0B ] ])))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (bits : ℕ)
+    → bits < 64
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [ [ 0, 0x41, bits, 0x0B ] ]
+        × decode-code [ 0, 0x41, bits, 0x0B ]
+            ≡ accepted (i32-constant-return-code bits))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ]
+          ]
+        × decode-code [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ]
+            ≡ accepted (i32-constant-return-code bits))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [
+              0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+              bits / 16384, 0x0B
+            ]
+          ]
+        × decode-code [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384, 0x0B
+          ] ≡ accepted (i32-constant-return-code bits))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [
+              0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+              bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+            ]
+          ]
+        × decode-code [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+          ] ≡ accepted (i32-constant-return-code bits))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [
+              0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+              bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+              bits / 268435456, 0x0B
+            ]
+          ]
+        × decode-code [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+            bits / 268435456, 0x0B
+          ] ≡ accepted (i32-constant-return-code bits))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (byte : ℕ)
+    → 64 ≤ byte
+    → byte < 128
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967168 + byte)))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [ [ 0, 0x41, byte, 0x0B ] ]
+        × decode-code [ 0, 0x41, byte, 0x0B ]
+            ≡ accepted (i32-constant-return-code (4294967168 + byte)))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [
+              0, 0x41, 128 - suc (n % 128) + 128,
+              128 - suc (n / 128 % 128), 0x0B
+            ]
+          ]
+        × decode-code [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128), 0x0B
+          ] ≡ accepted (i32-constant-return-code (4294967295 - n)))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [
+              0, 0x41, 128 - suc (n % 128) + 128,
+              128 - suc (n / 128 % 128) + 128,
+              128 - suc (n / 16384 % 128), 0x0B
+            ]
+          ]
+        × decode-code [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128), 0x0B
+          ] ≡ accepted (i32-constant-return-code (4294967295 - n)))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [
+              0, 0x41, 128 - suc (n % 128) + 128,
+              128 - suc (n / 128 % 128) + 128,
+              128 - suc (n / 16384 % 128) + 128,
+              128 - suc (n / 2097152 % 128), 0x0B
+            ]
+          ]
+        × decode-code [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128), 0x0B
+          ] ≡ accepted (i32-constant-return-code (4294967295 - n)))))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ []
+    → only.function.now.variables ≡ []
+    → only.function.now.body.count ≡ 1
+    → (n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        only.function.now.body.bytes []
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [
+              0, 0x41, 128 - suc (n % 128) + 128,
+              128 - suc (n / 128 % 128) + 128,
+              128 - suc (n / 16384 % 128) + 128,
+              128 - suc (n / 2097152 % 128) + 128,
+              128 - suc (n / 268435456 % 128), 0x0B
+            ]
+          ]
+        × decode-code [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128) + 128,
+            128 - suc (n / 268435456 % 128), 0x0B
+          ] ≡ accepted (i32-constant-return-code (4294967295 - n)))));
 }
 
 abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}
@@ -946,6 +1272,32 @@ emit_function_body = record {
             × Reads Grammar.statement
                 (Statement_.Return (Operand_.Copy destination))
                 now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 0
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 1
+        × (bits : ℕ)
+        × 64 ≤ bits
+        × bits < 2147483648
+        × Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            now.args.function.now.body.bytes [])
+        → (now.code ≡ [ 0 ]
+          × now.statements ≡ now.args.function.now.body
+          × now.controls ≡ []))
+      × ((now.args.variable_count ≡ 0
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 1
+        × (bits : ℕ)
+        × 2147483648 ≤ bits
+        × bits < 4294967296
+        × Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            now.args.function.now.body.bytes [])
+        → (now.code ≡ [ 0 ]
+          × now.statements ≡ now.args.function.now.body
+          × now.controls ≡ []))
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}

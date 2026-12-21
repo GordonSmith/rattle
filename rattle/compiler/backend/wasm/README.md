@@ -58,11 +58,11 @@ Operand copies also have a checked byte contract when their local index is below
 128. The named `copy_decodes` clause also proves that the model decodes those
 bytes as `local.get` at that index, with any following bytes; its decoder lemma
 is `decodes-one-byte-local-get`. Direct-call instruction emission has a checked byte contract for function
-and local indices below 128. `emit_function_body` proves success and exact
-bytes for single i32 constant returns in `[0, 63]` and throughout the
-one-byte negative signed-LEB range (u32 bits `[4294967232, 4294967296)`), as
-well as a direct-call case: a nullary call to function index zero, assigned
-to the sole i32 local and returned.
+and local indices below 128. `emit_function_body` proves success, exact bytes,
+and complete model decoding for a nullary i32 constant return across the full
+32-bit range, including all five signed-LEB widths for positive and negative
+values. It also proves a direct-call case: a nullary call to function index
+zero, assigned to the sole i32 local and returned.
 Signed-LEB byte correctness is proved for every i32 value, but this remains a
 serialization/emission result rather than a general MIR-to-Wasm preservation
 theorem. Section lengths above `u32::MAX` are outside the current
@@ -231,7 +231,9 @@ not yet composed into a whole-body compiler theorem. `emit_function_body` now
 also proves exact bytes and complete body decoding for that copied-local
 multiplication assignment followed by return, with two i32 parameters and one
 i32 local. This proves that the body bytes decode as the expected model
-`function-code`. The fixed two-parameter addition and subtraction
+`function-code`. The emitter now proves the same complete-body decoding for
+two-parameter wrapping-add and wrapping-sub assignment/return bodies for all
+local indices below three. The fixed two-parameter addition and subtraction
 `compile_module` clauses also connect their exact serialized output to the
 corresponding valid, executing model modules. The fixed multiplication
 `compile_module` clause now proves
@@ -242,9 +244,33 @@ complete literal bytes decode to that module. The
 `Composition.compiled-wrapping-mul-assignment-return-preserves` now composes
 the parsed MIR body, exact emitted body bytes, complete body decoding, source
 `run_body`, six Wasm control transitions, and returned-value relation under
-explicit read, type, local-relation, and write premises. This conditional
-source/body/control result is not yet composed with whole-module execution,
-and does not generalize to other compiler-produced modules.
+explicit read, type, local-relation, and write premises. Its result now also
+includes an exact equality showing that the corresponding two-parameter model
+module's `run-export` returns the very value produced by the body simulation.
+`Composition` proves uniqueness of related i32 encodings and uses it to
+connect the body result to the module's actual execution result. The same
+composition is proved for wrapping addition and subtraction. It remains
+conditional on the body's explicit premises and applies to these fixed
+modules; it is not a general theorem for arbitrary `compile_module` output.
+Corresponding `compiled-wrapping-add-assignment-return-preserves` and
+`compiled-wrapping-sub-assignment-return-preserves` theorems now establish the
+same conditional body-level composition for wrapping addition and subtraction.
+
+`emit_function_body` proves complete body decoding for i32 constant returns
+across all five signed-LEB immediate widths, including every negative i32 bit
+pattern. For negative values, checked arithmetic bridges the emitter's
+signed/modulo/floor-division formulas to the model's negative LEB readers.
+These are constant-return body guarantees, not a decoder postcondition for
+every supported function body or a general module-preservation theorem.
+`Composition.constant-return-body-preserves` conditionally connects a decoded
+constant-return body to source `return constant` behavior and the execution of
+the corresponding `written-module`, given the source read and value-relation
+premises. Checked `compile_module` clauses now prove exact module bytes,
+complete decoding, validation, and execution for one exported, nullary i32
+function returning any 32-bit constant, partitioned by signed-LEB width. This
+remains a narrow compiled-output case; it does not discharge the general
+`compile_module` body-decoding premise or connect arbitrary compiled source
+bodies to the model.
 
 [`proofs/Composition.antt`](proofs/Composition.antt) proves a whole-body
 simulation for any finite sequence of copy assignments followed by a local

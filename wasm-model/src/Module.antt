@@ -512,6 +512,37 @@ emitted-direct-call-module value =
         function-declaration 1 [ i32-ty ] call-assignment-return-code ]
       [ function-export [ 109, 97, 105, 110 ] 1 ]
 
+unfoldable pub constant-return-module : ℕ → WasmModule
+constant-return-module bits =
+    wasm-module [ function-type [] i32-result ]
+      [ function-declaration 0 []
+          (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end) ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+pub constant-return-module-validates : (bits : ℕ)
+    → validate-module (constant-return-module bits)
+      ≡ accepted (constant-return-module bits)
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    validate-functions bind-check validate-function-with-calls validate-resolved-function
+    function-type-at validate-control-function-with-calls constant-return-module
+    validate-module-exports function-exports-valid has-function function-at
+    valid-export-name-bytes export-name-absent validate-step normalize
+    function-call-signatures resolve-call-signature
+constant-return-module-validates bits = refl
+
+pub constant-return-module-executes : (bits : ℕ)
+    → run-export 2 (constant-return-module bits) [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+unfolding run-export constant-return-module normalize
+    start-exported-execution start-export-lookup export-index-by-name
+    export-name-equal start-execution finish-start-execution prepare-entry
+    prepare-call-from-arguments function-at lookup-entry-function-type
+    function-type-at finish-call-setup values-match-types default-locals
+    default-value reverse-types-into run-execution-steps continue-execution
+    execution-step control-step lift-control-result lift-control-step eval-state-step
+    eval-step
+constant-return-module-executes bits = refl
+
 pub emitted-direct-call-module-validates : (value : ℕ)
     → validate-module (emitted-direct-call-module value)
       ≡ accepted (emitted-direct-call-module value)

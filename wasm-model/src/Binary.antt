@@ -8,8 +8,9 @@ from WasmModel.Machine use Check, accepted, i32-val, push-i32, rejected
 from WasmModel.Module use
     ExecutionState, ExecutionStepResult, WasmModule, emitted-direct-call-executes-to-constant,
     emitted-direct-call-export-starts-at-caller, emitted-direct-call-module,
-    emitted-direct-call-module-validates, execution-finished, function-declaration, function-export,
-    function-type, run-execution-steps, start-exported-execution, validate-module, wasm-module
+    emitted-direct-call-module-validates, execution-finished, function-declaration,
+    function-export, function-type, run-execution-steps,
+    start-exported-execution, validate-module, wasm-module
 from WasmModel.Scalar use normalize, w32
 from WasmModel.Decode use decode-module, then-check
 from backend.DirectCallBytes use
@@ -344,3 +345,34 @@ emitted-direct-call-negative-one-byte-decodes value not-small one-byte =
     let is-byte : ltb value 256 ≡ true = grind in
     let not-below-zero : leb 0 value ≡ true = grind in
     rw (is-byte, not-small, one-byte, not-below-zero) refl
+
+pub emitted-direct-call-minus-sixty-five-bytes : List ℕ
+emitted-direct-call-minus-sixty-five-bytes = [
+    0, 97, 115, 109, 1, 0, 0, 0, 1, 9, 2, 96, 0, 1, 127, 96, 0, 1, 127,
+    3, 3, 2, 0, 1, 7, 8, 1, 4, 109, 97, 105, 110, 0, 1,
+    10, 18, 2, 5, 0, 65, 191, 127, 11, 10, 1, 1, 127, 16, 0, 33, 0, 32, 0, 11
+]
+
+pub emitted-direct-call-minus-sixty-five-decodes :
+    decode-module emitted-direct-call-minus-sixty-five-bytes
+    ≡ accepted (emitted-direct-call-module 4294967231)
+unfolding decode-module emitted-direct-call-minus-sixty-five-bytes emitted-direct-call-module
+emitted-direct-call-minus-sixty-five-decodes = refl
+
+emitted-direct-call-minus-sixty-five-validates :
+    validate-decoded-module
+      (decode-module emitted-direct-call-minus-sixty-five-bytes)
+    ≡ accepted (emitted-direct-call-module 4294967231)
+unfolding validate-decoded-module
+emitted-direct-call-minus-sixty-five-validates =
+    rw (emitted-direct-call-minus-sixty-five-decodes,
+        emitted-direct-call-module-validates 4294967231) refl
+
+emitted-direct-call-minus-sixty-five-executes :
+    run-decoded-direct-call (decode-module emitted-direct-call-minus-sixty-five-bytes)
+    ≡ accepted (execution-finished [ i32-val (normalize w32 4294967231) ])
+unfolding run-decoded-direct-call run-started-direct-call start-decoded-direct-call
+emitted-direct-call-minus-sixty-five-executes =
+    rw (emitted-direct-call-minus-sixty-five-decodes,
+        emitted-direct-call-export-starts-at-caller 4294967231,
+        emitted-direct-call-executes-to-constant 4294967231) refl

@@ -93,8 +93,9 @@ implemented, not that the full compiler-correctness goal is proved.
    versus `WideConstant` that `body_of` merges. `emit_function_body` has
    checked success cases for a single i32 constant return and a direct-call
    plus local-copy return. The constant case has no parameters or extra locals,
-   and an i32 constant in `[0, 63]` emits the local-declaration count,
-   `i32.const`, and `end` bytes. The private indexed lookup now proves that a returned
+   and signed-LEB byte and body-decoding contracts now cover every i32 bit
+   pattern across the five positive and negative widths. The private indexed
+   lookup now proves that a returned
    position is in bounds and names a definition with the requested ID.
    `emit_call` also proves that an empty-operand call emits the direct-call
    bytes, preserves the writer, and emits the requested function identity;
@@ -461,9 +462,10 @@ implemented, not that the full compiler-correctness goal is proved.
    proves that the actual output for this one exported `main` fixture decodes
    to `wrapping-sub-two-parameters-module`; the module validates and its
    `main` executes in six model steps for arbitrary i32 inputs. This connects
-   the concrete compiler output to the model's validated execution theorem,
-   but does not yet compose the source simulation premises into a whole-body
-   MIR-to-Wasm theorem. Wrapping i32 multiplication now also has a proved
+   the concrete compiler output to the model's validated execution theorem.
+   The conditional parsed-body source simulation and exact module-run result
+   are now composed for this shape in `Composition.antt`, under explicit
+   source and local-state premises. Wrapping i32 multiplication now also has a proved
    `ValueRelated` result, source assignment/Wasm local-state simulation, exact
    copied-operand `emit_rvalue` and two-parameter `emit_assignment` byte
    contracts (`i32.mul` opcode `0x6C`), and a decoder theorem for the complete
@@ -475,15 +477,15 @@ implemented, not that the full compiler-correctness goal is proved.
    local-declaration-plus-instruction sequence decodes as the expected model
    `function-code`. The proof-gated `wasm` and model builds, uncached
    `wasm_run` and `model_test`, and focused `emit_function_body`,
-   `emit_assignment`, and `compile_module` proof trials pass. This is a
-   body-decoding result only; it does not yet prove that `compile_module`
-   output for this fixture decodes to a validated module or compose the
-   conditional source-state simulation into the body theorem. The model now
+   `emit_assignment`, and `compile_module` proof trials pass. The fixed
+   `compile_module` output now decodes to the validated arithmetic module,
+   while the conditional body theorem is composed with the module's actual
+   `run-export` result. The model now
    also validates the corresponding two-parameter module, proves its
    six-transition execution returns wrapping multiplication for arbitrary
    inputs (including an overflow case), and proves that its complete literal
-   module bytes decode to that module. These model theorems are not yet
-   connected to this fixture's compiler output. `Representation.antt` now
+   module bytes decode to that module. The checked compiler clause connects
+   this fixture's output to that module. `Representation.antt` now
    also composes the wrapping-multiply assignment with its return, and
    `Composition.compiled-wrapping-mul-assignment-return-preserves` joins the
    parsed two-statement MIR body, exact emitted body bytes, full body decoding,
@@ -535,7 +537,11 @@ implemented, not that the full compiler-correctness goal is proved.
    narrow direct-call emitter output decodes as the corresponding model code.
    The one-byte-negative direct-call compiler clause separately proves exact
    bytes, decoding, validation, and six-step execution of the expected model
-   module across the whole negative immediate range.
+   module across the whole negative immediate range. The Wasm model now also
+   has an exact two-byte negative direct-call fixture for -65; its general
+   decoder, validator, and module-aware execution compose to the expected
+   result. This model fixture and the expanded runtime boundary test do not
+   extend the formal compiler-output theorem beyond one-byte immediates.
    The copied-local wrapping-addition body now also has a `decode_code`
    postcondition for arbitrary one-byte local indices, composed from the
    emitter's exact-byte theorem and the model's instruction decoder. A
@@ -547,16 +553,41 @@ implemented, not that the full compiler-correctness goal is proved.
    `emit_function_body` result. Its fixed two-parameter `compile_module` clause
    now proves that the complete output decodes as the multiplication module
    and that the decoded module validates and executes with wrapping
-   multiplication for arbitrary i32 inputs. The separate source/body
-   simulation is still conditional and is not yet composed with whole-module
-   execution. The corresponding fixed two-parameter addition and subtraction
+   multiplication for arbitrary i32 inputs. The parsed-body/source/control
+   simulation now also proves that the matching module's `run-export` returns
+   the same encoded value, under its explicit read, typing, local-relation,
+   and write premises. The corresponding fixed two-parameter addition and subtraction
    compiler clauses now provide the same decode, validity, and arbitrary-input
-   execution guarantees for their respective modules.
-   One-byte nonnegative and negative i32 constant returns now have body-level
-   decoder guarantees, with the decoded code parameterized by the corresponding
-   constant. No theorem yet discharges the decoding premise for every
-   supported `emit_function_body` result or connects arbitrary
-   `compile_module` bytes to a valid decoded model module; the new
+   execution guarantees for their respective modules. `emit_function_body`
+   also proves complete body decoding for two-parameter wrapping-add and
+   wrapping-sub assignment/return bodies for every local index below three.
+   The conditional parsed-body/source/model-control composition is now
+   established for wrapping addition and subtraction as well as multiplication;
+   the source read/type/local-write premises remain explicit, and these
+   body-level theorems now compose with their matching two-parameter module
+   runs: `Composition.antt` proves that any encoded result related to the
+   source result equals the model arithmetic result, then rewrites
+   `run-export` to return the body simulation's encoded value. Each compiled
+   arithmetic body theorem now includes that exact module-run equality in its
+   result tuple. This closes the conditional result bridge for these three
+   fixed module shapes, but not a general theorem chaining arbitrary compiler
+   bytes, their decoding, and source execution.
+   i32 constant-return bodies now decode across all five signed-LEB widths for
+   both nonnegative and negative values. For negative values, the proof
+   connects the emitter's signed/modulo/floor-division byte formulas to the
+   model's negative signed-LEB reader lemmas, and proves exact bytes and
+   decoded function code for every negative bit pattern. The model also proves
+   validation and execution for a nullary constant-return module, and a
+   conditional source/model bridge now connects a decoded constant-return body
+   to source `return constant` behavior under explicit read and `ValueRelated`
+   premises. The body decoder clauses can supply that bridge's decode premise,
+   and `compile_module` now proves exact bytes, complete decoding, validation,
+   and execution for one exported nullary i32 return with any 32-bit constant,
+   partitioned across all positive and negative signed-LEB widths. This is a
+   fixed-shape compiler-output case only: no theorem yet discharges decoding
+   for every supported
+   `emit_function_body` result or connects arbitrary `compile_module` bytes to
+   a valid decoded model module; the new
    addition, subtraction, and multiplication clauses are fixed-fixture
    exceptions. General
    control-stack/call-state simulation remains open: `Control.control-step`
@@ -742,9 +773,14 @@ implemented, not that the full compiler-correctness goal is proved.
   arbitrary-input wrapping multiplication execution. The proof-gated
   backend/model builds and uncached `wasm_run`, `model_test`, and
   `scalars_wasm_test` pass. Its conditional source/body/control simulation is
-  still not composed with whole-module execution. The matching fixed addition
-  and subtraction `compile_module` clauses now prove output decoding, model
-  validity, and arbitrary-input execution as well.
+  now extended with an exact `run-export` result for the corresponding model
+  module. The matching fixed addition and subtraction `compile_module` clauses
+  also prove output decoding, model validity, and arbitrary-input execution.
+  The emitter proves complete body decoding for two-parameter add/sub
+  assignment-return bodies with all local indices below three. `Composition`
+  proves parsed-body/source/model-control and module-result composition for
+  wrapping add, sub, and mul. The `wasm` proof-gated build and uncached
+  `wasm_run`, `model_test`, and `scalars_wasm_test` all pass with these proofs.
 - The latest normal build passes for `wasm`, `wasm_adapter` and the main
   `rattle` executable. The reusable copy-body theorem passes; a wrong-copy-
   source mutation failed at `copy-body-simulates`, and the restored proof
@@ -778,6 +814,35 @@ implemented, not that the full compiler-correctness goal is proved.
   not the current boundary.
   TODO 6's `examples/math:libarith.so` package remains absent; no JNI result is
   claimed. TODO 7 remains deferred: nothing was pushed, published or merged.
+- The singleton nullary-i32 `compile_module` slice now covers every 32-bit
+  constant bit pattern: positive and negative signed-LEB encodings across all
+  five widths. For each width, the proof establishes exact module bytes,
+  complete model decoding, validation, and the exported execution result.
+  The proof-gated `wasm` and model builds pass, as do uncached `wasm_run`,
+  `model_test`, and `scalars_wasm_test`. This closes the constant-return
+  fixture range only; general supported-body decoding, arbitrary compiler
+  output composition, and module-aware direct-call source simulation remain
+  open TODO 4 obligations. An additional `wasm_run` test now checks exact
+  direct-call module bytes at positive and negative signed-LEB width
+  boundaries, including the i32 extrema. The uncached `wasm_run` target passes
+  all 49 tests; this runtime coverage does not expand the formal one-byte
+  direct-call theorem. The remaining call-simulation seam is explicit:
+  `Denotation.run_statement` emits a source `Call` effect and continues with
+  the returned value, `Control.control-step` leaves Wasm `call-function`
+  stuck, and only `Module.execution-step` resolves module functions, pushes
+  caller frames, and resumes callers. No proved relation currently connects
+  those source effects to the module-aware Wasm steps, so the model's
+  direct-call execution theorem is not a source-call preservation proof.
+  **Latest recheck:** the incomplete two-byte negative direct-call proof
+  experiment was removed without changing source contracts. The backend proof
+  build nevertheless currently fails in `module_bytes`: its loop-preservation
+  goal at `Lib.antt:4470` and the direct-call result goals at `Lib.antt:4716`,
+  `Lib.antt:4721`, and `Lib.antt:4725` remain open. The checker reports an
+  expected type-payload length of 9 versus a derived length of 10, plus
+  unresolved range facts for section writing. This must be resolved before
+  relying on the earlier recorded backend proof-build result. The model proof
+  build and `model_test` pass, as does the uncached `wasm_run` test (49/49);
+  these do not discharge the backend proof gate.
 
 ## Problem and agreed approach
 

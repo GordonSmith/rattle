@@ -9,6 +9,7 @@ from WasmModel.Control use
     basic, call-function, copy-code, i32-result, sequence-cons, sequence-end
 from WasmModel.Decode use
     Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
+    i32-constant-return-code,
     decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
     read-code, read-export, read-function-type, read-index, read-items, read-unsigned,
     read-signed, read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32,
@@ -18,6 +19,7 @@ from WasmModel.Machine use Check, accepted, i32-binary, i32-ty, local-get, local
 from WasmModel.Module use
     Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
     copy-code-module, function-declaration, function-export, function-type, wasm-module,
+    constant-return-module,
     wrapping-add-assignment-return-module, wrapping-add-two-parameters-module,
     wrapping-mul-two-parameters-module, wrapping-sub-two-parameters-module
 from WasmModel.Scalar use add-op, mul-op, normalize, sub-op, w32
@@ -408,6 +410,15 @@ names-fit-of names short utf8 =
 abbrev pub written-module : List ℕ → List (Option (List ℕ)) → List Code → WasmModule
 written-module parameters names codes =
     wasm-module (function-types parameters) (declared-from 0 codes) (exports-from 0 names)
+
+pub written-constant-return-module :
+    (bits : ℕ)
+    → written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+        [ i32-constant-return-code bits ]
+      ≡ constant-return-module bits
+unfolding written-module function-types declared-from exports-from i32-constant-return-code
+    constant-return-module replicate
+written-constant-return-module bits = refl
 
 pub copy-code-written-module :
     (copies : List (ℕ × ℕ)) (result : ℕ)
