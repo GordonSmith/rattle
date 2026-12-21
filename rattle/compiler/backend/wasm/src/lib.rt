@@ -1202,6 +1202,25 @@ fn emit_assignment(
             0x20, left, 0x20, right, 0x6C, 0x21, local
         ]
     }
+    ensures two_i32_parameter_copy_decodes {
+        function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 3
+        → (destination source : ℕ)
+        → local ≡ destination
+        → destination < 3
+        → source < 3
+        → rvalue ≡ Rvalue_.Operand (Operand_.Copy source)
+        → result ≡ Ok tt
+        → (rest : List ℕ)
+        → (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [ 0x20, source, 0x21, destination ])
+        × (decode_instruction recur 0x20 (source ∷ 0x21 ∷ destination ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-get source))
+                (0x21 ∷ destination ∷ rest)))
+        × (decode_instruction recur 0x21 (destination ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set destination)) rest))
+    }
     ensures wrapping_i32_add {
         (left right : ℕ)
         → function.now.parameters ≡ []
@@ -1772,6 +1791,19 @@ fn emit_rvalue(
         → right < 128
         → result ≡ Ok tt
         → code.new ≡ code.old ++ [ 0x20, left, 0x20, right, 0x6C ]
+    }
+    ensures copy_decodes {
+        (source : ℕ)
+        →
+        rvalue ≡ Rvalue_.Operand (Operand_.Copy source)
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → source < 128
+        → result ≡ Ok tt
+        → (rest : List ℕ)
+        → (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [ 0x20, source ])
+        × (decode_instruction recur 0x20 (source ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-get source)) rest))
     }
 {
     match rvalue {

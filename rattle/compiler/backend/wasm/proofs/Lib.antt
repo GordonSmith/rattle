@@ -97,6 +97,8 @@ from Rattle.wasm.crate.needs use
 from Rattle.wasm.crate.needs use emit_assignment-returns-clause-wrapping_i32_add-goal
 from Rattle.wasm.crate.needs use emit_assignment-returns-clause-two_i32_parameter_add_bytes-goal
 from Rattle.wasm.crate.needs use emit_assignment-returns-clause-two_i32_parameter_sub_bytes-goal
+from Rattle.wasm.crate.needs use
+  emit_assignment-returns-clause-two_i32_parameter_copy_decodes-goal
 from Rattle.wasm.crate.needs use emit_assignment-returns-clause-two_i32_parameter_mul_bytes-goal
 from Rattle.wasm.crate.needs use
   compile_module-returns-clause-two_parameter_assignment_return_decodes-goal,
@@ -104,7 +106,8 @@ from Rattle.wasm.crate.needs use
   compile_module-returns-in_err-emit_function_body-clause-two_parameter_sub_assignment_return-goal
 from WasmModel.Writer use decodes-two-parameter-assignment-return-literal-bytes
 from WasmModel.Writer use decodes-two-parameter-sub-assignment-return-literal-bytes
-from WasmModel.Decode use decodes-one-byte-local-get, decodes-wrapping-i32-sub-assignment
+from WasmModel.Decode use
+  decodes-one-byte-local-get, decodes-one-byte-local-set, decodes-wrapping-i32-sub-assignment
 from WasmModel.Decode use decodes-wrapping-i32-mul-assignment
 from Rattle.wasm.crate.needs use emit_call_instruction-returns-goal
 from Rattle.wasm.crate.needs use emit_call-returns-2-clause-direct-goal
@@ -702,6 +705,34 @@ emit_assignment-returns-clause-two_i32_parameter_mul_bytes known parameters-is
   grind (rvalue-bytes, known.push_byte.ensures.value,
     known.push_u32.ensures.value.0 (omega local-small),
     local-small, local-count-is, append_assoc, success)
+
+pub emit_assignment-returns-clause-two_i32_parameter_copy_decodes {𝓁} :
+  emit_assignment-returns-clause-two_i32_parameter_copy_decodes-goal {𝓁}
+emit_assignment-returns-clause-two_i32_parameter_copy_decodes known
+    parameters-is variables-is local-count-is destination source local-is
+    destination-small source-small rvalue-is success rest recur =
+  let parameters-i32 :
+      known.clone.result ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ] =
+    grind (known.clone.ensures.value, parameters-is) in
+  let variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-is) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.two_i32_local parameters-i32 variables-i32
+      (omega (local-is, destination-small)) in
+  let expected-is :
+      known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-bytes =
+    known.emit_rvalue.ensures.copy_decodes source rvalue-is expected-is
+      (omega source-small) known.in_ok-emit_rvalue.is
+      (33 ∷ destination ∷ rest) recur in
+  (grind (rvalue-bytes.0, known.push_byte.ensures.value,
+      known.push_u32.ensures.value.0 (omega destination-small),
+      destination-small, local-is, local-count-is, append_assoc, success),
+    rvalue-bytes.1,
+    decodes-one-byte-local-set recur destination rest (omega destination-small))
 
 pub emit_call_instruction-returns {𝓁} :
   emit_call_instruction-returns-goal {𝓁}

@@ -465,7 +465,22 @@ implemented, not that the full compiler-correctness goal is proved.
    trace of actual `control-step` transitions; a three-assignment swap checks
    sequential overwrite order. Changing the target copy to read its
    destination instead of its source is rejected by the full proof gate.
-   This theorem is not yet connected to actual emitted body bytes.
+   The actual `emit_assignment` now also proves, for the two-i32-parameter/
+   one-i32-local layout, that any successful copy assignment with source and
+   destination below three emits exactly
+   `[0x20, source, 0x21, destination]`. Its decoder contract proves the
+   emitted `local.get` and `local.set` instructions separately, and the proof
+   uses the existing copy-operand byte contract. Changing the claimed decoded
+   `local.get` to `local.set` is rejected by the proof gate. This matches each
+   copy step in `copy-code`, but does not yet prove byte accumulation for an
+   arbitrary list or decoding of the complete emitted body.
+   An attempted arbitrary-list `emit_function_body` contract is not established:
+   its first proof trial requires a new eighth `loop-statements` invariant
+   component (the current preservation proof supplies seven), and introduces
+   separate success/error postcondition obligations across every statement
+   variant and emitter error branch. No proof was accepted for that trial; the
+   verified per-assignment byte/decoder contracts above are retained as the
+   current boundary.
    **Remaining in TODO 4:** `compile_module.general` still requires the
    `bodies_decode` premise. There is no theorem yet that every supported
    successful `emit_function_body` result decodes as code preserving its MIR
@@ -645,10 +660,13 @@ implemented, not that the full compiler-correctness goal is proved.
   `x64_assemble_test`. The scalar test includes the main CLI, all ten CLI
   rejection cases and the official reference interpreter. Thirty-one
   official reference suites plus integer unit tests pass separately.
-- TODO 4 still needs the emitter-to-copy-code bridge, general supported-body
-  decoding/validation and control/call refinement. TODO 6's
-  `examples/math:libarith.so` package remains absent; no JNI result is claimed.
-  TODO 7 remains deferred: nothing was pushed, published or merged.
+- The assignment-level emitter-to-copy-code bridge is now proved, including
+  decoding its `local.get`/`local.set` bytes. TODO 4 still needs arbitrary-list
+  byte accumulation, general supported-body decoding/validation and
+  control/call refinement. The arbitrary-list contract trial was rejected by
+  the `.dev` proof gate and is documented above; it is not counted as complete.
+  TODO 6's `examples/math:libarith.so` package remains absent; no JNI result is
+  claimed. TODO 7 remains deferred: nothing was pushed, published or merged.
 
 ## Problem and agreed approach
 

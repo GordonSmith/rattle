@@ -78,8 +78,11 @@ also proves a finite `control-step` trace for arbitrary sequences of copy
 assignments followed by a local return. Source definedness and destination
 typing, a local-state relation and matching local/type counts suffice to
 derive target reads and writes and relate the result. A sequential swap checks
-source overwrite order. This is a source/model simulation, not yet a theorem
-about emitted bytes or validated modules.
+source overwrite order. At statement granularity, the backend separately
+proves that a copy assignment in its two-parameter/one-local layout emits
+`local.get` and `local.set` bytes and that the decoder reads them as the matching
+model instructions. The arbitrary-list simulation is not yet composed with
+byte accumulation by `emit_function_body` or module validation.
 
 ## Official test files
 

@@ -223,8 +223,16 @@ source-side defined reads and well-typed destinations, it derives successful
 target local writes and a finite trace of actual `control-step` transitions,
 and relates the returned values. The sequential three-assignment swap case
 checks that reads see preceding writes. This theorem does not yet connect
-`copy-code` to actual emitter bytes, prove module validity, or cover nested
-control and calls.
+the complete body to module validity or cover nested control and calls.
+
+At the emitter boundary, `emit_assignment` now proves that in a function with
+two i32 parameters and one i32 local, a successful copy assignment appends
+`local.get source; local.set destination` for any source and destination below
+three. Its checked decoder clause proves that both emitted instructions decode
+to the corresponding model instructions. This matches each copy step in
+`Composition.copy-code`, but does not yet prove that `emit_function_body`
+accumulates an arbitrary list of these byte sequences or that the whole body
+decodes.
 
 The main compiler's explicit `wasm` step and the separate `wasm_emit` driver
 share the proof-checked [`emit/adapter`](emit/adapter). The main step requires
