@@ -302,10 +302,17 @@ specialization of `compile_module` now proves that its serialized bytes decode
 to this model module and that the module validates. The new
 `compiled-copy-sequence-preserves` theorem composes that compiler-output
 decoding fact with the parsed-body identity, source simulation, and model
-validation result. The model validation lemma requires every referenced local
-to have i32 type; the composition derives that from the checked index bounds.
-This remains limited to the copy-only shape and does not prove decoding for
-every supported body or general validation of generated modules.
+validation result. Its strengthened preservation tuple also constructs a
+`CopyLocalExecution` witness from arbitrary related i32 locals.
+`compiled-copy-sequence-executes` composes that witness with module execution:
+it relates the source body's result to `run-export` on the decoded one-function
+module. The caller supplies the input representation (two i32 arguments and
+the module's zero-initialized local), explicit source-definedness and typing
+premises, and the compiler-output decoding premise. The model validation lemma
+requires every referenced local to have i32 type; the composition derives that
+from the checked index bounds. This end-to-end result remains limited to the
+copy-only shape and does not prove decoding for every supported body or general
+validation of generated modules.
 
 The main compiler's explicit `wasm` step and the separate `wasm_emit` driver
 share the proof-checked [`emit/adapter`](emit/adapter). The main step requires

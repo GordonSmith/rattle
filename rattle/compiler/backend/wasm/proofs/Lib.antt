@@ -49,15 +49,19 @@ from WasmModel.Decode use
   decodes-i32-constant-return-four-byte-negative-code,
   decodes-i32-constant-return-five-byte-negative-code,
   decodes-i32-constant-return-code, i32-constant-return-code
-from WasmModel.Machine use accepted
+from WasmModel.Machine use accepted, i32-val
 from WasmModel.Module use
-  copy-code-module-validates, constant-return-module,
-  constant-return-module-validates, constant-return-module-executes
+  copy-code-module as copy_code_module, copy-code-module-validates,
+  copy-code-module-zero-executes, copy-code-steps as copy_code_steps,
+  constant-return-module,
+  constant-return-module-validates, constant-return-module-executes,
+  execution-finished, run-export as run_export
+from WasmModel.Scalar use normalize, w32 as wasm_w32
 from WasmModel.Writer use
   all-bytes-of-items, bodies-decode, decodes-written-module, module-in-range
 from WasmModel.Writer use written-module, written-constant-return-module
 from WasmModel.Writer use
-  decodes-assignment-return-literal-bytes,
+  copy-code-written-module, decodes-assignment-return-literal-bytes,
   decodes-two-parameter-mul-assignment-return-literal-bytes,
   direct-call-two-byte-positive-module-bytes,
   direct-call-two-byte-positive-module-preserves,
@@ -181,6 +185,8 @@ from WasmModel.Binary use
   emitted-direct-call-minus-sixty-five-decodes
 from WasmModel.Module use
   emitted-direct-call-module-validates, emitted-direct-call-executes-to-constant,
+  wrapping-add-assignment-return-module-validates,
+  wrapping-add-assignment-return-module-executes,
   wrapping-mul-two-parameters-module as wrapping_mul_two_parameters_module,
   wrapping-mul-two-parameters-module-validates as wrapping_mul_two_parameters_module_validates,
   wrapping-mul-two-parameters-module-executes as wrapping_mul_two_parameters_module_executes,
@@ -6674,7 +6680,9 @@ compile_module-returns-clause-assignment_return_decodes known
         1, 1, 127, 32, 0, 32, 0, 106, 33, 0, 32, 0, 11
       ] =
     grind (emitted, is-ok) in
-  rw bytes-are decodes-assignment-return-literal-bytes
+  (rw bytes-are decodes-assignment-return-literal-bytes,
+    wrapping-add-assignment-return-module-validates,
+    wrapping-add-assignment-return-module-executes)
 
 pub compile_module-returns-clause-copy_sequence_assignment_return_decodes {𝓁} :
   compile_module-returns-clause-copy_sequence_assignment_return_decodes-goal {𝓁}
@@ -6695,8 +6703,13 @@ compile_module-returns-clause-copy_sequence_assignment_return_decodes known
     copies indices-small return-local return-small
     (grind (bodies, known.next-2.ensures.value))
     bytes is-ok in
-  (decoded, copy-code-module-validates copies return-local
-    (copy-indices-have-i32 copies return-local indices-small return-small))
+  let decoded-as-copy-module =
+      decoded ∙ ap accepted (copy-code-written-module copies return-local) in
+  (decoded, decoded-as-copy-module,
+    copy-code-module-validates copies return-local
+      (copy-indices-have-i32 copies return-local indices-small return-small),
+    copy-code-module-zero-executes copies return-local
+      (copy-indices-have-i32 copies return-local indices-small return-small))
 
 pub compile_module-returns-clause-two_parameter_assignment_return_decodes {𝓁} :
   compile_module-returns-clause-two_parameter_assignment_return_decodes-goal {𝓁}

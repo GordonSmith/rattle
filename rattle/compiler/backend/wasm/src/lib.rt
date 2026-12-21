@@ -53,6 +53,11 @@ ghost { use WasmModel.Module };
 ghost {
     from WasmModel.Module use
         copy-code-module as copy_code_module, validate-module as validate_module,
+        copy-code-steps as copy_code_steps,
+        wrapping-add-assignment-return-module-validates
+            as wrapping_add_assignment_return_module_validates,
+        wrapping-add-assignment-return-module-executes
+            as wrapping_add_assignment_return_module_executes,
         wrapping-mul-two-parameters-module-validates as wrapping_mul_two_parameters_module_validates,
         wrapping-mul-two-parameters-module-execution as wrapping_mul_two_parameters_module_execution,
         wrapping-sub-two-parameters-module-validates as wrapping_sub_two_parameters_module_validates,
@@ -1620,7 +1625,14 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             assign_rest []
         → (bytes : List ℕ)
         → result ≡ Ok bytes
-        → decode_module bytes ≡ accepted wrapping_add_assignment_return_module
+        → (decode_module bytes ≡ accepted wrapping_add_assignment_return_module)
+          × (validate_module wrapping_add_assignment_return_module
+              ≡ accepted wrapping_add_assignment_return_module)
+          × (run_export 6 wrapping_add_assignment_return_module
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 0) ]))
     }
     ensures two_parameter_assignment_return {
         (only : _)
@@ -1786,8 +1798,15 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             ≡ accepted
                 (written_module [ 2 ] [ Some [ 109, 97, 105, 110 ] ]
                     [ one_i32_local_code (copy_code copies return_local) ]))
+          × (decode_module bytes ≡ accepted (copy_code_module copies return_local))
           × (validate_module (copy_code_module copies return_local)
             ≡ accepted (copy_code_module copies return_local))
+          × run_export (copy_code_steps copies) (copy_code_module copies return_local)
+              [ 109, 97, 105, 110 ]
+              [ Machine.i32-val (normalize w32 0), Machine.i32-val (normalize w32 0) ]
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 0) ])
     }
 {
     if definitions.is_empty() {

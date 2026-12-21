@@ -201,7 +201,20 @@ implemented, not that the full compiler-correctness goal is proved.
    assignments followed by a local return: the emitter's exact bytes, complete
    function-body decoding as model code, the parsed MIR body's source meaning,
    and its conditional local-state simulation are composed under explicit
-   bounds and source-definedness premises. For the fixed two-definition
+   bounds and source-definedness premises. The `compile_module` contract also
+   composes the decoded `copy-code-module` with validation for any such list,
+   and module-aware execution for every finite copy list from two zero-valued
+   i32 parameters and one zero-initialized i32 local. It now also constructs a
+   `CopyLocalExecution` witness for arbitrary related i32 locals and composes
+   that trace with the module runner. `compiled-copy-sequence-executes`
+   connects the decoded compiler output, source body result, and `run-export`
+   result for this copy-only shape, given explicit input-representation,
+   source-definedness, typing, and output-decoding premises. Its exact step
+   bound is two steps per copy plus the final local read and function end; the
+   proof is parametric in all bounded copy and return indices. This closes the
+   copy-only arbitrary-input execution seam, not general supported-body
+   preservation.
+   For the fixed two-definition
    direct-call shape, `compile_module` also has a negative-immediate clause
    that separately proves exact output bytes and that those bytes decode,
    validate, and execute as the expected model module for every one-byte
@@ -218,7 +231,11 @@ implemented, not that the full compiler-correctness goal is proved.
    continuation lemma: given related source/Wasm return values and successful
    writes, the source target local and Wasm local remain related. This still
    does not derive the callee's return relation or simulate module function
-   lookup and call frames.
+   lookup and call frames. Separately, the arbitrary-list copy sequence now
+   carries an explicit `CopyLocalExecution` trace and composes it with the
+   module-aware runner for represented inputs. A general lift from
+   `ControlRuns` remains absent; module execution dispatches calls outside
+   `control-step`.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits. The
@@ -535,7 +552,13 @@ implemented, not that the full compiler-correctness goal is proved.
    this one-function model module and that this model module validates; it
    does not cover arbitrary compiler output. `compiled-copy-sequence-preserves`
    composes that output-decoding guarantee with the body-level source/model
-   simulation and validity proofs.
+   simulation and validity proofs. The strengthened body simulation now
+   constructs an explicit execution trace for arbitrary related i32 locals.
+   `compiled-copy-sequence-executes` composes that trace with module execution
+   and relates the source return value to the model's `run-export` result,
+   provided the two input parameters are represented and the third local is
+   Wasm's zero-initialized local. It still depends on explicit source
+   definedness/typing conditions and a compiler-output decoding premise.
    The initial attempt at the emitter contract did fail: it needed an eighth
    loop-invariant component and exposed separate success/error obligations.
    The invariant and proof were subsequently completed without weakening
@@ -790,8 +813,11 @@ implemented, not that the full compiler-correctness goal is proved.
   holes. The model also validates and executes the concrete one-local module
   whose body is this assignment-return sequence, and `Writer.antt` decodes its
   complete shared-spec module bytes as that module. The checked compiler
-  decoder clause now connects the actual complete output. `git diff --check`
-  passes. Bazel lives at `~/.local/bin/bazel` (not on PATH); uncached
+  decoder clause now connects the actual complete output and proves that the
+  decoded module validates and executes to the expected zero result. The
+  proof-gated backend build and uncached `//compiler/backend/wasm:wasm_run`
+  pass with this strengthened clause. `git diff --check` passes. Bazel lives at
+  `~/.local/bin/bazel` (not on PATH); uncached
   `//compiler/backend/wasm/model:model_test` and `//compiler/backend/wasm:wasm_run`
   pass with this change. No unproved CLI integration was added.
 - The two-parameter extension passes the proof-gated Wasm build; all six
@@ -912,6 +938,24 @@ implemented, not that the full compiler-correctness goal is proved.
   `x64_assemble_test`. General
   supported-body decoding and module-aware direct-call source simulation are
   still the remaining broad TODO 4 obligations.
+  **Copy-module execution extension:** a recursive model theorem proves
+  `run-export` for every finite copy list from represented i32 parameters and
+  the zero-initialized local, with all source, destination, and result indices
+  in range. The copy-sequence `compile_module` contract composes execution
+  with arbitrary-list byte decoding and validation. `copy-body-simulates`
+  now derives a `CopyLocalExecution` witness from arbitrary related source and
+  model locals, and `compiled-copy-sequence-executes` joins the compiler-byte
+  decoding, source-body result, and module execution results under explicit
+  source-definedness, typing, and input-representation premises. The exact
+  fuel remains two steps per copy plus the final read and end. The
+  `//compiler/backend/wasm:wasm` proof gate passes after this extension, as do
+  `//compiler/backend/wasm/model:model`, uncached
+  `//compiler/backend/wasm/model:model_test`, uncached
+  `//compiler/backend/wasm:wasm_run`, and `git diff --check`. The independent
+  scalar Wasm end-to-end test and native runtime/link/assembly tests also pass
+  uncached.
+  General supported-body decoding and module-aware direct-call source
+  simulation remain open.
 
 ## Problem and agreed approach
 

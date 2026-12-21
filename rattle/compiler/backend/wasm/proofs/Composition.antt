@@ -20,7 +20,8 @@ from RattleTrees.Proofs.Tree use pure-bind
 from RattleLanguage.Options use bind, traverse
 from RattleLanguage.Types use Concrete
 from Rattle.wasm.crate.proofs.Representation use
-    LocalsRelated, ValueRelated, signed-i32, set-local-preserves-relation, value-index-below,
+    LocalsRelated, ValueRelated, signed-i32, unsigned-i32, boolean,
+    set-local-preserves-relation, value-index-below,
     wrapping-i32-add-assignment-then-return-simulates,
     wrapping-i32-add-preserves-related,
     wrapping-i32-mul-preserves-related, wrapping-i32-sub-preserves-related,
@@ -40,7 +41,9 @@ from WasmModel.Machine use
     local-write-step, locals-updated, rebuild-local, state-stepped, type-at, write-local
 from WasmModel.Machine use i32-val, local-value, read-local
 from WasmModel.Module use
-    copy-code-module, copy-code-module-validates, validate-module,
+    CopyLocalExecution, copy-local-assignment, copy-local-return,
+    copy-code-module, copy-code-module-validates, copy-code-module-executes-from-state,
+    copy-code-steps, validate-module,
     constant-return-module, constant-return-module-validates,
     constant-return-module-executes,
     wrapping-add-two-parameters-module,
@@ -61,7 +64,7 @@ from WasmModel.Decode use
     wrapping-add-local-assignment-return-code, wrapping-mul-assignment-return-code,
     wrapping-sub-assignment-return-code, i32-constant-return-code
 from WasmModel.Scalar use
-    Word, add as wasm-add, add-op, mul as wasm_mul, mul-op,
+    Word, add as wasm-add, add-op, bool-to-i32, mul as wasm_mul, mul-op,
     modulus, normalize, sub as wasm-sub, sub-op, w32
 from native.Nat use mod-eq_of_lt
 from native.Bridge use le_prop
@@ -469,6 +472,14 @@ pub copy-statement-source :
 copy-statement-source context types source destination index value ty assigned typed fits =
     rw assigned
       (rw (pure-bind value (finish_with context types source destination), typed, fits) refl)
+
+pub value-related-i32-word :
+    (source : SourceValue) (encoded : Value)
+    → ValueRelated source encoded
+    → (word : Word w32) × encoded ≡ i32-val word
+value-related-i32-word _ (i32-val word) (signed-i32 _ _ _) = (word, refl)
+value-related-i32-word _ (i32-val word) (unsigned-i32 _ _ _) = (word, refl)
+value-related-i32-word _ _ (boolean value) = (bool-to-i32 value, refl)
 
 pub wrapping-add-assignment-return-preserves :
     (context : Context) (types : List Ty) (source : Locals) (target after : List Value)
@@ -982,6 +993,8 @@ pub copy-body-simulates :
     → length types ≡ length target
     → CopiesReady context types source copies result
     → (value : SourceValue) × (encoded : Value) × (after : List Value)
+        × (returned-word : Word w32) × encoded ≡ i32-val returned-word
+        × CopyLocalExecution copies result target after returned-word
         × run_body context types (copy-body copies result) source ≡ pure (returning value)
         × ControlRuns (length copies + length copies + 2)
             (control-state (copy-code copies result) [] target [])
@@ -990,7 +1003,9 @@ pub copy-body-simulates :
 unfolding length control-step lift-control-step eval-state-step local-read-step local-write-step
 copy-body-simulates context types source target [] result related same-length (value, assigned) =
     let (encoded, reads, represents) = related result value assigned in
-    (value, encoded, target,
+    let (returned-word, encoded-is-i32) = value-related-i32-word value encoded represents in
+    (value, encoded, target, returned-word, encoded-is-i32,
+      copy-local-return result target returned-word (rw (sym encoded-is-i32) reads),
       rw assigned (pure-bind (returning value) (and_then (run_body context types skip))),
       ControlRuns.next 1 _ (control-state sequence-end [] target [ encoded ]) _
         (rw reads refl)
@@ -999,16 +1014,24 @@ copy-body-simulates context types source target [] result related same-length (v
 copy-body-simulates context types source target ((destination, index) ∷ rest) result
     related same-length (value, ty, assigned, typed, fits, ready) =
     let (encoded, reads, represents) = related index value assigned in
+    let (copied-word, encoded-is-i32) = value-related-i32-word value encoded represents in
     let in-bounds : destination < length target =
         rw (sym same-length) (value-index-below types destination ty typed) in
     let (changed, written, same-size) = write-local-in-bounds target destination encoded in-bounds in
     let changed-related =
         set-local-preserves-relation source target changed destination value encoded
           related represents written in
-    let (returned, returned-word, after, source-rest, target-rest, returned-related) =
+    let (returned, returned-encoded, after, returned-word, returned-encoded-is-i32,
+        rest-execution,
+        source-rest, target-rest, returned-related) =
         copy-body-simulates context types (update source destination value) changed rest result
           changed-related (grind only (same-length, same-size)) ready in
-    (returned, returned-word, after,
+    (returned, returned-encoded, after, returned-word, returned-encoded-is-i32,
+      copy-local-assignment destination index result rest target changed after copied-word
+        returned-word
+        (rw (sym encoded-is-i32) reads)
+        (rw (sym encoded-is-i32) written)
+        rest-execution,
       rw (copy-statement-source context types source destination index value ty assigned typed fits)
         (rw (pure-bind (normally (update source destination value))
           (and_then (run_body context types (copy-body rest result)))) source-rest),
@@ -1108,6 +1131,9 @@ CopySequencePreservation context types source target copies result bytes =
     × (validate-module (copy-code-module copies result)
         ≡ accepted (copy-code-module copies result))
     × (value : SourceValue) × (encoded : Value) × (after : List Value)
+    × (returned-word : Word w32)
+    × encoded ≡ i32-val returned-word
+    × CopyLocalExecution copies result target after returned-word
     × run_body context types (copy-body copies result) source ≡ pure (returning value)
     × ControlRuns (length copies + length copies + 2)
         (control-state (copy-code copies result) [] target [])
@@ -1127,7 +1153,8 @@ pub copy-sequence-preserves :
 unfolding validate-control-function
 copy-sequence-preserves context types source target copies result bytes indices-small
     result-small reads related same-length ready =
-  let (value, encoded, after, source-run, target-run, value-related) =
+  let (value, encoded, after, returned-word, encoded-is-i32, execution,
+      source-run, target-run, value-related) =
       copy-body-simulates context types source target copies result related same-length ready in
   (copy-statements-body-of copies result bytes reads,
     copy-instructions-decode-code copies result indices-small (omega result-small),
@@ -1135,7 +1162,33 @@ copy-sequence-preserves context types source target copies result bytes indices-
       (copy-indices-have-i32 copies result indices-small result-small),
     copy-code-module-validates copies result
       (copy-indices-have-i32 copies result indices-small result-small),
-    value, encoded, after, source-run, target-run, value-related)
+    value, encoded, after, returned-word, encoded-is-i32, execution,
+    source-run, target-run, value-related)
+
+pub copy-code-steps-count :
+    (copies : List (ℕ × ℕ))
+    → copy-code-steps copies ≡ length copies + length copies + 2
+unfolding copy-code-steps length
+copy-code-steps-count [] = refl
+copy-code-steps-count (_ ∷ rest) =
+  rw (copy-code-steps-count rest) omega
+
+pub copy-sequence-module-executes :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    (arguments : Word w32 × Word w32) (before after : List Value)
+    (returned : Word w32)
+    → CopyLocalTypes [ i32-ty, i32-ty, i32-ty ] copies result
+    → before ≡ [ i32-val arguments.0, i32-val arguments.1, i32-val (normalize w32 0) ]
+    → CopyLocalExecution copies result before after returned
+    → run-export (length copies + length copies + 2)
+        (copy-code-module copies result) [ 109, 97, 105, 110 ]
+        [ i32-val arguments.0, i32-val arguments.1 ]
+        ≡ accepted (execution-finished [ i32-val returned ])
+copy-sequence-module-executes copies result arguments before after returned
+    local-types initial-locals execution =
+  rw (sym (copy-code-steps-count copies))
+    (copy-code-module-executes-from-state copies result arguments before after returned
+      local-types initial-locals execution)
 
 pub compiled-copy-sequence-preserves :
     (context : Context) (types : List Ty) (source : Locals) (target : List Value)
@@ -1157,6 +1210,45 @@ compiled-copy-sequence-preserves context types source target copies result body-
   (decoded-module ∙ ap accepted (copy-code-written-module copies result),
     copy-sequence-preserves context types source target copies result body-bytes
       indices-small result-small reads related same-length ready)
+
+pub compiled-copy-sequence-executes :
+    (context : Context) (types : List Ty) (source : Locals) (target : List Value)
+    (copies : List (ℕ × ℕ)) (result : ℕ) (body-bytes : Bytes) (module-bytes : List ℕ)
+    (arguments : Word w32 × Word w32)
+    (indices-small : CopyIndicesBelow copies)
+    (result-small : result < 3)
+    (reads : CopyStatements copies result body-bytes)
+    (related : LocalsRelated source target)
+    (same-length : length types ≡ length target)
+    (ready : CopiesReady context types source copies result)
+    → target ≡ [
+        i32-val arguments.0, i32-val arguments.1, i32-val (normalize w32 0) ]
+    → decode-module module-bytes
+        ≡ accepted
+            (written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+              [ one-i32-local-code (copy-code copies result) ])
+    → (value : SourceValue) × (returned : Word w32)
+      × (decode-module module-bytes ≡ accepted (copy-code-module copies result))
+      × (run-export (length copies + length copies + 2)
+          (copy-code-module copies result) [ 109, 97, 105, 110 ]
+          [ i32-val arguments.0, i32-val arguments.1 ]
+          ≡ accepted (execution-finished [ i32-val returned ]))
+      × run_body context types (copy-body copies result) source ≡ pure (returning value)
+      × ValueRelated value (i32-val returned)
+compiled-copy-sequence-executes context types source target copies result body-bytes
+    module-bytes arguments indices-small result-small reads related same-length ready
+    target-is-initial decoded-module =
+  let (module-decoded, preservation) =
+      compiled-copy-sequence-preserves context types source target copies result body-bytes
+        module-bytes indices-small result-small reads related same-length ready decoded-module in
+  let (_, _, _, _, value, _, after, returned, encoded-is-i32, execution, source-run, _, related-value) =
+      preservation in
+  (value, returned, module-decoded,
+    copy-sequence-module-executes copies result arguments target after returned
+      (copy-indices-have-i32 copies result indices-small result-small)
+      target-is-initial execution,
+    source-run,
+    rw (sym encoded-is-i32) related-value)
 
 pub copy-swap-ready :
     (context : Context) (ty : Ty) (left right : SourceValue)

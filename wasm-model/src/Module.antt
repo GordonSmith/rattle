@@ -1,9 +1,9 @@
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from native.Bool use eqb, ltb
 from native.Bridge use le_prop
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, sym, ◌≡◌
 from std.HLevel use Σ_prop_path
 from WasmModel.Control use
     CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult,
@@ -17,12 +17,15 @@ from WasmModel.Control use
     validate-control-function, validate-control-function-with-calls
 from WasmModel.Machine use
     Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, eval-state-step, eval-step,
-    i32-binary, i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get, local-get-reads-first-local,
-    local-read-step, local-set, local-set-updates-first-local, local-write-step, push-i32,
-    push-i32-evaluates, push-i64, read-local, rebuild-local, rejected, result-i32, result-i64,
+    has-type, i32-binary, i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get,
+    local-get-reads-first-local,
+    local-read-step, local-set, local-set-updates-first-local, local-write-step, local-value,
+    locals-updated, push-i32, push-i32-evaluates, push-i64, read-local, rebuild-local, rejected,
+    result-i32, result-i64,
     type-at, validate-local-get, validate-local-set, validate-step, write-local
 from WasmModel.Scalar use
-    add, add-op, bit-and, bit-or, bit-xor, bool-to-i32, count-leading-zeros, count-leading-zeros-from,
+    Word, add, add-op, bit-and, bit-or, bit-xor, bool-to-i32, count-leading-zeros,
+    count-leading-zeros-from,
     count-ones, count-ones-from, count-trailing-zeros, count-trailing-zeros-from, eqz,
     eval-binary, eval-compare, extend-i32-s-to-i64, extend-i32-u-to-i64, extend-narrow-signed,
     is-negative, magnitude, mul, mul-op, normalize, rotl, rotr, sdiv, sdiv-overflows, shift-amount, shl,
@@ -167,6 +170,33 @@ copy-code-module copies result =
     wasm-module [ function-type [ i32-ty, i32-ty ] i32-result ]
       [ function-declaration 0 [ i32-ty ] (copy-code copies result) ]
       [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+unfoldable pub copy-code-steps : List (ℕ × ℕ) → ℕ
+copy-code-steps [] = 2
+copy-code-steps (_ ∷ rest) = suc (suc (copy-code-steps rest))
+
+pub copy-code-steps-empty : copy-code-steps [] ≡ 2
+unfolding copy-code-steps
+copy-code-steps-empty = refl
+
+pub copy-code-steps-cons : (copy : ℕ × ℕ) (rest : List (ℕ × ℕ))
+    → copy-code-steps (copy ∷ rest) ≡ suc (suc (copy-code-steps rest))
+unfolding copy-code-steps
+copy-code-steps-cons _ _ = refl
+
+pub data CopyLocalExecution :
+    List (ℕ × ℕ) → ℕ → List Value → List Value → Word w32 → Type 0 where
+  copy-local-return :
+      (result : ℕ) (locals : List Value) (bits : Word w32)
+      → read-local result locals ≡ local-value (i32-val bits)
+      → CopyLocalExecution [] result locals locals bits
+  copy-local-assignment :
+      (destination source result : ℕ) (rest : List (ℕ × ℕ))
+      (before middle after : List Value) (copied returned : Word w32)
+      → read-local source before ≡ local-value (i32-val copied)
+      → write-local destination (i32-val copied) before ≡ locals-updated middle
+      → CopyLocalExecution rest result middle after returned
+      → CopyLocalExecution ((destination, source) ∷ rest) result before after returned
 
 pub copy-code-module-validates :
     (copies : List (ℕ × ℕ)) (result : ℕ)
@@ -542,6 +572,126 @@ unfolding run-export constant-return-module normalize
     execution-step control-step lift-control-result lift-control-step eval-state-step
     eval-step
 constant-return-module-executes bits = refl
+
+pub read-zero-i32-three :
+    (index : ℕ) → index < 3
+    → read-local index [ i32-val (normalize w32 0), i32-val (normalize w32 0),
+        i32-val (normalize w32 0) ]
+        ≡ local-value (i32-val (normalize w32 0))
+unfolding read-local
+read-zero-i32-three zero _ = refl
+read-zero-i32-three (suc zero) _ = refl
+read-zero-i32-three (suc (suc zero)) _ = refl
+read-zero-i32-three (suc (suc (suc index))) bound = absurd (omega bound)
+
+pub write-zero-i32-three :
+    (index : ℕ) → index < 3
+    → write-local index (i32-val (normalize w32 0))
+        [ i32-val (normalize w32 0), i32-val (normalize w32 0),
+          i32-val (normalize w32 0) ]
+        ≡ locals-updated
+            [ i32-val (normalize w32 0), i32-val (normalize w32 0),
+              i32-val (normalize w32 0) ]
+unfolding write-local rebuild-local
+write-zero-i32-three zero _ = refl
+write-zero-i32-three (suc zero) _ = refl
+write-zero-i32-three (suc (suc zero)) _ = refl
+write-zero-i32-three (suc (suc (suc index))) bound = absurd (omega bound)
+
+pub copy-index-below-three : (index : ℕ)
+    → type-at index [ i32-ty, i32-ty, i32-ty ] ≡ has-type i32-ty
+    → index < 3
+unfolding type-at
+copy-index-below-three zero _ = omega
+copy-index-below-three (suc zero) _ = omega
+copy-index-below-three (suc (suc zero)) _ = omega
+copy-index-below-three (suc (suc (suc index))) impossible = grind only impossible
+
+pub copy-code-module-runs :
+    (module-copies current : List (ℕ × ℕ)) (result : ℕ)
+    → CopyLocalTypes [ i32-ty, i32-ty, i32-ty ] current result
+    → run-execution-steps (copy-code-steps current)
+        (copy-code-module module-copies result)
+        (execution-state
+          (control-state (copy-code current result) []
+            [ i32-val (normalize w32 0), i32-val (normalize w32 0),
+              i32-val (normalize w32 0) ] [])
+          i32-result [])
+        ≡ execution-finished [ i32-val (normalize w32 0) ]
+unfolding run-execution-steps continue-execution execution-step control-step
+    lift-control-result lift-control-step eval-state-step local-read-step local-write-step
+    read-local write-local rebuild-local eval-step resume-caller finish-top-level
+    extract-result-values normalize
+copy-code-module-runs module-copies [] result result-type =
+  rw (copy-code-steps-empty,
+    read-zero-i32-three result (copy-index-below-three result result-type)) refl
+copy-code-module-runs module-copies ((destination, source) ∷ rest) result
+    (destination-type, source-type, rest-types) =
+  rw (copy-code-steps-cons (destination, source) rest,
+    read-zero-i32-three source (copy-index-below-three source source-type),
+    write-zero-i32-three destination
+      (copy-index-below-three destination destination-type),
+    copy-code-module-runs module-copies rest result rest-types) refl
+
+pub copy-code-module-runs-from-state :
+    (module-copies current : List (ℕ × ℕ)) (result : ℕ)
+    (before final-locals : List Value) (returned : Word w32)
+    → CopyLocalTypes [ i32-ty, i32-ty, i32-ty ] current result
+    → CopyLocalExecution current result before final-locals returned
+    → run-execution-steps (copy-code-steps current)
+      (copy-code-module module-copies result)
+      (execution-state
+        (control-state (copy-code current result) [] before [])
+        i32-result [])
+      ≡ execution-finished [ i32-val returned ]
+unfolding run-execution-steps continue-execution execution-step control-step
+    lift-control-result lift-control-step eval-state-step local-read-step local-write-step
+    read-local write-local rebuild-local eval-step resume-caller finish-top-level
+    extract-result-values
+copy-code-module-runs-from-state module-copies [] result before final-locals returned _
+    (copy-local-return _ _ _ reads) =
+  rw (copy-code-steps-empty, reads) refl
+copy-code-module-runs-from-state module-copies ((destination, source) ∷ rest) result
+    before final-locals returned (destination-type, source-type, rest-types)
+    (copy-local-assignment _ _ _ _ _ middle rest-final copied _ reads writes rest-runs) =
+  rw (copy-code-steps-cons (destination, source) rest, reads, writes,
+    copy-code-module-runs-from-state module-copies rest result middle rest-final returned
+    rest-types rest-runs) refl
+
+pub copy-code-module-executes-from-state :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    (arguments : Word w32 × Word w32) (before after : List Value) (returned : Word w32)
+    → CopyLocalTypes [ i32-ty, i32-ty, i32-ty ] copies result
+    → before ≡ [ i32-val arguments.0, i32-val arguments.1, i32-val (normalize w32 0) ]
+    → CopyLocalExecution copies result before after returned
+    → run-export (copy-code-steps copies) (copy-code-module copies result)
+      [ 109, 97, 105, 110 ] [ i32-val arguments.0, i32-val arguments.1 ]
+      ≡ accepted (execution-finished [ i32-val returned ])
+unfolding run-export bind-check start-exported-execution start-export-lookup
+    export-index-by-name export-name-equal start-execution finish-start-execution
+    prepare-entry prepare-call-from-arguments function-at lookup-entry-function-type
+    function-type-at finish-call-setup values-match-types default-locals default-value
+copy-code-module-executes-from-state copies result arguments before after returned local-types
+    locals-are-ready local-run =
+  rw (copy-code-module-validates copies result local-types,
+    sym locals-are-ready,
+    copy-code-module-runs-from-state copies copies result before after returned local-types local-run)
+    refl
+
+pub copy-code-module-zero-executes :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → CopyLocalTypes [ i32-ty, i32-ty, i32-ty ] copies result
+    → run-export (copy-code-steps copies) (copy-code-module copies result)
+        [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 0), i32-val (normalize w32 0) ]
+        ≡ accepted (execution-finished [ i32-val (normalize w32 0) ])
+unfolding run-export bind-check start-exported-execution start-export-lookup
+    export-index-by-name export-name-equal start-execution finish-start-execution
+    prepare-entry prepare-call-from-arguments function-at lookup-entry-function-type
+    function-type-at finish-call-setup values-match-types default-locals default-value
+copy-code-module-zero-executes copies result local-types =
+  rw (copy-code-module-validates copies result local-types,
+    copy-code-module-runs copies copies result local-types) refl
 
 pub emitted-direct-call-module-validates : (value : ℕ)
     → validate-module (emitted-direct-call-module value)
