@@ -1,0 +1,23 @@
+load("//bazel:proofs.bzl", "rattle_logic")
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_logic(
+    name = "logic",
+    base = "//compiler:backend_logic",
+    libraries = {
+        "//compiler/backend/wasm/shared-model": "backend",
+        "//compiler/backend/wasm/model": "WasmModel",
+    },
+)
+
+rattle_library(
+    name = "wasm_adapter",
+    logic = ":logic",
+    deps = [
+        "//compiler/backend/wasm",
+        "//compiler/backend/codegen",
+        "//compiler/base",
+        "//compiler/mir",
+        "//library/std",
+    ],
+)

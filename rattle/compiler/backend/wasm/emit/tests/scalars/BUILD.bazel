@@ -33,6 +33,7 @@ wasm_test(
     name = "scalars_wasm_test",
     size = "small",
     crate = ":scalars",
+    compiler = "//compiler/cli/rattle",
     module = ":scalars.wasm",
     native = "//compiler/backend/wasm/emit/tests/scalars/native",
     script = "run.sh",

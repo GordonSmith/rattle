@@ -444,20 +444,42 @@ implemented, not that the full compiler-correctness goal is proved.
    result; `Writer.antt` proves the literal complete module bytes decode to
    that model module. An uncached runtime test checks that the compiler emits
    those exact module bytes for a two-parameter wrapping-subtraction
-   assignment followed by return. This is still not a checked
-   `compile_module` clause connecting that output to the model's validated
-   execution theorem. Wrapping i32 multiplication now also has a proved
+   assignment followed by return. The checked
+   `compile_module.two_parameter_sub_assignment_return_decodes` clause now
+   proves that the actual output for this one exported `main` fixture decodes
+   to `wrapping-sub-two-parameters-module`; the module validates and its
+   `main` executes in six model steps for arbitrary i32 inputs. This connects
+   the concrete compiler output to the model's validated execution theorem,
+   but does not yet compose the source simulation premises into a whole-body
+   MIR-to-Wasm theorem. Wrapping i32 multiplication now also has a proved
    `ValueRelated` result, source assignment/Wasm local-state simulation, exact
    copied-operand `emit_rvalue` and two-parameter `emit_assignment` byte
    contracts (`i32.mul` opcode `0x6C`), and a decoder theorem for the complete
    local-get, local-get, i32.mul, local.set sequence. Its premises likewise
    state the reads, result typing, and successful local write.
-   **Remaining in TODO 4:** general body preservation, more arithmetic and
-   its end-to-end compiler/model composition, general initial-state
-   construction, control and call relations, and composition of the source
-   simulation with arbitrary compiler output.
+   **Reusable copy-body composition:** `Composition.antt` now proves that
+   every finite sequence of copy assignments followed by a local return
+   preserves the returned value. Its premises are related initial locals,
+   matching source-type/target-local counts, defined source reads and
+   well-typed destinations. It derives bounded target reads/writes and a
+   trace of actual `control-step` transitions; a three-assignment swap checks
+   sequential overwrite order. Changing the target copy to read its
+   destination instead of its source is rejected by the full proof gate.
+   This theorem is not yet connected to actual emitted body bytes.
+   **Remaining in TODO 4:** `compile_module.general` still requires the
+   `bodies_decode` premise. There is no theorem yet that every supported
+   successful `emit_function_body` result decodes as code preserving its MIR
+   body, nor a general control-stack/call-state simulation with which to
+   compose that result. `initial-parameters-related` does cover arbitrary
+   represented parameter lists and zero-initialized extra locals, but deriving
+   those representations from arbitrary well-typed calls remains open.
+   The subtraction and addition
+   assignment/return fixtures do not discharge this general obligation;
+   multiplication and other supported forms still need end-to-end compiler/
+   model composition as well.
    This extension is not a general compiler-correctness theorem.
-5. **Then — integrate a compiler target.** Add CLI and Bazel target selection,
+5. **Done for the experimental scalar profile — integrate a compiler target.**
+   Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
    attempt was removed after effect and panic proof obligations failed; do not
    restore it by weakening the proof gate.
@@ -477,7 +499,7 @@ implemented, not that the full compiler-correctness goal is proved.
    now accepts `wasm_exports` and adds a `NAME.wasm` target without changing the
    native target or its defaults; the target makes MIR with `listing` and
    invokes `wasm_emit`. The scalar end-to-end test consumes this target.
-   **Main CLI still pending:** the earlier CLI integration attempt failed
+   **Earlier dependency repairs:** the earlier CLI integration attempt failed
    on effect and panic obligations. A baseline build initially reported
    proof failures in recursion/pass, lower, codegen/baseline,
    optimizing/lowering, quick-specialize and optimize before reaching the CLI;
@@ -492,10 +514,22 @@ implemented, not that the full compiler-correctness goal is proved.
    optimizing lowering, quick-specialize, optimize, and quick-codegen theorem
    tests all pass. `//compiler/cli/rattle:rattle` now builds successfully with
    its proof gate intact, so the dependency-proof/rebuild blocker is resolved.
-   No main CLI target-selection code has been added: that still requires an
-   adapter whose effects and panic contract meet the CLI's
-   `panics_only_if { AnttMayPanic }` gate. The standalone `wasm_emit` driver is
-   still `proved = False`; reusing it is not a way to satisfy that gate.
+   **Main CLI now integrated:** the source-built `rattle wasm MIR --crate-name
+   CRATE --wasm-export NAME --output MODULE.wasm --unproved` step accepts
+   repeatable exports and exactly one whole-program `listing mir` file.
+   Native defaults remain unchanged; native optimizer, processor and runtime
+   layout flags are rejected. `--wasm-export` is rejected by other steps.
+   Function selection, transitive direct-callee discovery and local adaptation
+   are shared in the proof-checked `emit/adapter:wasm_adapter` library.
+   The adapter accepts decoded units rather than depending on `cli`, avoiding
+   the compiler-source-hash dependency cycle. Both it and the backend now have
+   crate-wide `never_panics` guarantees and allocation-only effect allowances.
+   The new IO step declares only its read/write syscall effects, and the
+   unchanged main `panics_only_if { AnttMayPanic }` gate and executable verdict
+   test pass. The standalone thin IO wrapper remains `proved = False`; it is
+   not imported by the main CLI and was not used to bypass a proof gate.
+   The CLI explicitly requires `--unproved`, because these panic/effect
+   guarantees are not the missing TODO 4 behavior-preservation theorem.
    **Rebuild note:** when recompiling the Rattle compiler, rebuild from the
    latest existing compiler with `./bootstrap.sh build/rattle` (run from
    `rattle/`, about 45 minutes), not a complete bootstrap from AnTT
@@ -545,8 +579,16 @@ implemented, not that the full compiler-correctness goal is proved.
    the test fails without it. That those bytes are the emitted module's, which
    `model.mjs` copies, is unchecked, and the theorems say only what the model
    does on these calls. The OCaml
-   reference interpreter is still blocked on OCaml, dune and Menhir; official
-   `.wast` assertions run in the model instead (see TODO 2).
+   reference interpreter now also passes: a temporary, user-local extraction
+   of OCaml 5.4.0, dune 3.20.2 and Menhir 20250912 builds the pinned interpreter
+   without modifying system packages or the reference checkout. Its integer
+   unit tests and the 30 documented official suites plus `br_if.wast` pass,
+   including text/binary round trips. `scalars_wasm_test` now optionally takes
+   `WASM_REFERENCE` and passes all 44 native-derived assertions on the actual
+   emitted bytes in that interpreter too. The mandatory test also checks
+   byte equality between main CLI and Bazel emission and ten CLI rejection
+   cases, including the existing output-cleanup semantics. See
+   [TESTS.md](wasm-model/TESTS.md#official-reference-interpreter) for reproduction.
    Compile a real Rattle source program through the target, execute its output
    in an independent Wasm engine, run the relevant reference tests and native
    regressions, and verify unsupported cases fail explicitly.
@@ -570,8 +612,9 @@ implemented, not that the full compiler-correctness goal is proved.
   39 whole modules and 15 slices validated, 133 invalid and 877 malformed
   modules rejected, and 172 decoded/455 decoder-rejected modules. Unsupported
   cases remain counted rather than represented as passing assertions.
-- The OCaml reference interpreter and the missing native/JNI example remain
-  the TODO 6 environment/checkout blockers described above.
+- The missing native/JNI example remains a TODO 6 checkout blocker. The
+  reference-interpreter dependency blocker was subsequently resolved with
+  temporary local tools, as recorded below.
 - TODO 7 is deferred by the user's explicit no-push/no-publish/no-merge
   instruction. No remote publication or parent submodule-pin update was made.
 - The assignment-then-return extension described under TODO 4 is retained:
@@ -592,11 +635,19 @@ implemented, not that the full compiler-correctness goal is proved.
   no errors or holes. A deliberate mutation making the two-parameter compiler
   decoder clause claim the old nullary module fails the proof gate; the
   correct clause was restored and the build passes.
-- TODO 5's main CLI adapter still needs to satisfy
-  `panics_only_if { AnttMayPanic }`; no unproved driver was substituted.
-  TODO 6's OCaml/dune/Menhir executables remain unavailable, and the
-  `examples/math:libarith.so` package remains absent. Independent native and
-  source-to-Wasm regressions were run rather than bypassing these blockers.
+- The latest normal build passes for `wasm`, `wasm_adapter` and the main
+  `rattle` executable. The reusable copy-body theorem passes; a wrong-copy-
+  source mutation failed at `copy-body-simulates`, and the restored proof
+  passes again. Allocation-only effects and `never_panics` are checked, not
+  assumed.
+- All eight targeted tests pass uncached: `cli_test`, `rattle_verdict_test`,
+  `wasm_run`, `model_test`, `scalars_wasm_test`, both native runtime tests and
+  `x64_assemble_test`. The scalar test includes the main CLI, all ten CLI
+  rejection cases and the official reference interpreter. Thirty-one
+  official reference suites plus integer unit tests pass separately.
+- TODO 4 still needs the emitter-to-copy-code bridge, general supported-body
+  decoding/validation and control/call refinement. TODO 6's
+  `examples/math:libarith.so` package remains absent; no JNI result is claimed.
   TODO 7 remains deferred: nothing was pushed, published or merged.
 
 ## Problem and agreed approach
@@ -768,11 +819,10 @@ Primary references:
 
 ### 6. Integrate compiler, Bazel and bindgen tooling
 
-- Add an explicit Wasm target selection to the final compiler CLI and Bazel
-  rules; preserve x86 defaults and reject x86-only flags for Wasm builds.
-  Final option spelling follows existing CLI conventions after implementation
-  inspection; do not advertise unsupported commands.
-- Route Wasm builds to byte emission rather than ELF/rattle_join.
+- Done for the experimental scalar slice: the explicit `wasm` CLI step and
+  opt-in `wasm_exports`/`NAME.wasm` Bazel target preserve x86 defaults, reject
+  native flags and emit Wasm bytes rather than ELF/rattle_join. The CLI
+  requires `--unproved`; no source-preservation verdict is advertised.
 - Build the changed compiler in isolation using the completed native compiler;
   do not reuse the currently running bootstrap's intermediates.
 - In rattle-bindgen, add a scalar Wasm example and focused build/check scripts

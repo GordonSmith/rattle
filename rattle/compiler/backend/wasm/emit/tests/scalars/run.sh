@@ -8,6 +8,7 @@
 # model has to finish each call with the native program's result.
 set -euo pipefail
 CRATE={crate} CRATES={crates} PATHS={paths} LISTING={listing} EMIT={emit} NATIVE={native} CALLS={calls}
+COMPILER={compiler}
 MODULE={module} ANTT=$PWD/{antt} LAY_OUT={lay_out} LAYOUT=({layout}) MODEL={model} TRANSLATE={translate}
 out=$TEST_TMPDIR
 for tool in wasm-interp wasm-validate wasm-objdump node; do
@@ -24,6 +25,12 @@ if [[ -n "$MODULE" ]]; then
   cp "$MODULE" "$out/module.wasm"
 else
   "$EMIT" "$CRATE" "${exports[@]}" < "$out/mir" > "$out/module.wasm"
+fi
+if [[ -n "$COMPILER" ]]; then
+  export_args=()
+  for name in "${exports[@]}"; do export_args+=(--wasm-export "$name"); done
+  "$COMPILER" wasm "$out/mir" --crate-name "$CRATE" --output "$out/cli.wasm" --unproved "${export_args[@]}"
+  cmp "$out/module.wasm" "$out/cli.wasm"
 fi
 wasm-validate "$out/module.wasm"
 
@@ -88,6 +95,26 @@ node "$CALLS" "$out/module.wasm" < "$out/calls" > "$out/v8"
 "$NATIVE" > "$out/native"
 diff -u "$out/native" "$out/wabt"
 diff -u "$out/native" "$out/v8"
+if [[ -n "${WASM_REFERENCE:-}" ]]; then
+  node - "$out/module.wasm" "$out/native" <<'JS' > "$out/reference.wast"
+const fs = require('fs');
+const [, , modulePath, nativePath] = process.argv;
+const bytes = fs.readFileSync(modulePath);
+console.log('(module binary "' + Array.from(bytes, b => '\\' + b.toString(16).padStart(2, '0')).join('') + '")');
+for (const line of fs.readFileSync(nativePath, 'utf8').trim().split('\n')) {
+  const call = /^(\w+)\((.*)\) => i32:(\d+)$/.exec(line);
+  if (!call) throw new Error(`Invalid native output: ${line}`);
+  const args = call[2] ? call[2].split(', ').map(arg => {
+    if (!/^i32:\d+$/.test(arg)) throw new Error(`Invalid argument: ${arg}`);
+    return `(i32.const ${arg.slice(4)})`;
+  }).join(' ') : '';
+  console.log(`(assert_return (invoke "${call[1]}" ${args}) (i32.const ${call[3]}))`);
+}
+JS
+  "$WASM_REFERENCE" "$out/reference.wast"
+else
+  echo "reference interpreter not configured; set WASM_REFERENCE to also check it"
+fi
 diff -u - "$out/wabt" <<'END'
 answer() => i32:42
 twice() => i32:84
@@ -162,4 +189,44 @@ refuses "error: the Wasm backend can't compile these 2 functions: UnsupportedMir
 refuses "error: the Wasm backend can't compile these 1 functions: UnsupportedMir" narrow
 refuses "error: the Wasm backend can't compile these 1 functions: UnsupportedMir" unit
 refuses "error: the MIR has no function \`$CRATE::missing\`" missing
+refuses 'error: `answer` is exported twice' answer answer
+
+if [[ -n "$COMPILER" ]]; then
+  cli_refuses() {
+    local output_state=$1 expected=$2
+    shift 2
+    printf 'keep existing output\n' > "$out/refused.wasm"
+    if "$COMPILER" "$@" --crate-name "$CRATE" --output "$out/refused.wasm" > "$out/stdout" 2> "$out/error"; then
+      echo "expected the CLI to refuse $*"
+      exit 1
+    fi
+    grep -qxF "$expected" "$out/error" || { cat "$out/error"; exit 1; }
+    if [[ $output_state == kept ]]; then
+      diff -u <(printf 'keep existing output\n') "$out/refused.wasm"
+    else
+      [[ ! -e "$out/refused.wasm" ]] || { echo "expected no output on compilation failure"; exit 1; }
+    fi
+  }
+  cli_refuses kept 'error: this step'"'"'s executable has no verdict, so it needs `--unproved`' \
+    wasm "$out/mir" --wasm-export answer
+  cli_refuses kept 'error: `wasm` needs one whole-program MIR file and at least one `--wasm-export`' \
+    wasm "$out/mir" --unproved
+  cli_refuses kept 'error: `wasm` needs one whole-program MIR file and at least one `--wasm-export`' \
+    wasm "$out/mir" "$out/mir" --unproved --wasm-export answer
+  cli_refuses kept 'error: only `wasm` takes `--wasm-export`' \
+    mir "$out/mir" --wasm-export answer
+  cli_refuses kept 'error: `wasm` doesn'"'"'t take `--processor`' \
+    wasm "$out/mir" --unproved --wasm-export answer --processor x86-64
+  cli_refuses kept 'error: only `build`, `object` and `verdict` take `--fuel`, `-O3` or `--baseline`' \
+    wasm "$out/mir" --unproved --wasm-export answer -O3
+  cli_refuses removed "error: the MIR has no function \`$CRATE::missing\`" \
+    wasm "$out/mir" --unproved --wasm-export missing
+  cli_refuses removed 'error: `answer` is exported twice' \
+    wasm "$out/mir" --unproved --wasm-export answer --wasm-export answer
+  cli_refuses removed "error: the Wasm backend can't compile these 1 functions: UnsupportedMir" \
+    wasm "$out/mir" --unproved --wasm-export widen
+  printf 'invalid MIR\n' > "$out/invalid.mir"
+  cli_refuses removed "error: the input isn't a file of MIR" \
+    wasm "$out/invalid.mir" --unproved --wasm-export answer
+fi
 echo "passed"

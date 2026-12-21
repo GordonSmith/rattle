@@ -1,0 +1,167 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Denotation use
+    and_then, finish_with, normally, returning, run_body, run_statement
+from RattleDenotation.Expressions use Locals, update
+from RattleLanguage.Syntax use Body, Ty, assign, copy, operand, return, skip, ◌⨾◌
+from RattleTrees.Tree use pure
+from RattleTrees.Proofs.Tree use pure-bind
+from Rattle.wasm.crate.proofs.Representation use
+    LocalsRelated, ValueRelated, set-local-preserves-relation, value-index-below
+from RattleLanguage.Value use Value as SourceValue
+from WasmModel.Control use
+    ControlSequence, ControlState, ControlStepResult, basic, control-finished, control-next,
+    control-state, control-step, lift-control-step, sequence-cons, sequence-end
+from WasmModel.Machine use
+    Value, eval-state-step, local-get, local-read-step, local-set, local-write-step,
+    locals-updated, rebuild-local, state-stepped, write-local
+from native.List use get_elem?, length
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, sym, ◌≡◌
+
+pub write-local-in-bounds : (locals : List Value) (index : ℕ) (value : Value)
+    → index < length locals
+    → (after : List Value) × write-local index value locals ≡ locals-updated after
+        × length after ≡ length locals
+unfolding write-local rebuild-local length
+write-local-in-bounds [] _ _ bound = absurd (omega bound)
+write-local-in-bounds (head ∷ rest) zero value _ = (value ∷ rest, refl, refl)
+write-local-in-bounds (head ∷ rest) (suc index) value bound =
+    let (tail, written, same-length) = write-local-in-bounds rest index value (omega bound) in
+    (head ∷ tail, rw written refl, omega same-length)
+
+-- Count actual model transitions, including the terminal transition.
+pub data ControlRuns : ℕ → ControlState → ControlStepResult → Type 0 where
+  last : (state : ControlState) (result : ControlStepResult)
+      → control-step state ≡ result → ControlRuns 1 state result
+  next : (steps : ℕ) (state middle : ControlState) (result : ControlStepResult)
+      → control-step state ≡ control-next middle
+      → ControlRuns steps middle result → ControlRuns (suc steps) state result
+
+-- Each pair is (destination, source); the return reads the chosen result local.
+abbrev pub copy-body : List (ℕ × ℕ) → ℕ → Body
+copy-body [] result = return (copy result) ⨾ skip
+copy-body ((destination, source) ∷ rest) result =
+    assign destination (operand (copy source)) ⨾ copy-body rest result
+
+abbrev pub copy-code : List (ℕ × ℕ) → ℕ → ControlSequence
+copy-code [] result = sequence-cons (basic (local-get result)) sequence-end
+copy-code ((destination, source) ∷ rest) result =
+    sequence-cons (basic (local-get source))
+      (sequence-cons (basic (local-set destination)) (copy-code rest result))
+
+-- These are source-side definedness conditions, not assumptions about target execution.
+abbrev pub CopiesReady :
+    Context → List Ty → Locals → List (ℕ × ℕ) → ℕ → Type 0
+CopiesReady _ _ locals [] result =
+    (value : SourceValue) × locals result ≡ some value
+CopiesReady context types locals ((destination, source) ∷ rest) result =
+    (value : SourceValue) × (ty : Ty)
+      × locals source ≡ some value
+      × get_elem? types destination ≡ some ty
+      × has_type context value ty ≡ true
+      × CopiesReady context types (update locals destination value) rest result
+
+pub copy-statement-source :
+    (context : Context) (types : List Ty) (source : Locals)
+    (destination index : ℕ) (value : SourceValue) (ty : Ty)
+    → source index ≡ some value
+    → get_elem? types destination ≡ some ty
+    → has_type context value ty ≡ true
+    → run_statement context types (assign destination (operand (copy index))) source
+        ≡ pure (normally (update source destination value))
+copy-statement-source context types source destination index value ty assigned typed fits =
+    rw assigned
+      (rw (pure-bind value (finish_with context types source destination), typed, fits) refl)
+
+pub copy-body-simulates :
+    (context : Context) (types : List Ty) (source : Locals) (target : List Value)
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → LocalsRelated source target
+    → length types ≡ length target
+    → CopiesReady context types source copies result
+    → (value : SourceValue) × (encoded : Value) × (after : List Value)
+        × run_body context types (copy-body copies result) source ≡ pure (returning value)
+        × ControlRuns (length copies + length copies + 2)
+            (control-state (copy-code copies result) [] target [])
+            (control-finished after [ encoded ])
+        × ValueRelated value encoded
+unfolding length control-step lift-control-step eval-state-step local-read-step local-write-step
+copy-body-simulates context types source target [] result related same-length (value, assigned) =
+    let (encoded, reads, represents) = related result value assigned in
+    (value, encoded, target,
+      rw assigned (pure-bind (returning value) (and_then (run_body context types skip))),
+      ControlRuns.next 1 _ (control-state sequence-end [] target [ encoded ]) _
+        (rw reads refl)
+        (ControlRuns.last _ _ refl),
+      represents)
+copy-body-simulates context types source target ((destination, index) ∷ rest) result
+    related same-length (value, ty, assigned, typed, fits, ready) =
+    let (encoded, reads, represents) = related index value assigned in
+    let in-bounds : destination < length target =
+        rw (sym same-length) (value-index-below types destination ty typed) in
+    let (changed, written, same-size) = write-local-in-bounds target destination encoded in-bounds in
+    let changed-related =
+        set-local-preserves-relation source target changed destination value encoded
+          related represents written in
+    let (returned, returned-word, after, source-rest, target-rest, returned-related) =
+        copy-body-simulates context types (update source destination value) changed rest result
+          changed-related (grind only (same-length, same-size)) ready in
+    (returned, returned-word, after,
+      rw (copy-statement-source context types source destination index value ty assigned typed fits)
+        (rw (pure-bind (normally (update source destination value))
+          (and_then (run_body context types (copy-body rest result)))) source-rest),
+      rw (step-count rest)
+        (ControlRuns.next _ _
+          (control-state
+            (sequence-cons (basic (local-set destination)) (copy-code rest result))
+            [] target [ encoded ]) _ (rw reads refl)
+          (ControlRuns.next _ _ (control-state (copy-code rest result) [] changed []) _
+            (rw written refl) target-rest)),
+      returned-related)
+  where
+    step-count : (rest : List (ℕ × ℕ))
+        → length ((destination, index) ∷ rest) + length ((destination, index) ∷ rest) + 2
+            ≡ suc (suc (length rest + length rest + 2))
+    step-count rest = omega
+
+pub copy-swap-ready :
+    (context : Context) (ty : Ty) (left right : SourceValue)
+    → has_type context left ty ≡ true
+    → has_type context right ty ≡ true
+    → CopiesReady context [ ty, ty, ty ] (get_elem? [ left, right ])
+        [ (2, 0), (0, 1), (1, 2) ] 1
+unfolding get_elem? update
+copy-swap-ready context ty left right left-typed right-typed =
+    (left, ty, refl, refl, left-typed,
+      (right, ty, refl, refl, right-typed,
+        (left, ty, refl, refl, left-typed, (left, refl))))
+
+pub copy-swap-source :
+    (context : Context) (ty : Ty) (left right : SourceValue)
+    → has_type context left ty ≡ true
+    → has_type context right ty ≡ true
+    → run_body context [ ty, ty, ty ]
+        (copy-body [ (2, 0), (0, 1), (1, 2) ] 1) (get_elem? [ left, right ])
+        ≡ pure (returning left)
+unfolding get_elem? update
+copy-swap-source context ty left right left-typed right-typed =
+    let types = [ ty, ty, ty ] in
+    let source = get_elem? [ left, right ] in
+    let first = update source 2 left in
+    let second = update first 0 right in
+    rw (copy-statement-source context types source 2 0 left ty refl refl left-typed)
+      (rw (pure-bind (normally first)
+        (and_then (run_body context types (copy-body [ (0, 1), (1, 2) ] 1))))
+        (rw (copy-statement-source context types first 0 1 right ty refl refl right-typed)
+          (rw (pure-bind (normally second)
+            (and_then (run_body context types (copy-body [ (1, 2) ] 1))))
+            (rw (copy-statement-source context types second 1 2 left ty refl refl left-typed)
+              (rw (pure-bind (normally (update second 1 left))
+                (and_then (run_body context types (copy-body [] 1))))
+                (pure-bind (returning left) (and_then (run_body context types skip))))))))

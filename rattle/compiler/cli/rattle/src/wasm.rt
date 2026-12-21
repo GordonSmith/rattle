@@ -1,0 +1,21 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+use cli::arguments::Arguments;
+use cli::disk;
+
+#[never_panics]
+#[unconfined]
+pub fn run(arguments: &Arguments<'_>) -> Result<(), String> {
+    let [path] = arguments.inputs.as_slice() else {
+        return Err(String::from("error: expected one whole-program MIR file"));
+    };
+    let input = disk::read(path)?;
+    let Ok((_, (units, _))) = encoding::from_bytes::<cli::mir_file::MirFile>(&input) else {
+        return Err(String::from("error: the input isn't a file of MIR"));
+    };
+    let bytes = wasm_adapter::compile(
+        arguments.crate_name, &arguments.wasm_exports, units.as_slice(),
+    )?;
+    disk::write(arguments.output, &bytes)
+}

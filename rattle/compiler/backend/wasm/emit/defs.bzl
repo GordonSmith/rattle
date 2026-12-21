@@ -14,12 +14,14 @@ def _wasm_test_impl(ctx):
 
     listing, emit, native, calls = ctx.executable._listing, ctx.executable._emit, ctx.executable.native, ctx.file._calls
     module = ctx.file.module
+    compiler = ctx.executable.compiler
     antt, lay_out, translate, model = ctx.executable._antt, ctx.file._lay_out, ctx.file._translate, ctx.attr._model
     model = model[AnttLibraryInfo]
     names = {
         "{antt}": antt.short_path,
         "{calls}": calls.short_path,
         "{crate}": ctx.attr.crate.label.name,
+        "{compiler}": compiler.short_path if compiler else "",
         "{crates}": crates.short_path,
         "{emit}": emit.short_path,
         "{lay_out}": lay_out.short_path,
@@ -33,6 +35,7 @@ def _wasm_test_impl(ctx):
     }
     ctx.actions.expand_template(template = ctx.file.script, output = script, substitutions = names, is_executable = True)
     files = [crates, paths, listing, emit, native, calls, antt, lay_out, translate] + ([module] if module else [])
+    files += [compiler] if compiler else []
     runfiles = ctx.runfiles(files, transitive_files = depset(transitive = [info.files, model.sources]))
     runfiles = runfiles.merge(ctx.attr._antt[DefaultInfo].default_runfiles)
     return [DefaultInfo(executable = script, runfiles = runfiles)]
@@ -43,11 +46,13 @@ wasm_test = rule(
     of the MIR. Both are built from this checkout, so they agree on the format of MIR. {native} is a native program
     that makes the same calls, to compare with, and {calls} the script calls.mjs, which runs calls in Node.
     An optional {module} is a Wasm file to test instead of making it with {listing} and {emit}.
+    An optional {compiler} also checks the main CLI's Wasm step against the same module.
     {translate} is model.mjs, which writes the calls as theorems of the AnTT Wasm model, whose folder is {model}.
     {lay_out} places the model and the libraries below it with the words {layout}, and {antt} checks the theorems.""",
     implementation = _wasm_test_impl,
     attrs = {
         "crate": attr.label(aspects = [wasm_sources_aspect], mandatory = True),
+        "compiler": attr.label(cfg = "target", executable = True),
         "module": attr.label(allow_single_file = [".wasm"]),
         "native": attr.label(cfg = "target", executable = True, mandatory = True),
         "script": attr.label(allow_single_file = True, mandatory = True),

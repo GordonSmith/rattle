@@ -60,7 +60,7 @@ ParameterValuesRelated source target = (index : ℕ) (value : SourceValue)
     → (encoded : Value) × get_elem? target index ≡ some encoded
         × ValueRelated value encoded
 
-pub value-index-below : (values : List Value) (index : ℕ) (value : Value)
+pub value-index-below : {A : Type 0} → (values : List A) (index : ℕ) (value : A)
     → get_elem? values index ≡ some value
     → index < length values
 unfolding get_elem? length

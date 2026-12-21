@@ -4,18 +4,16 @@
 load("//bazel:rules.bzl", "rattle_binary")
 
 # Reads a file of MIR that `listing mir` makes and writes a Wasm module, with `//compiler/backend/wasm`.
-# It isn't proved: the backend's own contracts are checked when that crate builds.
+# The thin IO wrapper remains unproved; the adapter and backend have separate proof gates.
 rattle_binary(
     name = "wasm_emit",
     cc_deps = [],
     proved = False,
     visibility = ["//visibility:public"],
     deps = [
-        "//compiler/backend/wasm",
-        "//compiler/base",
+        "//compiler/backend/wasm/emit/adapter:wasm_adapter",
         "//compiler/cli",
         "//compiler/encoding",
-        "//compiler/mir",
         "//library/std",
     ],
 )

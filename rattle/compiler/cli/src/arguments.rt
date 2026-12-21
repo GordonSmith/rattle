@@ -18,6 +18,7 @@ steps:
   codegen-interface ROOT  write the layouts that other crates' code needs
   shims ROOT              write the source that the crate's extern \"Rust\" blocks call
   mir ROOT                write the crate's MIR
+  wasm MIR                write a Wasm module from whole-program MIR, selecting --wasm-export names
   bodies ROOT             write the crate's MIR, for the next two steps
   export BODIES           write the generic and inline bodies that other crates may copy
   object BODIES EXPORT... write machine code that no theorem covers, given every crate below
@@ -34,7 +35,8 @@ steps:
   test-list ROOT          write each test's id and name, and how it has to end
 
 options:
-  --unproved                allow an executable with no verdict; build and link require this
+  --unproved                allow an executable with no verdict; build, link and wasm require this
+  --wasm-export NAME        export this root function from wasm; may be repeated
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
   --watch                   the same, but each time that one of its files changes
@@ -155,6 +157,7 @@ pub enum Step {
     CodegenInterface,
     Shims,
     Mir,
+    Wasm,
     Object,
     Imports,
     Bodies,
@@ -190,6 +193,7 @@ pub struct Arguments<'a> {
     editions: Vec<(&'a str, u16)>,
     pub output: &'a str,
     pub inputs: Vec<&'a str>,
+    pub wasm_exports: Vec<&'a str>,
     pub interfaces: Vec<&'a str>,
     pub codegen_interfaces: Vec<&'a str>,
     pub codegen_output: Option<&'a str>,
@@ -247,6 +251,7 @@ impl<'a> Arguments<'a> {
             editions: Vec::new(),
             output: "",
             inputs: Vec::new(),
+            wasm_exports: Vec::new(),
             interfaces: Vec::new(),
             codegen_interfaces: Vec::new(),
             codegen_output: None,
@@ -324,6 +329,12 @@ impl<'a> Arguments<'a> {
             } else if word.as_str() == "--no-fallback" {
                 arguments.refuses_fallback = true;
             } else if let Some(value) = words.next() {
+                if matches!(arguments.step, Step::Wasm)
+                    && matches!(word.as_str(),
+                        "--processor" | "--stack-size" | "--table-space" | "--foreign-stack")
+                {
+                    return Err(format!("error: `wasm` doesn't take `{word}`"));
+                }
                 arguments.set(word.as_str(), value.as_str())?;
             } else {
                 return Err(format!("error: `{word}` needs a value"));
@@ -337,6 +348,7 @@ impl<'a> Arguments<'a> {
             return Err(String::from("error: only -O3 takes a `--profile`"));
         }
         check_unproved(arguments.step, allows_unproved)?;
+        arguments.check_wasm()?;
         arguments.check_incremental()?;
         arguments.check_level()?;
         if arguments.export_output.is_some() && !matches!(arguments.step, Step::Bodies) {
@@ -368,6 +380,22 @@ impl<'a> Arguments<'a> {
         }
         arguments.check_outputs()?;
         Ok(arguments)
+    }
+
+    fn check_wasm(&self) -> Result<(), String> {
+        if matches!(self.step, Step::Wasm) {
+            if self.inputs.len() != 1 || self.wasm_exports.is_empty() {
+                return Err(String::from(
+                    "error: `wasm` needs one whole-program MIR file and at least one `--wasm-export`",
+                ));
+            }
+            if !self.if_io_tests.is_empty() {
+                return Err(String::from("error: `wasm` doesn't take `--if-io-tests`"));
+            }
+        } else if !self.wasm_exports.is_empty() {
+            return Err(String::from("error: only `wasm` takes `--wasm-export`"));
+        }
+        Ok(())
     }
 
     /// It proves nothing, and finds a built crate's files beside its interface.
@@ -587,6 +615,7 @@ impl<'a> Arguments<'a> {
             "--edition" => self.editions.push(parse_edition(value)?),
             "--env" => self.variables.push(parse_variable(value)?),
             "--output" => self.output = value,
+            "--wasm-export" => self.wasm_exports.push(parse_name(value)?),
             "--interface" => self.interfaces.push(value),
             "--codegen-interface" => self.codegen_interfaces.push(value),
             "--export-output" if value.ends_with(".rtg") => self.export_output = Some(value),
@@ -660,7 +689,7 @@ fn check_unproved(step: Step, is_allowed: bool) -> Result<(), String> {
 /// Whether the step writes an executable with no verdict.
 fn writes_unproved(step: Step) -> bool {
     match step {
-        Step::Build | Step::Link => true,
+        Step::Build | Step::Link | Step::Wasm => true,
         Step::Interface
         | Step::CodegenInterface
         | Step::Shims
@@ -698,6 +727,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
         "codegen-interface" => Ok(Step::CodegenInterface),
         "shims" => Ok(Step::Shims),
         "mir" => Ok(Step::Mir),
+        "wasm" => Ok(Step::Wasm),
         "object" => Ok(Step::Object),
         "bodies" => Ok(Step::Bodies),
         "export" => Ok(Step::Export),

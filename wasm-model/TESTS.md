@@ -65,10 +65,21 @@ in six steps; separate cases cover unsigned wrap to zero and signed wrap to
 bytes. The proof gate rejects a decoder clause claiming the old nullary module.
 The model also proves validation and arbitrary-input execution for a
 two-parameter wrapping-subtraction module, including underflow, and proves that
-the literal module bytes decode to it. Its subtraction execution theorem is
-not yet connected to a checked backend `compile_module` clause. Additional
-theorems cover the wrapping-subtraction and wrapping-multiplication opcodes
-and their local-get/local-set instruction decoding.
+the literal module bytes decode to it. The checked backend
+`two_parameter_sub_assignment_return_decodes` clause now connects actual
+`compile_module` output for the fixed assignment/return fixture to that module.
+This is not a general body-preservation theorem. Additional theorems cover the
+wrapping-subtraction and wrapping-multiplication opcodes and their
+local-get/local-set instruction decoding.
+
+The backend's
+[`Composition.antt`](../rattle/compiler/backend/wasm/proofs/Composition.antt)
+also proves a finite `control-step` trace for arbitrary sequences of copy
+assignments followed by a local return. Source definedness and destination
+typing, a local-state relation and matching local/type counts suffice to
+derive target reads and writes and relate the result. A sequential swap checks
+source overwrite order. This is a source/model simulation, not yet a theorem
+about emitted bytes or validated modules.
 
 ## Official test files
 
@@ -157,6 +168,41 @@ other commands are text `assert_malformed` modules and `assert_exhaustion`.
 its typed references (`br_if.wast:670:21: error: unexpected token (, expected
 ).`). Before the validator followed Core's stack-polymorphic typing, the model
 rejected the slices of `unreachable.wast`, `unwind.wast` and `return.wast`.
+
+## Official reference interpreter
+
+The pinned reference checkout also runs independently of this model. It was
+built without source changes using OCaml 5.4.0, dune 3.20.2 and Menhir
+20250912, extracted temporarily from Ubuntu packages without changing system
+packages. The interpreter's integer unit test and all 31 suites below pass,
+including their text/binary round trips. The extra `br_if.wast` suite is
+accepted by the reference interpreter even though the documented wabt reader
+cannot parse it.
+
+With those tools on PATH:
+
+```sh
+cd spec/interpreter
+dune build wasm.exe smallint.exe
+_build/default/smallint.exe
+cd ../test/core
+python3 run.py --wasm ../../interpreter/_build/default/wasm.exe \
+  --out /tmp/wasm-reference-results \
+  i32.wast i64.wast int_exprs.wast int_literals.wast \
+  block.wast loop.wast if.wast br.wast br_if.wast return.wast call.wast \
+  local_get.wast local_set.wast nop.wast unreachable.wast labels.wast \
+  fac.wast forward.wast switch.wast stack.wast left-to-right.wast unwind.wast \
+  conversions.wast binary.wast binary-leb128.wast custom.wast names.wast \
+  utf8-custom-section-id.wast utf8-import-field.wast utf8-import-module.wast \
+  utf8-invalid-encoding.wast
+```
+
+The [scalar end-to-end test](../rattle/compiler/backend/wasm/emit/README.md)
+also passes with `WASM_REFERENCE` set to that interpreter: it validates the
+actual emitted module bytes and checks the same 44 native-derived results,
+in addition to wabt, V8 and this model. The executable must be visible inside
+Bazel's sandbox; a binary in the host's `/tmp` is hidden by its private `/tmp`.
+These are executable comparisons, not additional proof certificates.
 
 ## Outside the model
 

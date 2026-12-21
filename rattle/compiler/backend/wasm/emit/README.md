@@ -26,7 +26,34 @@ to the first of another type. That can't change what the module does, since the
 backend checks each use of a local against the locals it has, and refuses the
 function if one isn't there.
 
-`wasm_emit` isn't proved, while the backend it calls is.
+The thin `wasm_emit` IO wrapper remains unproved. Function selection,
+transitive direct-callee discovery and MIR adaptation live in the
+proof-checked [adapter](adapter), shared with the main compiler. The adapter
+and backend have `never_panics` guarantees and allocation-only effect
+allowances; these do not assert behavioral preservation.
+
+## Main compiler
+
+The source-built main compiler also accepts the same whole-program MIR:
+
+```sh
+bazelisk build //compiler/cli/rattle
+bazel-bin/compiler/cli/rattle/rattle wasm crate.mir \
+  --crate-name CRATE --wasm-export answer --wasm-export increment \
+  --output crate.wasm --unproved
+```
+
+`--wasm-export` is repeatable and only accepted by `wasm`. Exactly one MIR file
+and at least one export are required. Duplicate or missing exports and any
+unsupported reachable function fail without emitting a module. Like other
+main compiler steps, it removes an old output after argument validation;
+argument errors leave that file untouched. This step
+requires `--unproved`, because a general source-preservation verdict is not yet
+available. It does not repurpose the native `build`, `object` or `verdict`
+steps, and rejects native optimization, processor and runtime-layout options.
+Use `listing mir` as above, not a per-crate `.rtm` file. The IO step has an
+explicit read/write syscall allowance and is checked under the main compiler's
+existing panic/effect gate.
 
 ## Building a Wasm target
 
@@ -66,13 +93,29 @@ program's result within 3,000,000 steps. It also writes the module's bytes and a
 theorem, `emitted-decodes`, that the model's own decoder, `decode-module`, reads
 them as those terms. `antt` must check them all; `sum_to 100000` takes about
 2.5 million steps. It also checks that u8, u64 and
-unit functions, a module containing an unsupported function, and a missing
-function fail without writing a module. It needs wabt and `node` on the `PATH`,
+unit functions, a module containing an unsupported function, and missing or
+duplicate exports fail without writing a module. The scalar test also compares
+the main CLI's bytes with the Bazel-produced module and checks CLI argument
+rejections, malformed MIR, and the existing CLI output-cleanup behavior.
+It needs wabt and `node` on the `PATH`,
 so it's `manual`:
 
 ```sh
 bazelisk test //compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test
 ```
+
+To additionally validate the actual emitted bytes and all 44 native-derived
+assertions with the pinned official interpreter, build `wasm.exe` in the
+reference [interpreter](../../../../../wasm-model/spec/interpreter) and run:
+
+```sh
+bazelisk test //compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test \
+  --test_env=WASM_REFERENCE=/absolute/path/to/interpreter/_build/default/wasm.exe \
+  --nocache_test_results
+```
+
+Without this setting the test explicitly reports that reference-interpreter
+execution is not configured; wabt, V8 and AnTT remain mandatory.
 
 These are tests, not proofs that the module does what the source does. `antt`
 checks the decoding, but not that the bytes in the theorem are those of the

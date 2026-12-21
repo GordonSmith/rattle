@@ -25,7 +25,8 @@ generic calls, method calls, indirect calls, and C calls are rejected explicitly
 Saturating arithmetic is rejected. A function may list generic terms, as core's
 methods do, since only types, generic arguments and witnesses can use them, and
 those are all rejected.
-The backend is proof-checked as a Rattle library during its Bazel build. Its
+The backend is proof-checked as a Rattle library during its Bazel build, with a
+crate-wide `never_panics` guarantee and allocation-only effect allowance. Its
 runtime test module is intentionally excluded from that theorem check and is
 run separately by `wasm_run`; the tests are not proof certificates. The
 writer's model is its exact byte list, with checked contracts for the module
@@ -115,11 +116,19 @@ Actual compiler output decodes to the model's
 `wrapping-add-two-parameters-module`, which validates and returns the wrapping
 sum for arbitrary inputs in six model steps. Checked cases include signed and
 unsigned overflow; a runtime test checks the complete `main` module bytes.
-`Representation.antt` also proves the initial local relation for two
-represented parameters and a zero-initialized result local, leaving unassigned
-source locals unconstrained. General initial states, body preservation and
-control/call simulation remain unproved. Changing the compiler decoder clause
+`Representation.antt` also proves the initial local relation for arbitrary
+represented parameter lists and zero-initialized additional locals, leaving
+unassigned source locals unconstrained. Constructing represented arguments
+from arbitrary well-typed calls, general body preservation and control/call
+simulation remain unproved. Changing the compiler decoder clause
 to claim the old nullary module is rejected by the proof gate.
+The same checked output-to-model bridge now covers wrapping subtraction:
+`two_parameter_sub_assignment_return_decodes` proves that a `main` with two
+i32 parameters, one result local, `result = parameter0 - parameter1`, and a
+return of local 2 decodes to `wrapping-sub-two-parameters-module`. The model
+proves validation and six-step execution for arbitrary inputs, including
+underflow. This remains a fixture-level composition, not a general MIR
+simulation.
 `validate_function` proves the counts for any successful layout, plus exact
 layouts for a nullary i32 function, a function with one i32 local, and two i32
 parameters plus one i32 local.
@@ -156,9 +165,9 @@ state relation for signed and unsigned i32 values, canonical booleans, and
 assigned locals. Its parametric proofs connect source local reads to Wasm
 `local.get`, preserve the relation under successful local updates, and connect
 a source local return to two Wasm control steps. Unassigned source locals impose
-no value requirement on Wasm's initialized locals. These are local simulation
-lemmas, not proofs for whole bodies, calls, initial states, or the general
-emitter. Wrapping i32 addition is also related directly: Rattle's
+no value requirement on Wasm's initialized locals. These local simulation
+lemmas do not establish general body, call, or emitter preservation.
+Wrapping i32 addition is also related directly: Rattle's
 `binary_value` result and the Wasm model's `i32.add` result preserve
 `ValueRelated`, and the model step is proved for arbitrary locals and stack
 tails. For one MIR assignment from two copied i32 locals, `run_statement` is
@@ -194,9 +203,9 @@ instruction-sequence decoding. The model proves that the matching
 two-parameter subtraction module validates and executes for arbitrary inputs,
 including underflow and a signed-range result; `Writer.antt` proves the literal
 module bytes decode to it. An uncached runtime test checks that the compiler
-emits those exact bytes for assignment followed by return. Unlike the addition
-fixture, this subtraction shape is not yet composed through a checked
-`compile_module` clause with the model's validation and execution theorems.
+emits those exact bytes for assignment followed by return. The checked
+`compile_module.two_parameter_sub_assignment_return_decodes` clause connects
+this fixture to that validated model module.
 
 Wrapping i32 multiplication also has a `ValueRelated` proof, source
 assignment/Wasm local-state simulation, and exact copied-operand emission
@@ -207,11 +216,23 @@ reads as the modeled instructions. The simulation still assumes the source
 operand reads and types and the successful Wasm local write; it is not yet
 composed into a whole-body compiler theorem.
 
-The backend is not a target of the main `rattle` compiler yet. [`emit`](emit)
-has a separate program, `wasm_emit`, that compiles functions from the MIR of
-real Rattle source, and a `wasm_test` rule that runs its output in wabt's
-`wasm-interp`, in V8 and in the AnTT Wasm model, and compares it with native
-code.
+[`proofs/Composition.antt`](proofs/Composition.antt) proves a whole-body
+simulation for any finite sequence of copy assignments followed by a local
+return. Given related initial locals, matching type/local counts and
+source-side defined reads and well-typed destinations, it derives successful
+target local writes and a finite trace of actual `control-step` transitions,
+and relates the returned values. The sequential three-assignment swap case
+checks that reads see preceding writes. This theorem does not yet connect
+`copy-code` to actual emitter bytes, prove module validity, or cover nested
+control and calls.
+
+The main compiler's explicit `wasm` step and the separate `wasm_emit` driver
+share the proof-checked [`emit/adapter`](emit/adapter). The main step requires
+`--unproved`; neither entry point certifies MIR-to-Wasm preservation. See
+[`emit/README.md`](emit/README.md) for the whole-program MIR format, export
+selection and the opt-in Bazel target. Its end-to-end test compares both entry
+points' bytes, runs wabt, V8 and the AnTT model, and compares results with native
+code. Native compilation remains the default.
 
 The encoder is not connected to a compiler-correctness theorem. Backend and
 model tests check supported shapes, bytes, and abstract Wasm execution; they do

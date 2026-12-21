@@ -2,8 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("//bazel:rules.bzl", "rattle_binary")
+load("//bazel:proofs.bzl", "rattle_logic")
 load("//compiler/cli:defs.bzl", "all_sources")
 load("//tests:defs.bzl", "verdict_test")
+
+rattle_logic(
+    name = "logic",
+    base = "//compiler:logic",
+    libraries = {
+        "//compiler/backend/wasm/shared-model": "backend",
+        "//compiler/backend/wasm/model": "WasmModel",
+    },
+)
 
 rattle_binary(
     name = "rattle",
@@ -12,7 +22,7 @@ rattle_binary(
     cc_deps = [],
     const_eval = True,
     axioms = ["antt"],
-    logic = "//compiler:logic",
+    logic = ":logic",
     o3 = True,
     profile = "profile.txt",
     proof_megabytes = 21500,
@@ -36,6 +46,7 @@ rattle_binary(
         "//compiler/backend/object",
         "//compiler/backend/profile",
         "//compiler/backend/runtime",
+        "//compiler/backend/wasm/emit/adapter:wasm_adapter",
         "//compiler/base",
         "//compiler/cli",
         "//compiler/cli/sparse:sparse_file",
