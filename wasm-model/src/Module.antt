@@ -25,7 +25,7 @@ from WasmModel.Scalar use
     add, add-op, bit-and, bit-or, bit-xor, bool-to-i32, count-leading-zeros, count-leading-zeros-from,
     count-ones, count-ones-from, count-trailing-zeros, count-trailing-zeros-from, eqz,
     eval-binary, eval-compare, extend-i32-s-to-i64, extend-i32-u-to-i64, extend-narrow-signed,
-    is-negative, magnitude, mul, normalize, rotl, rotr, sdiv, sdiv-overflows, shift-amount, shl,
+    is-negative, magnitude, mul, mul-op, normalize, rotl, rotr, sdiv, sdiv-overflows, shift-amount, shl,
     shr-s, shr-u, signed-word, slt, srem, sub, sub-op, udiv, ult, urem, w32, w64, wrap-i64-to-i32
 
 pub data FunctionType : Type 0 where
@@ -583,13 +583,17 @@ unfolding validate-module finish-module-validation validate-module-functions val
     validate-step type-at validate-local-get validate-local-set
 wrapping-add-two-parameters-module-validates = refl
 
-pub wrapping-add-two-parameters-module-executes :
+abbrev pub wrapping-add-two-parameters-module-execution : Type 0
+wrapping-add-two-parameters-module-execution =
     (left right : ℕ)
     → run-export 6 wrapping-add-two-parameters-module [ 109, 97, 105, 110 ]
         [ i32-val (normalize w32 left), i32-val (normalize w32 right) ]
       ≡ accepted (execution-finished [
           i32-val (add { w = w32 } (normalize w32 left) (normalize w32 right))
         ])
+
+pub wrapping-add-two-parameters-module-executes :
+    wrapping-add-two-parameters-module-execution
 unfolding run-export wrapping-add-two-parameters-module normalize add
 wrapping-add-two-parameters-module-executes left right = refl
 
@@ -634,13 +638,17 @@ unfolding validate-module finish-module-validation validate-module-functions val
     validate-step type-at validate-local-get validate-local-set
 wrapping-sub-two-parameters-module-validates = refl
 
-pub wrapping-sub-two-parameters-module-executes :
+abbrev pub wrapping-sub-two-parameters-module-execution : Type 0
+wrapping-sub-two-parameters-module-execution =
     (left right : ℕ)
     → run-export 6 wrapping-sub-two-parameters-module [ 109, 97, 105, 110 ]
         [ i32-val (normalize w32 left), i32-val (normalize w32 right) ]
       ≡ accepted (execution-finished [
           i32-val (sub { w = w32 } (normalize w32 left) (normalize w32 right))
         ])
+
+pub wrapping-sub-two-parameters-module-executes :
+    wrapping-sub-two-parameters-module-execution
 unfolding run-export wrapping-sub-two-parameters-module normalize sub
 wrapping-sub-two-parameters-module-executes left right = refl
 
@@ -657,6 +665,54 @@ pub wrapping-sub-two-parameters-signed-result :
     ≡ accepted (execution-finished [ i32-val (normalize w32 2147483649) ])
 unfolding run-export wrapping-sub-two-parameters-module normalize sub
 wrapping-sub-two-parameters-signed-result = refl
+
+unfoldable pub wrapping-mul-two-parameters-module : WasmModule
+wrapping-mul-two-parameters-module =
+    wasm-module [ function-type [ i32-ty, i32-ty ] i32-result ]
+      [ function-declaration 0 [ i32-ty ] (
+          sequence-cons (basic (local-get 0))
+            (sequence-cons (basic (local-get 1))
+              (sequence-cons (basic (i32-binary mul-op))
+                (sequence-cons (basic (local-set 2))
+                  (sequence-cons (basic (local-get 2)) sequence-end))))) ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+pub wrapping-mul-two-parameters-module-validates :
+    validate-module wrapping-mul-two-parameters-module
+      ≡ accepted wrapping-mul-two-parameters-module
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at validate-function-body
+    validate-control-function validate-control-function-with-calls
+    wrapping-mul-two-parameters-module validate-module-exports function-exports-valid
+    has-function function-at valid-export-name-bytes export-name-absent
+    validate-step type-at validate-local-get validate-local-set
+wrapping-mul-two-parameters-module-validates = refl
+
+abbrev pub wrapping-mul-two-parameters-module-execution : Type 0
+wrapping-mul-two-parameters-module-execution =
+    (left right : ℕ)
+    → run-export 6 wrapping-mul-two-parameters-module [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 left), i32-val (normalize w32 right) ]
+      ≡ accepted (execution-finished [
+          i32-val (mul { w = w32 } (normalize w32 left) (normalize w32 right))
+        ])
+
+pub wrapping-mul-two-parameters-module-executes :
+    wrapping-mul-two-parameters-module-execution
+unfolding run-export wrapping-mul-two-parameters-module normalize mul
+wrapping-mul-two-parameters-module-executes left right = refl
+
+pub wrapping-mul-two-parameters-overflows :
+    run-export 6 wrapping-mul-two-parameters-module [ 109, 97, 105, 110 ]
+      [ i32-val (normalize w32 4294967295), i32-val (normalize w32 2) ]
+    ≡ accepted (execution-finished [ i32-val (normalize w32 4294967294) ])
+unfolding mul normalize
+wrapping-mul-two-parameters-overflows =
+    let wraps : mul { w = w32 } (normalize w32 4294967295) (normalize w32 2)
+        ≡ normalize w32 4294967294 =
+      Σ_prop_path (λ _. le_prop) refl in
+    rw wraps at (wrapping-mul-two-parameters-module-executes 4294967295 2)
 
 pub module-rejects-direct-call-with-missing-argument :
     validate-module (

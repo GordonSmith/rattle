@@ -30,6 +30,7 @@ ghost {
         decode-code as decode_code,
         one-i32-local-code as one_i32_local_code,
         wrapping-add-assignment-return-code as wrapping_add_assignment_return_code,
+        wrapping-mul-assignment-return-code as wrapping_mul_assignment_return_code,
         i32-constant-return-code as i32_constant_return_code
 };
 ghost { from WasmModel.Machine use accepted };
@@ -37,6 +38,12 @@ ghost { use WasmModel.Module };
 ghost {
     from WasmModel.Module use
         copy-code-module as copy_code_module, validate-module as validate_module,
+        wrapping-mul-two-parameters-module-validates as wrapping_mul_two_parameters_module_validates,
+        wrapping-mul-two-parameters-module-execution as wrapping_mul_two_parameters_module_execution,
+        wrapping-sub-two-parameters-module-validates as wrapping_sub_two_parameters_module_validates,
+        wrapping-sub-two-parameters-module-execution as wrapping_sub_two_parameters_module_execution,
+        wrapping-add-two-parameters-module-validates as wrapping_add_two_parameters_module_validates,
+        wrapping-add-two-parameters-module-execution as wrapping_add_two_parameters_module_execution,
         emitted-direct-call-module as emitted_direct_call_module,
         emitted-direct-call-module-validates as emitted_direct_call_module_validates,
         emitted-direct-call-start-state as emitted_direct_call_start_state,
@@ -50,7 +57,9 @@ ghost {
 };
 ghost {
     from WasmModel.Decode use
-        decodes-wrapping-i32-mul-assignment as decodes_wrapping_i32_mul_assignment
+        decodes-wrapping-i32-mul-assignment as decodes_wrapping_i32_mul_assignment,
+        decodes-wrapping-i32-mul-assignment-return-code
+            as decodes_wrapping_i32_mul_assignment_return_code
 };
 ghost {
     from WasmModel.Control use basic, call-assignment-return-code as call_assignment_return_code
@@ -69,6 +78,7 @@ ghost {
     from WasmModel.Module use
         wrapping-add-assignment-return-module as wrapping_add_assignment_return_module,
         wrapping-add-two-parameters-module as wrapping_add_two_parameters_module,
+        wrapping-mul-two-parameters-module as wrapping_mul_two_parameters_module,
         wrapping-sub-two-parameters-module as wrapping_sub_two_parameters_module
 };
 ghost {
@@ -734,7 +744,10 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             assign_rest []
         → (bytes : List ℕ)
         → result ≡ Ok bytes
-        → decode_module bytes ≡ accepted wrapping_add_two_parameters_module
+        → (decode_module bytes ≡ accepted wrapping_add_two_parameters_module)
+          × (validate_module wrapping_add_two_parameters_module
+              ≡ accepted wrapping_add_two_parameters_module)
+          × wrapping_add_two_parameters_module_execution
     }
     ensures two_parameter_sub_assignment_return {
         (only : _)
@@ -785,7 +798,41 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             assign_rest []
         → (bytes : List ℕ)
         → result ≡ Ok bytes
-        → decode_module bytes ≡ accepted wrapping_sub_two_parameters_module
+        → (decode_module bytes ≡ accepted wrapping_sub_two_parameters_module)
+          × (validate_module wrapping_sub_two_parameters_module
+              ≡ accepted wrapping_sub_two_parameters_module)
+          × wrapping_sub_two_parameters_module_execution
+    }
+    ensures two_parameter_mul_assignment_return_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → only.function.now.body.count ≡ 2
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 2
+                (Rvalue_.Binary
+                    (BinaryOp_.Mul Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy 0) (Operand_.Copy 1)))
+            only.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 2))
+            assign_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (decode_module bytes ≡ accepted wrapping_mul_two_parameters_module)
+          × (validate_module wrapping_mul_two_parameters_module
+              ≡ accepted wrapping_mul_two_parameters_module)
+          × wrapping_mul_two_parameters_module_execution
     }
     ensures copy_sequence_assignment_return_decodes {
         (only : _)
@@ -1131,6 +1178,36 @@ fn emit_function_body(
             1, 1, 0x7F, 0x20, left, 0x20, right, 0x6B, 0x21, destination,
             0x20, destination, 0x0B
         ]
+    }
+    ensures two_i32_parameter_mul_assignment_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 3
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (destination left right : ℕ)
+        → destination < 3
+        → left < 3
+        → right < 3
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign destination
+                (Rvalue_.Binary
+                    (BinaryOp_.Mul Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy left) (Operand_.Copy right)))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy destination))
+            assign_rest []
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6C, 0x21, destination,
+            0x20, destination, 0x0B
+        ])
+          × (decode_code bytes
+            ≡ accepted (wrapping_mul_assignment_return_code destination left right))
     }
     ensures copy_sequence_assignment_return {
         (bytes : Bytes)

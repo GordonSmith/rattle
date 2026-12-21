@@ -2,37 +2,46 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from RattleIntegers.Integer use ℤ, ◌*ℤ◌
 from RattleDenotation.Context use Context, has_type
 from RattleDenotation.Operations use Call, Op
 from RattleDenotation.Denotation use
     and_then, finish_with, normally, returning, run_body, run_statement
-from RattleDenotation.Expressions use Locals, update
-from RattleLanguage.Syntax use Body, Ty, assign, copy, operand, return, skip, ◌⨾◌
+from RattleDenotation.Expressions use Locals, read, read_as, update
+from RattleLanguage.Syntax use
+    Body, Ty, assign, binary, copy, i32, int as int_ty, mul, operand, return, skip, wrapping, ◌⨾◌
+from RattleLanguage.Operators use wrap
 from RattleTrees.Tree use pure, ◌⊕◌
 from RattleTrees.Proofs.Tree use pure-bind
 from Rattle.wasm.crate.proofs.Representation use
-    LocalsRelated, ValueRelated, set-local-preserves-relation, value-index-below
-from RattleLanguage.Value use Value as SourceValue
+    LocalsRelated, ValueRelated, set-local-preserves-relation, value-index-below,
+    wrapping-i32-mul-assignment-then-return-simulates
+from RattleLanguage.Value use Value as SourceValue, int
 from Rattle.mir.specs.Internal.Parser use Bytes, Raw
 from Rattle.mir.specs.Internal.Parser use Reads
+use Rattle.mir.specs.Internal.Grammar
 from WasmModel.Control use
     ControlSequence, ControlState, ControlStepResult, basic, control-finished, control-next,
     control-state, control-step, copy-code-validates, i32-result, lift-control-step,
     sequence-cons, sequence-end, validate-control-function, CopyLocalTypes
 from WasmModel.Machine use
-    Value, accepted, eval-state-step, has-type, i32-ty, local-get, local-read-step, local-set,
+    Value, accepted, eval-state-step, has-type, i32-binary, i32-ty, local-get, local-read-step, local-set,
     local-write-step, locals-updated, rebuild-local, state-stepped, type-at, write-local
+from WasmModel.Machine use i32-val, local-value, read-local
 from WasmModel.Module use copy-code-module, copy-code-module-validates, validate-module
 from WasmModel.Writer use copy-code-written-module, written-module
 from WasmModel.Decode use
     SequenceDecoder, SequenceEnd, decode-sequence, decode-sequence-step,
     decode-code, decode-module, decode-step-local-get, decode-step-local-set, decoded-sequence,
     decodes-code-one-i32-local, decodes-end-byte, decodes-end-byte-with-fuel, end-byte,
-    one-i32-local-code
+    one-i32-local-code, decodes-wrapping-i32-mul-assignment-return-code,
+    wrapping-mul-assignment-return-code
+from WasmModel.Scalar use Word, mul as wasm_mul, mul-op, w32
 from Rattle.mir.specs.Bodies use body_of, statement_of, statement_with
 from Rattle.mir.specs.Lemmas.Bodies use body_of_next, body_of_none
 from Rattle.mir.types use
-    body-Statement as Statement_, rvalue-Operand as Operand_, rvalue-Rvalue as Rvalue_
+    body-Statement as Statement_, operator-BinaryOp as BinaryOp_, operator-Mode as Mode_,
+    rvalue-Operand as Operand_, rvalue-Rvalue as Rvalue_, ty-IntTy as IntTy_, ty-Ty as Ty_
 from Rattle.mir.specs.Meaning use operand_of
 from Rattle.wasm.specs.CopyBody use
     CopyIndicesBelow, CopyStatements, copy-code, copy-decoder-fuel,
@@ -67,6 +76,21 @@ abbrev pub copy-body : List (ℕ × ℕ) → ℕ → Body
 copy-body [] result = return (copy result) ⨾ skip
 copy-body ((destination, source) ∷ rest) result =
     assign destination (operand (copy source)) ⨾ copy-body rest result
+
+abbrev pub wrapping-mul-assignment-return-control :
+    ℕ → ℕ → ℕ → ControlSequence
+wrapping-mul-assignment-return-control destination left right =
+    sequence-cons (basic (local-get left))
+      (sequence-cons (basic (local-get right))
+        (sequence-cons (basic (i32-binary mul-op))
+          (sequence-cons (basic (local-set destination))
+            (sequence-cons (basic (local-get destination)) sequence-end))))
+
+abbrev pub wrapping-mul-assignment-return-body :
+    ℕ → ℕ → ℕ → Body
+wrapping-mul-assignment-return-body destination left right =
+    assign destination (binary (mul wrapping) (int_ty i32) (copy left) (copy right))
+      ⨾ (return (copy destination) ⨾ skip)
 
 pub copy-statements-body-of :
     (copies : List (ℕ × ℕ)) (result : ℕ) (bytes : Bytes)
@@ -176,6 +200,168 @@ pub copy-statement-source :
 copy-statement-source context types source destination index value ty assigned typed fits =
     rw assigned
       (rw (pure-bind value (finish_with context types source destination), typed, fits) refl)
+
+pub wrapping-mul-assignment-return-preserves :
+    (context : Context) (types : List Ty) (source : Locals) (target after : List Value)
+    (destination left-index right-index : ℕ) (left right : ℤ)
+    (left-word right-word : Word w32)
+    → LocalsRelated source target
+    → source left-index ≡ some (int i32 left)
+    → source right-index ≡ some (int i32 right)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → read-local left-index target ≡ local-value (i32-val left-word)
+    → read-local right-index target ≡ local-value (i32-val right-word)
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context (int i32 (wrap i32 (left *ℤ right))) (int_ty i32) ≡ true
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → write-local destination (i32-val (wasm_mul {w = w32} left-word right-word)) target
+        ≡ locals-updated after
+    → (encoded : Value) ×
+      run_body context types
+        (wrapping-mul-assignment-return-body destination left-index right-index) source
+        ≡ pure (returning (int i32 (wrap i32 (left *ℤ right))))
+      × ControlRuns 6
+          (control-state
+            (wrapping-mul-assignment-return-control destination left-index right-index)
+            [] target [])
+          (control-finished after [ encoded ])
+      × ValueRelated (int i32 (wrap i32 (left *ℤ right))) encoded
+unfolding run_body wrapping-mul-assignment-return-body and_then
+    control-step lift-control-step eval-state-step local-read-step local-write-step
+wrapping-mul-assignment-return-preserves context types source target after
+    destination left-index right-index left right left-word right-word related
+    left-assigned right-assigned left-represented right-represented left-read right-read
+    destination-typed result-typed left-value right-value written =
+  let simulation =
+      wrapping-i32-mul-assignment-then-return-simulates context types source target after
+        destination left-index right-index left right left-word right-word related
+        left-assigned right-assigned left-represented right-represented left-read right-read
+        destination-typed result-typed left-value right-value written in
+  let (encoded, facts) = simulation in
+  let (assignment-source, return-source, get-left, get-right, mul-step, set-local,
+      get-result, finish, result-related) = facts in
+  let updated = update source destination (int i32 (wrap i32 (left *ℤ right))) in
+  let return-body :
+      run_body context types (return (copy destination) ⨾ skip) updated
+        ≡ pure (returning (int i32 (wrap i32 (left *ℤ right)))) =
+      rw return-source
+        (pure-bind (returning (int i32 (wrap i32 (left *ℤ right))))
+          (and_then (run_body context types skip))) in
+  let source-run :
+      run_body context types
+        (wrapping-mul-assignment-return-body destination left-index right-index) source
+        ≡ pure (returning (int i32 (wrap i32 (left *ℤ right)))) =
+      rw assignment-source
+        (rw (pure-bind (normally updated)
+              (and_then (run_body context types (return (copy destination) ⨾ skip))))
+          return-body) in
+  let target-run =
+      ControlRuns.next 5 _ _ _ get-left
+        (ControlRuns.next 4 _ _ _ get-right
+          (ControlRuns.next 3 _ _ _ mul-step
+            (ControlRuns.next 2 _ _ _ set-local
+              (ControlRuns.next 1 _ _ _ get-result
+                (ControlRuns.last _ _ finish))))) in
+  (encoded, source-run, target-run, result-related)
+
+pub wrapping-mul-assignment-return-body-of :
+    (bytes assign-rest : Bytes) (destination left right : ℕ)
+    → Reads Grammar.statement
+        (Statement_.Assign destination
+          (Rvalue_.Binary (BinaryOp_.Mul Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+            (Operand_.Copy left) (Operand_.Copy right)))
+        bytes assign-rest
+    → Reads Grammar.statement (Statement_.Return (Operand_.Copy destination))
+        assign-rest []
+    → body_of (record { count = 2; bytes = bytes })
+        ≡ wrapping-mul-assignment-return-body destination left right
+unfolding statement_of statement_with operand_of wrapping-mul-assignment-return-body
+wrapping-mul-assignment-return-body-of bytes assign-rest destination left right
+    assign-read return-read =
+  let old : Raw = record { count = 2; bytes = bytes } in
+  let rest : Raw = record { count = 1; bytes = assign-rest } in
+  let empty : Raw = record { count = 0; bytes = [] } in
+  let body-rest :
+      body_of rest ≡ return (copy destination) ⨾ skip =
+      rw (body_of_next rest
+          (some (Statement_.Return (Operand_.Copy destination)))
+          empty (refl, return-read),
+        body_of_none empty refl) refl in
+  rw (body_of_next old
+      (some (Statement_.Assign destination
+        (Rvalue_.Binary (BinaryOp_.Mul Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+          (Operand_.Copy left) (Operand_.Copy right))))
+      rest (refl, assign-read),
+    body-rest) refl
+
+pub compiled-wrapping-mul-assignment-return-preserves :
+    (source-bytes assign-rest emitted : Bytes)
+    (destination left-index right-index : ℕ) (left right : ℤ)
+    (context : Context) (types : List Ty) (source : Locals) (target after : List Value)
+    (left-word right-word : Word w32)
+    → Reads Grammar.statement
+        (Statement_.Assign destination
+          (Rvalue_.Binary (BinaryOp_.Mul Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+            (Operand_.Copy left-index) (Operand_.Copy right-index)))
+        source-bytes assign-rest
+    → Reads Grammar.statement (Statement_.Return (Operand_.Copy destination))
+        assign-rest []
+    → emitted ≡ [
+        1, 1, 127, 32, left-index, 32, right-index, 108, 33, destination,
+        32, destination, 11 ]
+    → destination < 128
+    → left-index < 128
+    → right-index < 128
+    → LocalsRelated source target
+    → source left-index ≡ some (int i32 left)
+    → source right-index ≡ some (int i32 right)
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → read-local left-index target ≡ local-value (i32-val left-word)
+    → read-local right-index target ≡ local-value (i32-val right-word)
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context (int i32 (wrap i32 (left *ℤ right))) (int_ty i32) ≡ true
+    → read_as context source (int_ty i32) (copy left-index) ≡ some (int i32 left)
+    → read context source (copy right-index) ≡ some (int i32 right)
+    → write-local destination (i32-val (wasm_mul {w = w32} left-word right-word)) target
+        ≡ locals-updated after
+    → (body_of (record { count = 2; bytes = source-bytes })
+        ≡ wrapping-mul-assignment-return-body destination left-index right-index)
+      × (decode-code emitted
+        ≡ accepted (wrapping-mul-assignment-return-code destination left-index right-index))
+      × (encoded : Value) ×
+      run_body context types
+        (wrapping-mul-assignment-return-body destination left-index right-index) source
+        ≡ pure (returning (int i32 (wrap i32 (left *ℤ right))))
+      × ControlRuns 6
+          (control-state
+            (wrapping-mul-assignment-return-control destination left-index right-index)
+            [] target [])
+          (control-finished after [ encoded ])
+      × ValueRelated (int i32 (wrap i32 (left *ℤ right))) encoded
+compiled-wrapping-mul-assignment-return-preserves source-bytes assign-rest emitted
+    destination left-index right-index left right context types source target after
+    left-word right-word assign-read return-read emitted-is destination-small left-small
+    right-small related left-assigned right-assigned left-represented right-represented
+    left-read right-read destination-typed result-typed left-value right-value written =
+  let body-is =
+      wrapping-mul-assignment-return-body-of source-bytes assign-rest destination left-index
+        right-index assign-read return-read in
+  let decoded =
+      decodes-wrapping-i32-mul-assignment-return-code destination left-index right-index
+        destination-small left-small right-small in
+  let emitted-decodes :
+      decode-code emitted
+        ≡ accepted (wrapping-mul-assignment-return-code destination left-index right-index) =
+      rw emitted-is decoded in
+  let (encoded, source-run, target-run, value-related) =
+      wrapping-mul-assignment-return-preserves context types source target after destination
+        left-index right-index left right left-word right-word related left-assigned
+        right-assigned left-represented right-represented left-read right-read destination-typed
+        result-typed left-value right-value written in
+  (body-is, emitted-decodes, encoded, source-run, target-run, value-related)
 
 pub copy-body-simulates :
     (context : Context) (types : List Ty) (source : Locals) (target : List Value)

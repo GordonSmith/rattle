@@ -468,7 +468,30 @@ implemented, not that the full compiler-correctness goal is proved.
    copied-operand `emit_rvalue` and two-parameter `emit_assignment` byte
    contracts (`i32.mul` opcode `0x6C`), and a decoder theorem for the complete
    local-get, local-get, i32.mul, local.set sequence. Its premises likewise
-   state the reads, result typing, and successful local write.
+   state the reads, result typing, and successful local write. The
+   `emit_function_body` loop invariant now also proves the full copied-local
+   multiplication assignment followed by return: for two i32 parameters and
+   one i32 local, it emits the exact body bytes and proves that the complete
+   local-declaration-plus-instruction sequence decodes as the expected model
+   `function-code`. The proof-gated `wasm` and model builds, uncached
+   `wasm_run` and `model_test`, and focused `emit_function_body`,
+   `emit_assignment`, and `compile_module` proof trials pass. This is a
+   body-decoding result only; it does not yet prove that `compile_module`
+   output for this fixture decodes to a validated module or compose the
+   conditional source-state simulation into the body theorem. The model now
+   also validates the corresponding two-parameter module, proves its
+   six-transition execution returns wrapping multiplication for arbitrary
+   inputs (including an overflow case), and proves that its complete literal
+   module bytes decode to that module. These model theorems are not yet
+   connected to this fixture's compiler output. `Representation.antt` now
+   also composes the wrapping-multiply assignment with its return, and
+   `Composition.compiled-wrapping-mul-assignment-return-preserves` joins the
+   parsed two-statement MIR body, exact emitted body bytes, full body decoding,
+   source `run_body`, six concrete Wasm control transitions, and returned-value
+   relation. Source operand reads, typing, initial local relation, and
+   successful target write remain explicit premises. This closes the
+   conditional source-to-control proof for this body shape, not its
+   `compile_module` bytes-to-valid-module bridge or general preservation.
    **Reusable copy-body composition:** `Composition.antt` now proves that
    every finite sequence of copy assignments followed by a local return
    preserves the returned value. Its premises are related initial locals,
@@ -519,15 +542,23 @@ implemented, not that the full compiler-correctness goal is proved.
    standalone model theorem also decodes the complete one-local body bytes for
    copied-local wrapping subtraction followed by return, with local indices
    below 128; the fixed two-parameter compiler fixture is connected to its
-   validated, executing model module. Multiplication assignment emission now
-   pairs its exact appended bytes with checked decoding of each emitted
-   instruction; source-state simulation remains conditional on reads, types
-   and a successful local write. A
-   one-byte nonnegative and negative i32 constant returns now have body-level
+   validated, executing model module. The multiplication fixture now also has
+   a complete body-byte decoder theorem, composed with its exact
+   `emit_function_body` result. Its fixed two-parameter `compile_module` clause
+   now proves that the complete output decodes as the multiplication module
+   and that the decoded module validates and executes with wrapping
+   multiplication for arbitrary i32 inputs. The separate source/body
+   simulation is still conditional and is not yet composed with whole-module
+   execution. The corresponding fixed two-parameter addition and subtraction
+   compiler clauses now provide the same decode, validity, and arbitrary-input
+   execution guarantees for their respective modules.
+   One-byte nonnegative and negative i32 constant returns now have body-level
    decoder guarantees, with the decoded code parameterized by the corresponding
    constant. No theorem yet discharges the decoding premise for every
    supported `emit_function_body` result or connects arbitrary
-   `compile_module` bytes to a valid decoded model module. General
+   `compile_module` bytes to a valid decoded model module; the new
+   addition, subtraction, and multiplication clauses are fixed-fixture
+   exceptions. General
    control-stack/call-state simulation remains open: `Control.control-step`
    returns `control-stuck` for `call-function`, while `Module.execution-step`
    resolves calls against a module function table and maintains `CallFrame`s.
@@ -705,6 +736,15 @@ implemented, not that the full compiler-correctness goal is proved.
   no errors or holes. A deliberate mutation making the two-parameter compiler
   decoder clause claim the old nullary module fails the proof gate; the
   correct clause was restored and the build passes.
+- The fixed two-parameter multiplication `compile_module` clause now carries
+  the compiler bytes through the general module writer/decoder and proves both
+  decoding as the model multiplication module, model validation, and
+  arbitrary-input wrapping multiplication execution. The proof-gated
+  backend/model builds and uncached `wasm_run`, `model_test`, and
+  `scalars_wasm_test` pass. Its conditional source/body/control simulation is
+  still not composed with whole-module execution. The matching fixed addition
+  and subtraction `compile_module` clauses now prove output decoding, model
+  validity, and arbitrary-input execution as well.
 - The latest normal build passes for `wasm`, `wasm_adapter` and the main
   `rattle` executable. The reusable copy-body theorem passes; a wrong-copy-
   source mutation failed at `copy-body-simulates`, and the restored proof

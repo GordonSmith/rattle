@@ -227,7 +227,24 @@ contracts: `emit_rvalue` proves the `i32.mul` opcode `0x6C`, while
 local-get/local-get/i32.mul/local-set bytes for the two-parameter/one-local
 layout with checked decoding of each instruction. The simulation still assumes
 the source operand reads and types and the successful Wasm local write; it is
-not yet composed into a whole-body compiler theorem.
+not yet composed into a whole-body compiler theorem. `emit_function_body` now
+also proves exact bytes and complete body decoding for that copied-local
+multiplication assignment followed by return, with two i32 parameters and one
+i32 local. This proves that the body bytes decode as the expected model
+`function-code`. The fixed two-parameter addition and subtraction
+`compile_module` clauses also connect their exact serialized output to the
+corresponding valid, executing model modules. The fixed multiplication
+`compile_module` clause now proves
+that its actual serialized output decodes as the multiplication model module
+and that the module validates and executes with wrapping multiplication for
+arbitrary i32 inputs, including overflow. The model also proves that its
+complete literal bytes decode to that module. The
+`Composition.compiled-wrapping-mul-assignment-return-preserves` now composes
+the parsed MIR body, exact emitted body bytes, complete body decoding, source
+`run_body`, six Wasm control transitions, and returned-value relation under
+explicit read, type, local-relation, and write premises. This conditional
+source/body/control result is not yet composed with whole-module execution,
+and does not generalize to other compiler-produced modules.
 
 [`proofs/Composition.antt`](proofs/Composition.antt) proves a whole-body
 simulation for any finite sequence of copy assignments followed by a local

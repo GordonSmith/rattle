@@ -414,6 +414,15 @@ wrapping-sub-assignment-return-code destination left right =
             (sequence-cons (basic (local-set destination))
               (sequence-cons (basic (local-get destination)) sequence-end)))))
 
+abbrev pub wrapping-mul-assignment-return-code : (destination left right : ℕ) → Code
+wrapping-mul-assignment-return-code destination left right =
+    one-i32-local-code
+      (sequence-cons (basic (local-get left))
+        (sequence-cons (basic (local-get right))
+          (sequence-cons (basic (i32-binary mul-op))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end)))))
+
 pub finish-code : TypeStack → Check DecodedSequence → Check Code
 finish-code locals (accepted (decoded-sequence body end-byte [])) =
     accepted (function-code locals body)
@@ -789,6 +798,17 @@ unfolding decode-step then-read prepend-instruction
 decode-step-i32-sub recur rest body ending after body-decoded =
     rw (decodes-i32-sub recur rest, body-decoded) refl
 
+pub decode-step-i32-mul : (recur : SequenceDecoder) (rest : List ℕ)
+    (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
+    → recur false rest ≡ accepted (decoded-sequence body ending after)
+    → decode-step recur false (108 ∷ rest)
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (i32-binary mul-op)) body) ending after)
+unfolding decode-step then-read prepend-instruction
+decode-step-i32-mul recur rest body ending after body-decoded =
+    rw (decodes-i32-mul recur rest, body-decoded) refl
+
 pub decodes-wrapping-i32-add-assignment-return : (left right : ℕ)
     → left < 128
     → right < 128
@@ -919,6 +939,74 @@ decodes-wrapping-i32-sub-assignment-return
             (sequence-cons (basic (local-get destination)) sequence-end))))
       end-byte [] left-small get-right) refl
 
+pub decodes-wrapping-i32-mul-assignment-return : (destination left right : ℕ)
+    → destination < 128
+    → left < 128
+    → right < 128
+    → decode-sequence 11 false
+        [ 32, left, 32, right, 108, 33, destination, 32, destination, 11 ]
+      ≡ accepted (decoded-sequence
+          (sequence-cons (basic (local-get left))
+            (sequence-cons (basic (local-get right))
+              (sequence-cons (basic (i32-binary mul-op))
+                (sequence-cons (basic (local-set destination))
+                  (sequence-cons (basic (local-get destination)) sequence-end)))))
+          end-byte [])
+unfolding decode-sequence decode-step
+decodes-wrapping-i32-mul-assignment-return
+    destination left right destination-small left-small right-small =
+    let ended : decode-sequence 6 false [ 11 ] ≡
+          accepted (decoded-sequence sequence-end end-byte []) =
+          decodes-end-byte-with-fuel 5 in
+    let returned-local : decode-sequence 7 false [ 32, destination, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (local-get destination)) sequence-end) end-byte []) =
+          rw (decode-step-local-get (decode-sequence 6) destination [ 11 ]
+            sequence-end end-byte [] destination-small ended) refl in
+    let set-assignment :
+        decode-sequence 8 false [ 33, destination, 32, destination, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))
+            end-byte []) =
+          rw (decode-step-local-set (decode-sequence 7) destination
+            [ 32, destination, 11 ]
+            (sequence-cons (basic (local-get destination)) sequence-end) end-byte []
+            destination-small returned-local) refl in
+    let mul-assignment : decode-sequence 9 false
+          [ 108, 33, destination, 32, destination, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (i32-binary mul-op))
+              (sequence-cons (basic (local-set destination))
+                (sequence-cons (basic (local-get destination)) sequence-end)))
+            end-byte []) =
+          rw (decode-step-i32-mul (decode-sequence 8)
+            [ 33, destination, 32, destination, 11 ]
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))
+            end-byte [] set-assignment) refl in
+    let get-right : decode-sequence 10 false
+          [ 32, right, 108, 33, destination, 32, destination, 11 ] ≡
+          accepted (decoded-sequence
+            (sequence-cons (basic (local-get right))
+              (sequence-cons (basic (i32-binary mul-op))
+                (sequence-cons (basic (local-set destination))
+                  (sequence-cons (basic (local-get destination)) sequence-end))))
+            end-byte []) =
+      rw (decode-step-local-get (decode-sequence 9) right
+        [ 108, 33, destination, 32, destination, 11 ]
+        (sequence-cons (basic (i32-binary mul-op))
+          (sequence-cons (basic (local-set destination))
+            (sequence-cons (basic (local-get destination)) sequence-end)))
+        end-byte [] right-small mul-assignment) refl in
+    rw (decode-step-local-get (decode-sequence 10) left
+      [ 32, right, 108, 33, destination, 32, destination, 11 ]
+      (sequence-cons (basic (local-get right))
+        (sequence-cons (basic (i32-binary mul-op))
+          (sequence-cons (basic (local-set destination))
+            (sequence-cons (basic (local-get destination)) sequence-end))))
+      end-byte [] left-small get-right) refl
+
 pub decodes-wrapping-i32-add-assignment-return-code : (left right : ℕ)
     → left < 128
     → right < 128
@@ -956,6 +1044,27 @@ decodes-wrapping-i32-sub-assignment-return-code
             (sequence-cons (basic (local-set destination))
               (sequence-cons (basic (local-get destination)) sequence-end)))))
       (decodes-wrapping-i32-sub-assignment-return
+        destination left right destination-small left-small right-small)
+
+pub decodes-wrapping-i32-mul-assignment-return-code :
+    (destination left right : ℕ)
+    → destination < 128
+    → left < 128
+    → right < 128
+    → decode-code
+        [ 1, 1, 127, 32, left, 32, right, 108, 33, destination, 32, destination, 11 ]
+      ≡ accepted (wrapping-mul-assignment-return-code destination left right)
+unfolding wrapping-mul-assignment-return-code decode-sequence byte-count decode-step
+decodes-wrapping-i32-mul-assignment-return-code
+    destination left right destination-small left-small right-small =
+    decodes-code-one-i32-local
+      [ 32, left, 32, right, 108, 33, destination, 32, destination, 11 ]
+      (sequence-cons (basic (local-get left))
+        (sequence-cons (basic (local-get right))
+          (sequence-cons (basic (i32-binary mul-op))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end)))))
+      (decodes-wrapping-i32-mul-assignment-return
         destination left right destination-small left-small right-small)
 
 abbrev pub i32-constant-return-code : ℕ → Code
