@@ -6,13 +6,15 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 from std.HLevel use Σ_prop_path
 from WasmModel.Control use
-    CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult, ResultType,
-    apply-control-branch, basic, block, branch, branch-if, branch-if-result, call-function,
-    call-signature, choose-if-body, control-finished, control-next, control-returned,
-    control-state, control-step, control-stuck, control-trap, i32-result, i64-result,
-    lift-control-step, no-result, resolve-control-branch, return-control, reverse-types-into,
-    sequence-cons, sequence-end, unreachable-control, validate-control-function,
-    validate-control-function-with-calls
+    CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult,
+    CopyLocalTypes, ResultType,
+    apply-control-branch, basic, block, branch, branch-if, branch-if-result,
+    call-assignment-return-code, call-function, call-signature, choose-if-body,
+    control-finished, control-next, control-returned, copy-code,
+    copy-code-validates, control-state, control-step, control-stuck, control-trap, i32-result,
+    i64-result, lift-control-step, no-result, resolve-control-branch, return-control,
+    reverse-types-into, sequence-cons, sequence-end, unreachable-control,
+    validate-control-function, validate-control-function-with-calls
 from WasmModel.Machine use
     Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, eval-state-step, eval-step,
     i32-binary, i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get, local-get-reads-first-local,
@@ -159,6 +161,26 @@ pub validate-module : WasmModule → Check WasmModule
 validate-module (wasm-module types functions exports) =
     finish-module-validation (validate-module-checks types functions exports)
       (wasm-module types functions exports)
+
+abbrev pub copy-code-module : List (ℕ × ℕ) → ℕ → WasmModule
+copy-code-module copies result =
+    wasm-module [ function-type [ i32-ty, i32-ty ] i32-result ]
+      [ function-declaration 0 [ i32-ty ] (copy-code copies result) ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+pub copy-code-module-validates :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → CopyLocalTypes [ i32-ty, i32-ty, i32-ty ] copies result
+    → validate-module (copy-code-module copies result)
+        ≡ accepted (copy-code-module copies result)
+unfolding validate-module finish-module-validation validate-module-functions
+    validate-module-checks function-call-signatures resolve-call-signature validate-functions
+    bind-check validate-function-with-calls validate-resolved-function function-type-at
+    copy-code-module validate-module-exports function-exports-valid has-function function-at
+    valid-export-name-bytes export-name-absent
+copy-code-module-validates copies result local-types =
+  rw (copy-code-validates [ call-signature [ i32-ty, i32-ty ] i32-result ]
+    [ i32-ty, i32-ty, i32-ty ] copies result local-types) refl
 
 pub default-value : ValueType → Value
 default-value i32-ty = i32-val (normalize w32 0)
@@ -487,10 +509,7 @@ emitted-direct-call-module value =
     wasm-module [ function-type [] i32-result, function-type [] i32-result ]
       [ function-declaration 0 []
           (sequence-cons (basic (push-i32 (normalize w32 value))) sequence-end),
-        function-declaration 1 [ i32-ty ] (
-          sequence-cons (call-function 0) (
-            sequence-cons (basic (local-set 0))
-              (sequence-cons (basic (local-get 0)) sequence-end))) ]
+        function-declaration 1 [ i32-ty ] call-assignment-return-code ]
       [ function-export [ 109, 97, 105, 110 ] 1 ]
 
 pub emitted-direct-call-module-validates : (value : ℕ)

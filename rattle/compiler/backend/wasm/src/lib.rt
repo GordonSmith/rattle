@@ -13,6 +13,7 @@ use mir::{
 
 ghost { from Rattle.mir.specs.Internal.Parser use Bytes, Reads };
 ghost { from native.List use get_elem? };
+ghost { from std.List use List };
 ghost { from RattleIntegers.Integer use floor_div, modulo, negsuc };
 ghost { from RattleGenerated.Logic use natural };
 ghost { from Rattle.core.specs.Numbers.Int use signed };
@@ -23,17 +24,42 @@ ghost {
         function-payload as function_payload, module-bytes as module_bytes_of,
         section-bytes as section_bytes, type-payload as type_payload, u32-bytes as u32_bytes
 };
-ghost { from WasmModel.Decode use Code, all-bytes as all_bytes, decode-module as decode_module };
+ghost {
+    from WasmModel.Decode use
+        Code, all-bytes as all_bytes, decode-module as decode_module,
+        decode-code as decode_code,
+        one-i32-local-code as one_i32_local_code,
+        wrapping-add-assignment-return-code as wrapping_add_assignment_return_code,
+        i32-constant-return-code as i32_constant_return_code
+};
 ghost { from WasmModel.Machine use accepted };
+ghost { use WasmModel.Module };
+ghost {
+    from WasmModel.Module use
+        copy-code-module as copy_code_module, validate-module as validate_module,
+        emitted-direct-call-module as emitted_direct_call_module,
+        emitted-direct-call-module-validates as emitted_direct_call_module_validates,
+        emitted-direct-call-start-state as emitted_direct_call_start_state,
+        run-execution-steps as run_execution_steps
+};
+ghost { use WasmModel.Scalar };
+ghost { from WasmModel.Scalar use normalize, w32 };
 ghost {
     from WasmModel.Decode use
         SequenceDecoder, decode-instruction as decode_instruction, decoded
 };
-ghost { from WasmModel.Control use basic };
+ghost {
+    from WasmModel.Decode use
+        decodes-wrapping-i32-mul-assignment as decodes_wrapping_i32_mul_assignment
+};
+ghost {
+    from WasmModel.Control use basic, call-assignment-return-code as call_assignment_return_code
+};
 ghost { use WasmModel.Machine };
 ghost {
     from WasmModel.Writer use
         bodies-decode as bodies_decode,
+        decodes-direct-call-fixture as decodes_direct_call_fixture,
         decodes-assignment-return-module-bytes as decodes_assignment_return_module_bytes,
         decodes-two-parameter-sub-assignment-return-literal-bytes
             as decodes_two_parameter_sub_assignment_return_literal_bytes,
@@ -49,6 +75,11 @@ ghost {
     from Rattle.wasm.specs.Definitions use
         export-names as export_names, layout-counts as layout_counts,
         parameter-counts as parameter_counts
+};
+ghost {
+    from Rattle.wasm.specs.CopyBody use
+        CopyIndicesBelow, CopyStatements, copy-code as copy_code,
+        copy-instructions as copy_instructions
 };
 ghost {
     from Rattle.mir.types use
@@ -410,6 +441,101 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             call-rest []
         → result ≡ Ok (direct_call_bytes bits)
     }
+    ensures direct_call_decodes {
+        (bits : ℕ)
+        → bits < 64
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → result ≡ Ok (direct_call_bytes bits)
+          × (decode_module (direct_call_bytes bits)
+            ≡ accepted (emitted_direct_call_module bits))
+          × (validate_module (emitted_direct_call_module bits)
+            ≡ accepted (emitted_direct_call_module bits))
+          × (run_execution_steps 6 (emitted_direct_call_module bits)
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                [ Machine.i32-val (normalize w32 bits) ])
+    }
+    ensures direct_call_one_byte_negative_decodes {
+        (byte : ℕ)
+        → 64 ≤ byte
+        → byte < 128
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967168 + byte)))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (decode_module (direct_call_bytes byte)
+            ≡ accepted (emitted_direct_call_module (4294967168 + byte)))
+          × (validate_module (emitted_direct_call_module (4294967168 + byte))
+            ≡ accepted (emitted_direct_call_module (4294967168 + byte)))
+          × (run_execution_steps 6 (emitted_direct_call_module (4294967168 + byte))
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                [ Machine.i32-val (normalize w32 (4294967168 + byte)) ])
+    }
     ensures direct_call_negative_one {
         (first : _)
         → (second : _)
@@ -661,6 +787,34 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
         → result ≡ Ok bytes
         → decode_module bytes ≡ accepted wrapping_sub_two_parameters_module
     }
+    ensures copy_sequence_assignment_return_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → (copies : List (ℕ × ℕ))
+        → CopyIndicesBelow copies
+        → (return_local : ℕ)
+        → return_local < 3
+        → only.function.now.body.count ≡ length copies + 1
+        → CopyStatements copies return_local only.function.now.body.bytes
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (decode_module bytes
+            ≡ accepted
+                (written_module [ 2 ] [ Some [ 109, 97, 105, 110 ] ]
+                    [ one_i32_local_code (copy_code copies return_local) ]))
+          × (validate_module (copy_code_module copies return_local)
+            ≡ accepted (copy_code_module copies return_local))
+    }
 {
     if definitions.is_empty() {
         return Err(Error::UnsupportedMir);
@@ -821,6 +975,33 @@ fn emit_function_body(
         → definition.function.now.result ≡ Ty_.Int IntTy_.I32
         → bytes ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
     }
+    ensures direct_call_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → length definitions.now < 128
+        → (id : ℕ)
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → definition.function.now.parameters ≡ []
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → (bytes ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ])
+          × (decode_code bytes
+            ≡ accepted (one_i32_local_code call_assignment_return_code))
+    }
     ensures wrapping_i32_add_assignment {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -846,6 +1027,34 @@ fn emit_function_body(
         → bytes ≡ [
             1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B
         ]
+    }
+    ensures wrapping_i32_add_assignment_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (left right : ℕ)
+        → left < 128
+        → right < 128
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+                (Rvalue_.Binary
+                    (BinaryOp_.Add Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy left) (Operand_.Copy right)))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B
+        ])
+          × (decode_code bytes
+            ≡ accepted (wrapping_add_assignment_return_code left right))
     }
     ensures wrapping_i32_add_assignment_success {
         variable_count ≡ 1
@@ -923,6 +1132,42 @@ fn emit_function_body(
             0x20, destination, 0x0B
         ]
     }
+    ensures copy_sequence_assignment_return {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 3
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → (copies : List (ℕ × ℕ))
+        → CopyIndicesBelow copies
+        → (return_local : ℕ)
+        → return_local < 3
+        → function.now.body.count ≡ length copies + 1
+        → CopyStatements copies return_local function.now.body.bytes
+        → bytes ≡ [ 1, 1, 0x7F ] ++ copy_instructions copies ++
+            [ 0x20, return_local, 0x0B ]
+    }
+    ensures copy_sequence_assignment_return_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 3
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → (copies : List (ℕ × ℕ))
+        → CopyIndicesBelow copies
+        → (return_local : ℕ)
+        → return_local < 3
+        → function.now.body.count ≡ length copies + 1
+        → CopyStatements copies return_local function.now.body.bytes
+        → (bytes ≡ [ 1, 1, 0x7F ] ++ copy_instructions copies ++
+            [ 0x20, return_local, 0x0B ])
+        × (decode_code bytes
+            ≡ accepted (one_i32_local_code (copy_code copies return_local)))
+    }
     ensures constant {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -936,6 +1181,39 @@ fn emit_function_body(
             (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
             function.now.body.bytes []
         → bytes ≡ [ 0, 0x41, bits, 0x0B ]
+    }
+    ensures constant_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (bits : ℕ)
+        → bits < 64
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            function.now.body.bytes []
+        → (bytes ≡ [ 0, 0x41, bits, 0x0B ])
+          × (decode_code bytes ≡ accepted (i32_constant_return_code bits))
+    }
+    ensures constant_one_byte_negative_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (byte : ℕ)
+        → 64 ≤ byte
+        → byte < 128
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967168 + byte)))
+            function.now.body.bytes []
+        → (bytes ≡ [ 0, 0x41, byte, 0x0B ])
+          × (decode_code bytes
+            ≡ accepted (i32_constant_return_code (4294967168 + byte)))
     }
     ensures constant_success {
         variable_count ≡ 0
@@ -1201,6 +1479,39 @@ fn emit_assignment(
         → code.new ≡ code.old ++ [
             0x20, left, 0x20, right, 0x6C, 0x21, local
         ]
+    }
+    ensures two_i32_parameter_mul_decodes {
+        function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 3
+        → (left right : ℕ)
+        → local < 3
+        → left < 3
+        → right < 3
+        → rvalue ≡ Rvalue_.Binary
+            (BinaryOp_.Mul Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+            (Operand_.Copy left) (Operand_.Copy right)
+        → result ≡ Ok tt
+        → (rest : List ℕ)
+        → (recur : SequenceDecoder)
+        → left < 128
+        → right < 128
+        → local < 128
+        → (code.new ≡ code.old ++ [
+            0x20, left, 0x20, right, 0x6C, 0x21, local
+        ])
+          × (decode_instruction recur 32
+              (left ∷ 32 ∷ right ∷ 108 ∷ 33 ∷ local ∷ rest)
+              ≡ accepted (decoded (basic (Machine.local-get left))
+                  (32 ∷ right ∷ 108 ∷ 33 ∷ local ∷ rest)))
+          × (decode_instruction recur 32 (right ∷ 108 ∷ 33 ∷ local ∷ rest)
+              ≡ accepted (decoded (basic (Machine.local-get right))
+                  (108 ∷ 33 ∷ local ∷ rest)))
+          × (decode_instruction recur 108 (33 ∷ local ∷ rest)
+              ≡ accepted (decoded (basic (Machine.i32-binary Scalar.mul-op))
+                  (33 ∷ local ∷ rest)))
+          × (decode_instruction recur 33 (local ∷ rest)
+              ≡ accepted (decoded (basic (Machine.local-set local)) rest))
     }
     ensures two_i32_parameter_copy_decodes {
         function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
@@ -2578,6 +2889,31 @@ fn module_bytes(
             1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x6B, 0x21, 2, 0x20, 2, 0x0B
         ]
     }
+    ensures copy_sequence_assignment_return_decodes {
+        (only : _)
+        → function_count ≡ 1
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        → layouts.now ≡ [ (2, 1, 3) ]
+        → (copies : List (ℕ × ℕ))
+        → CopyIndicesBelow copies
+        → (return_local : ℕ)
+        → return_local < 3
+        → bodies.now ≡ [
+            [ 1, 1, 0x7F ] ++ copy_instructions copies ++
+                [ 0x20, return_local, 0x0B ]
+          ]
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → decode_module bytes
+            ≡ accepted
+                (written_module [ 2 ] [ Some [ 109, 97, 105, 110 ] ]
+                    [ one_i32_local_code (copy_code copies return_local) ])
+    }
     ensures direct_call_negative_one {
         (first : _)
         → (second : _)
@@ -3088,6 +3424,37 @@ mod tests {
                 0x7F, 0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x07, 0x08, 0x01, 0x04, b'c', b'o',
                 b'p', b'y', 0x00, 0x00, 0x0A, 0x0C, 0x01, 0x0A, 0x01, 0x01, 0x7F, 0x20, 0x00,
                 0x21, 0x01, 0x20, 0x01, 0x0B
+            ]
+        );
+    }
+
+    #[test]
+    fn compiles_multiple_copy_assignments_before_return() {
+        let ty = Ty::Int(IntTy::I32);
+        let parameters = [ty, ty];
+        let variables = [ty];
+        let mut body = BodyBuf::new();
+        body.push(&Statement::Assign(
+            2,
+            Rvalue::Operand(Operand::Copy(0)),
+        ));
+        body.push(&Statement::Assign(
+            0,
+            Rvalue::Operand(Operand::Copy(1)),
+        ));
+        body.push(&Statement::Assign(
+            1,
+            Rvalue::Operand(Operand::Copy(2)),
+        ));
+        body.push(&Statement::Return(Operand::Copy(1)));
+        let function = function(&parameters, &variables, &body);
+        let bytes = compile("copy", &function).unwrap();
+
+        assert_eq!(
+            &bytes[bytes.len() - 18..],
+            [
+                1, 1, 0x7F, 0x20, 0, 0x21, 2, 0x20, 1, 0x21, 0, 0x20, 2, 0x21, 1,
+                0x20, 1, 0x0B
             ]
         );
     }

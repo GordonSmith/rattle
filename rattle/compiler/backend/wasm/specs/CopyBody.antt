@@ -1,0 +1,105 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use ⊤, inl, inr, ◌⊎◌
+from WasmModel.Control use ControlSequence, copy-code as model-copy-code
+from WasmModel.Decode use
+    byte-count, byte-count-append, byte-count-empty, byte-count-three, byte-count-four
+from std.Path use refl, ◌≡◌
+from Rattle.mir.specs.Internal.Parser use Bytes, Reads
+use Rattle.mir.specs.Internal.Grammar
+from Rattle.mir.types use
+    body-Statement as Statement_, rvalue-Operand as Operand_, rvalue-Rvalue as Rvalue_
+
+abbrev pub CopyStatements : List (ℕ × ℕ) → ℕ → Bytes → Type 0
+CopyStatements [] result bytes =
+    Reads Grammar.statement (Statement_.Return (Operand_.Copy result)) bytes []
+CopyStatements ((destination, source) ∷ rest) result bytes =
+    (after : Bytes) ×
+      Reads Grammar.statement
+        (Statement_.Assign destination (Rvalue_.Operand (Operand_.Copy source)))
+        bytes after
+      × CopyStatements rest result after
+
+abbrev pub CopyIndicesBelow : List (ℕ × ℕ) → Type 0
+CopyIndicesBelow [] = ⊤
+CopyIndicesBelow ((destination, source) ∷ rest) =
+    destination < 3 × source < 3 × CopyIndicesBelow rest
+
+abbrev pub CopyStatementView : ℕ → List (ℕ × ℕ) → Bytes → Type 0
+CopyStatementView result copies bytes =
+    (copies ≡ [] × Reads Grammar.statement
+      (Statement_.Return (Operand_.Copy result)) bytes [])
+    ⊎ ((destination : ℕ) × (source : ℕ) × (rest : List (ℕ × ℕ))
+      × (copies ≡ (destination, source) ∷ rest
+        × destination < 3 × source < 3 × CopyIndicesBelow rest
+        × (after : Bytes)
+        × Reads Grammar.statement
+            (Statement_.Assign destination
+              (Rvalue_.Operand (Operand_.Copy source)))
+            bytes after
+        × CopyStatements rest result after))
+
+pub copy-statements-view : (copies : List (ℕ × ℕ))
+    → CopyIndicesBelow copies
+    → (result : ℕ) (bytes : Bytes)
+    → CopyStatements copies result bytes
+    → CopyStatementView result copies bytes
+unfolding CopyStatements CopyIndicesBelow
+copy-statements-view [] _ result bytes reads = inl (refl, reads)
+copy-statements-view ((destination, source) ∷ rest)
+    (destination-small, source-small, indices-small) result bytes
+    (after, reads-assignment, reads-rest) =
+  inr (destination, source, rest,
+    (refl, destination-small, source-small, indices-small, after,
+      reads-assignment, reads-rest))
+
+abbrev pub copy-instructions : List (ℕ × ℕ) → Bytes
+copy-instructions [] = []
+copy-instructions ((destination, source) ∷ rest) =
+    [ 0x20, source, 0x21, destination ] ++ copy-instructions rest
+
+abbrev pub copy-code : List (ℕ × ℕ) → ℕ → ControlSequence
+copy-code = model-copy-code
+
+abbrev pub copy-decoder-fuel-plus : List (ℕ × ℕ) → ℕ → ℕ
+copy-decoder-fuel-plus [] padding = suc (suc padding)
+copy-decoder-fuel-plus (_ ∷ rest) padding =
+    suc (suc (copy-decoder-fuel-plus rest padding))
+
+abbrev pub copy-decoder-fuel : List (ℕ × ℕ) → ℕ
+copy-decoder-fuel copies = copy-decoder-fuel-plus copies zero
+
+pub copy-instructions-append : (first second : List (ℕ × ℕ))
+    → copy-instructions (first ++ second)
+        ≡ copy-instructions first ++ copy-instructions second
+unfolding copy-instructions
+copy-instructions-append [] _ = refl
+copy-instructions-append (_ ∷ rest) second =
+    rw (copy-instructions-append rest second, append_assoc) refl
+
+pub copy-decoder-fuel-plus-shift :
+    (copies : List (ℕ × ℕ)) (padding : ℕ)
+    → copy-decoder-fuel-plus copies (suc (suc padding))
+        ≡ suc (suc (copy-decoder-fuel-plus copies padding))
+unfolding copy-decoder-fuel-plus
+copy-decoder-fuel-plus-shift [] _ = refl
+copy-decoder-fuel-plus-shift (_ ∷ rest) padding =
+    rw (copy-decoder-fuel-plus-shift rest padding) refl
+
+pub copy-instructions-byte-fuel :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → suc (byte-count (copy-instructions copies ++ [ 0x20, result, 0x0B ]))
+        ≡ copy-decoder-fuel-plus copies (copy-decoder-fuel copies)
+unfolding copy-instructions copy-decoder-fuel copy-decoder-fuel-plus
+copy-instructions-byte-fuel [] result =
+    rw (byte-count-three 0x20 result 0x0B [], byte-count-empty) refl
+copy-instructions-byte-fuel ((destination, source) ∷ rest) result =
+    rw (append_assoc,
+      byte-count-four 0x20 source 0x21 destination
+        (copy-instructions rest ++ [ 0x20, result, 0x0B ]),
+      copy-decoder-fuel-plus-shift rest (copy-decoder-fuel rest),
+      copy-instructions-byte-fuel rest result) refl
+

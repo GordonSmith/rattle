@@ -64,6 +64,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 - To learn AnTT, read [the primer](antt/docs/primer.md).
 - To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
 - To run binaries on the x86 processor model, follow [its build instructions](x86-model/README.md#building) and look at [the demo applications](x86-model/x86-examples/README.md).
+- To run the experimental Wasm model's official reference tests, follow the [persistent OCaml toolchain setup](wasm-model/README.md#reference-interpreter) and [test commands](wasm-model/TESTS.md#official-reference-interpreter).
 
 ## Security considerations
 

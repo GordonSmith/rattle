@@ -43,9 +43,11 @@ implemented, not that the full compiler-correctness goal is proved.
    V8 and `wasm-interp`. Each of 20 mutations of the new clauses fails at least
    one theorem. `run-export` validates a module, starts an export and runs it
    for a bounded number of steps; it is `unfoldable pub`, so other libraries
-   compute whole runs by `refl`. The pinned OCaml reference interpreter is
-   still not run: its README requires OCaml 4.12+, dune and Menhir, and this
-   environment has no `ocaml` or `dune` executable. Instead,
+   compute whole runs by `refl`. The pinned OCaml reference interpreter now
+   builds with system-installed OCaml 5.4.0, Dune 3.20.2 and Menhir 20250912.
+   Its integer unit tests and 31 official suites pass, including text/binary
+   round trips; [setup and rerun instructions](wasm-model/README.md#reference-interpreter)
+   no longer require a temporary toolchain. Separately,
    `wasm-model/official.mjs` runs official `.wast` assertions in the model,
    through wabt's `wast2json` and the unproved `emit/model.mjs`, and checks
    `model.mjs`'s decoding with the model's decoder. On 30 integer, control,
@@ -194,7 +196,17 @@ implemented, not that the full compiler-correctness goal is proved.
    contract proves that the decoder reads its output as the module of its
    definitions' types and export names and the codes that its bodies decode
    as. No theorem yet says that those bodies decode, as code that does what
-   their MIR does (TODO 4).
+   their MIR does. TODO 4 now has a proved arbitrary-list slice for copy
+   assignments followed by a local return: the emitter's exact bytes, complete
+   function-body decoding as model code, the parsed MIR body's source meaning,
+   and its conditional local-state simulation are composed under explicit
+   bounds and source-definedness premises. For the fixed two-definition
+   direct-call shape, `compile_module` also has a negative-immediate clause
+   that separately proves exact output bytes and that those bytes decode,
+   validate, and execute as the expected model module for every one-byte
+   negative i32 constant. This does not yet establish
+   `bodies_decode` for every supported emitted body or whole-module
+   preservation.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits. The
@@ -472,27 +484,63 @@ implemented, not that the full compiler-correctness goal is proved.
    emitted `local.get` and `local.set` instructions separately, and the proof
    uses the existing copy-operand byte contract. Changing the claimed decoded
    `local.get` to `local.set` is rejected by the proof gate. This matches each
-   copy step in `copy-code`, but does not yet prove byte accumulation for an
-   arbitrary list or decoding of the complete emitted body.
-   An attempted arbitrary-list `emit_function_body` contract is not established:
-   its first proof trial requires a new eighth `loop-statements` invariant
-   component (the current preservation proof supplies seven), and introduces
-   separate success/error postcondition obligations across every statement
-   variant and emitter error branch. No proof was accepted for that trial; the
-   verified per-assignment byte/decoder contracts above are retained as the
-   current boundary.
+   copy step in `copy-code`. The arbitrary-list extension is now established
+   for this copy-only shape: `emit_function_body` proves exact output bytes
+   for any finite list followed by a local return and proves that the complete
+   local-declaration-plus-instructions body decodes as the modeled
+   `function-code`. `copy-statements-body-of` identifies the parsed MIR body
+   with the source `copy-body`; the composed `copy-sequence-preserves` theorem
+   combines that identity and complete body decoder result with the existing
+   source-to-control-step simulation. A model theorem also validates this
+   arbitrary copy-code and its corresponding one-function module when every
+   referenced local has i32 type, and the composition derives that premise
+   from its checked three-local index bounds. A copy-sequence specialization
+   of `compile_module` now proves that the serialized compiler bytes decode to
+   this one-function model module and that this model module validates; it
+   does not cover arbitrary compiler output. `compiled-copy-sequence-preserves`
+   composes that output-decoding guarantee with the body-level source/model
+   simulation and validity proofs.
+   The initial attempt at the emitter contract did fail: it needed an eighth
+   loop-invariant component and exposed separate success/error obligations.
+   The invariant and proof were subsequently completed without weakening
+   contracts or proof gates.
    **Remaining in TODO 4:** `compile_module.general` still requires the
-   `bodies_decode` premise. There is no theorem yet that every supported
-   successful `emit_function_body` result decodes as code preserving its MIR
-   body, nor a general control-stack/call-state simulation with which to
-   compose that result. `initial-parameters-related` does cover arbitrary
-   represented parameter lists and zero-initialized extra locals, but deriving
-   those representations from arbitrary well-typed calls remains open.
-   The subtraction and addition
-   assignment/return fixtures do not discharge this general obligation;
-   multiplication and other supported forms still need end-to-end compiler/
-   model composition as well.
-   This extension is not a general compiler-correctness theorem.
+   `bodies_decode` premise for the general supported-body case. The new
+   `decode-code` theorem, model-module validator, and compiler-byte decoding
+   and validity specialization close those obligations for the copy-only
+   function shape. A separate `direct_call_decodes` contract proves that the
+   narrow direct-call emitter output decodes as the corresponding model code.
+   The one-byte-negative direct-call compiler clause separately proves exact
+   bytes, decoding, validation, and six-step execution of the expected model
+   module across the whole negative immediate range.
+   The copied-local wrapping-addition body now also has a `decode_code`
+   postcondition for arbitrary one-byte local indices, composed from the
+   emitter's exact-byte theorem and the model's instruction decoder. A
+   standalone model theorem also decodes the complete one-local body bytes for
+   copied-local wrapping subtraction followed by return, with local indices
+   below 128; the fixed two-parameter compiler fixture is connected to its
+   validated, executing model module. Multiplication assignment emission now
+   pairs its exact appended bytes with checked decoding of each emitted
+   instruction; source-state simulation remains conditional on reads, types
+   and a successful local write. A
+   one-byte nonnegative and negative i32 constant returns now have body-level
+   decoder guarantees, with the decoded code parameterized by the corresponding
+   constant. No theorem yet discharges the decoding premise for every
+   supported `emit_function_body` result or connects arbitrary
+   `compile_module` bytes to a valid decoded model module. General
+   control-stack/call-state simulation remains open: `Control.control-step`
+   returns `control-stuck` for `call-function`, while `Module.execution-step`
+   resolves calls against a module function table and maintains `CallFrame`s.
+   The existing `ControlRuns` relation therefore cannot cover direct calls;
+   bridging it requires a module-aware execution relation and a source-call
+   effect relation, neither of which is established here.
+   `initial-parameters-related` covers arbitrary represented parameter lists
+   and zero-initialized extra locals, but deriving those representations from
+   arbitrary well-typed calls remains open. Addition, subtraction and
+   multiplication fixtures and the copy-only list theorem do not discharge
+   these broader obligations; other supported forms still need end-to-end
+   compiler/model composition. This extension is not a general
+   compiler-correctness theorem.
 5. **Done for the experimental scalar profile — integrate a compiler target.**
    Add CLI and Bazel target selection,
    route builds to Wasm emission, and preserve native defaults. A previous CLI
@@ -594,10 +642,12 @@ implemented, not that the full compiler-correctness goal is proved.
    the test fails without it. That those bytes are the emitted module's, which
    `model.mjs` copies, is unchecked, and the theorems say only what the model
    does on these calls. The OCaml
-   reference interpreter now also passes: a temporary, user-local extraction
-   of OCaml 5.4.0, dune 3.20.2 and Menhir 20250912 builds the pinned interpreter
-   without modifying system packages or the reference checkout. Its integer
-   unit tests and the 30 documented official suites plus `br_if.wast` pass,
+   reference interpreter now also passes: OCaml 5.4.0, Dune 3.20.2 and Menhir
+   20250912 are installed persistently from Ubuntu packages, together with
+   `libmenhir-ocaml-dev`, replacing the earlier temporary extraction.
+   They build the pinned interpreter without source changes. Its integer
+   unit tests and the 30 documented official suites plus `br_if.wast` were
+   rerun successfully with the system toolchain,
    including text/binary round trips. `scalars_wasm_test` now optionally takes
    `WASM_REFERENCE` and passes all 44 native-derived assertions on the actual
    emitted bytes in that interpreter too. The mandatory test also checks
@@ -613,6 +663,11 @@ implemented, not that the full compiler-correctness goal is proved.
 
 ### Latest autonomous validation
 
+- The persistent reference-interpreter toolchain builds with
+  `make -C wasm-model/spec/interpreter`; its integer unit tests and all 31
+  suites listed in [TESTS.md](wasm-model/TESTS.md#official-reference-interpreter)
+  pass. The full upstream Core suite remains available for future runs; it
+  was not part of this environment verification.
 - An earlier uncached batch of 14 targeted theorem/runtime tests passed. They
   include all seven
   repaired compiler packages, both native runtime tests, x86 assembly, both
@@ -628,8 +683,8 @@ implemented, not that the full compiler-correctness goal is proved.
   modules rejected, and 172 decoded/455 decoder-rejected modules. Unsupported
   cases remain counted rather than represented as passing assertions.
 - The missing native/JNI example remains a TODO 6 checkout blocker. The
-  reference-interpreter dependency blocker was subsequently resolved with
-  temporary local tools, as recorded below.
+  reference-interpreter dependency blocker is resolved with persistent Ubuntu
+  packages; the former temporary local toolchain is no longer needed.
 - TODO 7 is deferred by the user's explicit no-push/no-publish/no-merge
   instruction. No remote publication or parent submodule-pin update was made.
 - The assignment-then-return extension described under TODO 4 is retained:
@@ -660,11 +715,27 @@ implemented, not that the full compiler-correctness goal is proved.
   `x64_assemble_test`. The scalar test includes the main CLI, all ten CLI
   rejection cases and the official reference interpreter. Thirty-one
   official reference suites plus integer unit tests pass separately.
-- The assignment-level emitter-to-copy-code bridge is now proved, including
-  decoding its `local.get`/`local.set` bytes. TODO 4 still needs arbitrary-list
-  byte accumulation, general supported-body decoding/validation and
-  control/call refinement. The arbitrary-list contract trial was rejected by
-  the `.dev` proof gate and is documented above; it is not counted as complete.
+- The emitter-to-copy-code bridge now covers arbitrary finite copy-assignment
+  lists followed by a local return in the two-i32-parameter/one-i32-local
+  layout. The proof-gated contract establishes exact bytes; the AnTT decoder
+  reads the complete body as `function-code` containing `copy-code`; a
+  parser-denotation lemma identifies the MIR body with `copy-body`; and
+  `copy-sequence-preserves` composes that relation with conditional
+  local-state simulation and model control-code/one-function-module
+  validation. A runtime fixture checks three sequential copies. Decoding every
+  supported body, connecting general compiler module bytes to model modules,
+  and general control/call refinement remain open. The final proof-gated
+  `//compiler/backend/wasm:wasm` and
+  `//compiler/backend/wasm/model:model` builds pass, as do uncached
+  `//compiler/backend/wasm:wasm_run` and
+  `//compiler/backend/wasm/model:model_test`. `git diff --check` and
+  `git diff --cached --check` pass.
+  The one-byte-negative direct-call output/model composition and the
+  subtraction body decoder also pass their focused proof checks. The focused
+  `wasm.dev -- --only emit_assignment` and
+  `wasm.dev -- --only compile_module` trials pass.
+  The earlier rejected arbitrary-list trial was subsequently repaired; it is
+  not the current boundary.
   TODO 6's `examples/math:libarith.so` package remains absent; no JNI result is
   claimed. TODO 7 remains deferred: nothing was pushed, published or merged.
 
@@ -873,11 +944,12 @@ precondition, signed and unsigned division/comparison, bitwise operations,
 shifts, one same-width signedness conversion, boolean results, direct calls,
 branches, loops and nested exits. It explicitly rejects u8, u64 and unit-return
 functions. Saturating casts, a broader conversion matrix, narrow-width
-normalization, module validity beyond the independent engine's validator, and a
-pinned Core 3.0 reference-interpreter run remain open. Official `.wast`
-assertions run in the AnTT model instead, through an unproved translator whose
-decoding the model's decoder checks; the present results are not a complete
-supported-profile verification.
+normalization and general module-validity proofs remain open. The pinned
+Core 3.0 reference interpreter has also passed the 44 native-derived calls,
+and its integer unit tests and 31 official suites pass with the persistent
+Ubuntu toolchain. Official `.wast` assertions run separately in the AnTT model,
+through an unproved translator whose decoding the model's decoder checks;
+the present results are not a complete supported-profile verification.
 
 ## Deferred expansion
 

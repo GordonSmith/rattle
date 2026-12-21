@@ -1,5 +1,5 @@
 from RattleGenerated.Prelude use
-  ThisTarget, Some, None, inl, inr, [], length, ℕ, ℤ, pos, ⊤, ◌<◌, ◌≤◌, ◌+◌, ◌/◌, ◌%◌, ◌≡◌,
+  ThisTarget, Some, None, List, inl, inr, [], length, ℕ, ℤ, pos, ⊤, ◌<◌, ◌≤◌, ◌+◌, ◌/◌, ◌%◌, ◌≡◌,
   ◌++◌, ◌≢◌, ◌∷◌, ◌⊎◌, ◌≥ℤ◌, ◌<ℤ◌
 mod invariants ⦃this_target : ThisTarget⦄ where
 
@@ -21,6 +21,8 @@ from RattleIntegers.Integer use floor_div, modulo, negsuc
 from backend.ModuleBytes use
   code-entries, export-count, export-entries, index-entries, type-entries, u32-bytes
 from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-counts
+from Rattle.wasm.specs.CopyBody use
+  CopyIndicesBelow, CopyStatements, copy-instructions as copy_instructions
 from WasmModel.Writer use names-utf8
 from Rattle.core.specs.Traits.Iterator use YieldsFirstRef
 
@@ -594,7 +596,32 @@ compile_module = record {
       ⊎ (now.definition-iterator.left ≡ []
           × now.definition-iterator.right ≡ []
           × now.function_bodies ≡ [
-              [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x6B, 0x21, 2, 0x20, 2, 0x0B ] ])));
+              [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x6B, 0x21, 2, 0x20, 2, 0x0B ] ])))
+    × ((only : _)
+    → length now.args.definitions.now ≡ 1
+    → get_elem? now.args.definitions.now 0 ≡ Some only
+    → only.function.now.generics.parameter_count ≡ 0
+    → only.function.now.generics.terms ≡ []
+    → only.function.now.result ≡ Ty_.Int IntTy_.I32
+    → only.function.now.entry ≡ Entry_variants_.Start
+    → only.function.now.parameters ≡ [
+        Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+      ]
+    → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → (copies : List (ℕ × ℕ))
+    → CopyIndicesBelow copies
+    → (return_local : ℕ)
+    → return_local < 3
+    → only.function.now.body.count ≡ length copies + 1
+    → CopyStatements copies return_local only.function.now.body.bytes
+    → ((now.definition-iterator.left ≡ [ only ]
+          × now.definition-iterator.right ≡ [ (2, 1, 3) ]
+          × now.function_bodies ≡ [])
+      ⊎ (now.definition-iterator.left ≡ []
+        × now.definition-iterator.right ≡ []
+        × now.function_bodies ≡ [
+            [ 1, 1, 0x7F ] ++ copy_instructions copies ++
+              [ 0x20, return_local, 0x0B ] ])));
 }
 
 abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}
@@ -838,6 +865,26 @@ emit_function_body = record {
             × Reads Grammar.statement
                 (Statement_.Return (Operand_.Copy destination))
                 now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 3
+        × now.args.function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32)
+        → (copies : List (ℕ × ℕ))
+        → CopyIndicesBelow copies
+        → (return_local : ℕ)
+        → return_local < 3
+        → now.args.function.now.body.count ≡ length copies + 1
+        → CopyStatements copies return_local now.args.function.now.body.bytes
+        → ((prefix : List (ℕ × ℕ))
+          × (remaining : List (ℕ × ℕ))
+          × (copies ≡ prefix ++ remaining
+            × CopyIndicesBelow remaining
+            × now.statements.count ≡ length remaining + 1
+            × CopyStatements remaining return_local now.statements.bytes
+            × now.code ≡ [ 1, 1, 0x7F ] ++ copy_instructions prefix)))
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}

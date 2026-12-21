@@ -3,26 +3,45 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Operations use Call, Op
 from RattleDenotation.Denotation use
     and_then, finish_with, normally, returning, run_body, run_statement
 from RattleDenotation.Expressions use Locals, update
 from RattleLanguage.Syntax use Body, Ty, assign, copy, operand, return, skip, ◌⨾◌
-from RattleTrees.Tree use pure
+from RattleTrees.Tree use pure, ◌⊕◌
 from RattleTrees.Proofs.Tree use pure-bind
 from Rattle.wasm.crate.proofs.Representation use
     LocalsRelated, ValueRelated, set-local-preserves-relation, value-index-below
 from RattleLanguage.Value use Value as SourceValue
+from Rattle.mir.specs.Internal.Parser use Bytes, Raw
+from Rattle.mir.specs.Internal.Parser use Reads
 from WasmModel.Control use
     ControlSequence, ControlState, ControlStepResult, basic, control-finished, control-next,
-    control-state, control-step, lift-control-step, sequence-cons, sequence-end
+    control-state, control-step, copy-code-validates, i32-result, lift-control-step,
+    sequence-cons, sequence-end, validate-control-function, CopyLocalTypes
 from WasmModel.Machine use
-    Value, eval-state-step, local-get, local-read-step, local-set, local-write-step,
-    locals-updated, rebuild-local, state-stepped, write-local
+    Value, accepted, eval-state-step, has-type, i32-ty, local-get, local-read-step, local-set,
+    local-write-step, locals-updated, rebuild-local, state-stepped, type-at, write-local
+from WasmModel.Module use copy-code-module, copy-code-module-validates, validate-module
+from WasmModel.Writer use copy-code-written-module, written-module
+from WasmModel.Decode use
+    SequenceDecoder, SequenceEnd, decode-sequence, decode-sequence-step,
+    decode-code, decode-module, decode-step-local-get, decode-step-local-set, decoded-sequence,
+    decodes-code-one-i32-local, decodes-end-byte, decodes-end-byte-with-fuel, end-byte,
+    one-i32-local-code
+from Rattle.mir.specs.Bodies use body_of, statement_of, statement_with
+from Rattle.mir.specs.Lemmas.Bodies use body_of_next, body_of_none
+from Rattle.mir.types use
+    body-Statement as Statement_, rvalue-Operand as Operand_, rvalue-Rvalue as Rvalue_
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.wasm.specs.CopyBody use
+    CopyIndicesBelow, CopyStatements, copy-code, copy-decoder-fuel,
+    copy-decoder-fuel-plus, copy-instructions, copy-instructions-byte-fuel
 from native.List use get_elem?, length
-from std.Bool use true
-from std.List use List, [], ◌∷◌
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
-from std.Path use refl, sym, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub write-local-in-bounds : (locals : List Value) (index : ℕ) (value : Value)
     → index < length locals
@@ -49,11 +68,90 @@ copy-body [] result = return (copy result) ⨾ skip
 copy-body ((destination, source) ∷ rest) result =
     assign destination (operand (copy source)) ⨾ copy-body rest result
 
-abbrev pub copy-code : List (ℕ × ℕ) → ℕ → ControlSequence
-copy-code [] result = sequence-cons (basic (local-get result)) sequence-end
-copy-code ((destination, source) ∷ rest) result =
-    sequence-cons (basic (local-get source))
-      (sequence-cons (basic (local-set destination)) (copy-code rest result))
+pub copy-statements-body-of :
+    (copies : List (ℕ × ℕ)) (result : ℕ) (bytes : Bytes)
+    → CopyStatements copies result bytes
+    → body_of (record { count = length copies + 1; bytes = bytes })
+        ≡ copy-body copies result
+unfolding CopyStatements length statement_of statement_with operand_of copy-body
+copy-statements-body-of [] result bytes reads =
+  let old : Raw = record { count = 1; bytes = bytes } in
+  let empty : Raw = record { count = 0; bytes = [] } in
+  rw (body_of_next old (some (Statement_.Return (Operand_.Copy result)))
+      empty (refl, reads),
+    body_of_none empty refl) refl
+copy-statements-body-of ((destination, source) ∷ rest) result bytes
+    (after, reads-assignment, reads-rest) =
+  let old : Raw =
+      record { count = length ((destination, source) ∷ rest) + 1; bytes = bytes } in
+  let new : Raw = record { count = length rest + 1; bytes = after } in
+  let counts : old.count ≡ new.count + 1 = omega in
+  rw (body_of_next old
+      (some (Statement_.Assign destination (Rvalue_.Operand (Operand_.Copy source))))
+      new (counts, reads-assignment),
+    copy-statements-body-of rest result after reads-rest) refl
+
+pub copy-instructions-decode-with-padding :
+    (copies : List (ℕ × ℕ)) (result padding : ℕ)
+    → CopyIndicesBelow copies
+    → result < 128
+    → decode-sequence (copy-decoder-fuel-plus copies padding) false
+        (copy-instructions copies ++ [ 0x20, result, 0x0B ])
+        ≡ accepted (decoded-sequence (copy-code copies result) end-byte [])
+unfolding CopyIndicesBelow copy-instructions copy-code copy-decoder-fuel-plus
+copy-instructions-decode-with-padding [] result padding _ result-small =
+    rw (decode-sequence-step (suc padding) false [ 0x20, result, 0x0B ])
+      (rw (decode-step-local-get (decode-sequence (suc padding)) result [ 0x0B ]
+        sequence-end end-byte [] result-small (decodes-end-byte-with-fuel padding)) refl)
+copy-instructions-decode-with-padding ((destination, source) ∷ rest) result padding
+    (destination-small, source-small, indices-small) result-small =
+  let suffix = copy-instructions rest ++ [ 0x20, result, 0x0B ] in
+  let after-set :
+      decode-sequence (suc (copy-decoder-fuel-plus rest padding)) false
+          (0x21 ∷ destination ∷ suffix)
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set destination)) (copy-code rest result))
+              end-byte []) =
+    rw (decode-sequence-step (copy-decoder-fuel-plus rest padding) false
+      (0x21 ∷ destination ∷ suffix))
+      (rw (decode-step-local-set (decode-sequence (copy-decoder-fuel-plus rest padding))
+        destination suffix (copy-code rest result) end-byte [] (omega destination-small)
+        (copy-instructions-decode-with-padding
+          rest result padding indices-small result-small)) refl) in
+  rw (decode-sequence-step (suc (copy-decoder-fuel-plus rest padding)) false
+      (0x20 ∷ source ∷ 0x21 ∷ destination ∷ suffix))
+    (rw (decode-step-local-get
+        (decode-sequence (suc (copy-decoder-fuel-plus rest padding))) source
+        (0x21 ∷ destination ∷ suffix)
+        (sequence-cons (basic (local-set destination)) (copy-code rest result))
+        end-byte [] (omega source-small) after-set) refl)
+
+pub copy-instructions-decode :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → CopyIndicesBelow copies
+    → result < 128
+    → decode-sequence (copy-decoder-fuel copies) false
+        (copy-instructions copies ++ [ 0x20, result, 0x0B ])
+        ≡ accepted (decoded-sequence (copy-code copies result) end-byte [])
+copy-instructions-decode copies result indices-small result-small =
+    copy-instructions-decode-with-padding copies result zero indices-small result-small
+
+pub copy-instructions-decode-code :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → CopyIndicesBelow copies
+    → result < 128
+    → decode-code ([ 1, 1, 0x7F ] ++
+        copy-instructions copies ++ [ 0x20, result, 0x0B ])
+        ≡ accepted (one-i32-local-code (copy-code copies result))
+copy-instructions-decode-code copies result indices-small result-small =
+  let instructions = copy-instructions copies ++ [ 0x20, result, 0x0B ] in
+  let sequence-decoded =
+      copy-instructions-decode-with-padding copies result (copy-decoder-fuel copies)
+        indices-small result-small in
+  let body-fuel = copy-instructions-byte-fuel copies result in
+  decodes-code-one-i32-local instructions (copy-code copies result)
+    (rw body-fuel sequence-decoded)
 
 -- These are source-side definedness conditions, not assumptions about target execution.
 abbrev pub CopiesReady :
@@ -129,6 +227,91 @@ copy-body-simulates context types source target ((destination, index) ∷ rest) 
         → length ((destination, index) ∷ rest) + length ((destination, index) ∷ rest) + 2
             ≡ suc (suc (length rest + length rest + 2))
     step-count rest = omega
+
+pub copy-index-has-i32 : (index : ℕ) → index < 3
+    → type-at index [ i32-ty, i32-ty, i32-ty ] ≡ has-type i32-ty
+unfolding type-at
+copy-index-has-i32 zero _ = refl
+copy-index-has-i32 (suc zero) _ = refl
+copy-index-has-i32 (suc (suc zero)) _ = refl
+copy-index-has-i32 (suc (suc (suc index))) bound = absurd (omega bound)
+
+pub copy-indices-have-i32 :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → CopyIndicesBelow copies
+    → result < 3
+    → CopyLocalTypes [ i32-ty, i32-ty, i32-ty ] copies result
+unfolding CopyIndicesBelow CopyLocalTypes
+copy-indices-have-i32 [] result _ result-small =
+    copy-index-has-i32 result result-small
+copy-indices-have-i32 ((destination, source) ∷ rest) result
+    (destination-small, source-small, indices-small) result-small =
+  (copy-index-has-i32 destination destination-small,
+    copy-index-has-i32 source source-small,
+    copy-indices-have-i32 rest result indices-small result-small)
+
+abbrev pub CopySequencePreservation :
+    Context → List Ty → Locals → List Value → List (ℕ × ℕ) → ℕ → Bytes → Type 0
+CopySequencePreservation context types source target copies result bytes =
+    (body_of (record { count = length copies + 1; bytes = bytes })
+        ≡ copy-body copies result)
+    × (decode-code ([ 1, 1, 0x7F ] ++ copy-instructions copies ++
+        [ 0x20, result, 0x0B ])
+        ≡ accepted (one-i32-local-code (copy-code copies result)))
+    × (validate-control-function [ i32-ty, i32-ty, i32-ty ] i32-result
+        (copy-code copies result) ≡ accepted [ i32-ty ])
+    × (validate-module (copy-code-module copies result)
+        ≡ accepted (copy-code-module copies result))
+    × (value : SourceValue) × (encoded : Value) × (after : List Value)
+    × run_body context types (copy-body copies result) source ≡ pure (returning value)
+    × ControlRuns (length copies + length copies + 2)
+        (control-state (copy-code copies result) [] target [])
+        (control-finished after [ encoded ])
+    × ValueRelated value encoded
+
+pub copy-sequence-preserves :
+    (context : Context) (types : List Ty) (source : Locals) (target : List Value)
+    (copies : List (ℕ × ℕ)) (result : ℕ) (bytes : Bytes)
+    → CopyIndicesBelow copies
+    → result < 3
+    → CopyStatements copies result bytes
+    → LocalsRelated source target
+    → length types ≡ length target
+    → CopiesReady context types source copies result
+    → CopySequencePreservation context types source target copies result bytes
+unfolding validate-control-function
+copy-sequence-preserves context types source target copies result bytes indices-small
+    result-small reads related same-length ready =
+  let (value, encoded, after, source-run, target-run, value-related) =
+      copy-body-simulates context types source target copies result related same-length ready in
+  (copy-statements-body-of copies result bytes reads,
+    copy-instructions-decode-code copies result indices-small (omega result-small),
+    copy-code-validates [] [ i32-ty, i32-ty, i32-ty ] copies result
+      (copy-indices-have-i32 copies result indices-small result-small),
+    copy-code-module-validates copies result
+      (copy-indices-have-i32 copies result indices-small result-small),
+    value, encoded, after, source-run, target-run, value-related)
+
+pub compiled-copy-sequence-preserves :
+    (context : Context) (types : List Ty) (source : Locals) (target : List Value)
+    (copies : List (ℕ × ℕ)) (result : ℕ) (body-bytes : Bytes) (module-bytes : List ℕ)
+    (indices-small : CopyIndicesBelow copies)
+    (result-small : result < 3)
+    (reads : CopyStatements copies result body-bytes)
+    (related : LocalsRelated source target)
+    (same-length : length types ≡ length target)
+    (ready : CopiesReady context types source copies result)
+    → decode-module module-bytes
+        ≡ accepted
+            (written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+              [ one-i32-local-code (copy-code copies result) ])
+    → (decode-module module-bytes ≡ accepted (copy-code-module copies result))
+      × (CopySequencePreservation context types source target copies result body-bytes)
+compiled-copy-sequence-preserves context types source target copies result body-bytes
+    module-bytes indices-small result-small reads related same-length ready decoded-module =
+  (decoded-module ∙ ap accepted (copy-code-written-module copies result),
+    copy-sequence-preserves context types source target copies result body-bytes
+      indices-small result-small reads related same-length ready)
 
 pub copy-swap-ready :
     (context : Context) (ty : Ty) (left right : SourceValue)

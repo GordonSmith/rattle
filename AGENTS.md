@@ -10,3 +10,11 @@ Before task-specific work in this repository, read every `skills/**/SKILL.md` fi
 | AnTT definitions or proofs (`.antt` files) | [skills/antt/SKILL.md](skills/antt/SKILL.md) |
 
 The compiler has to be [built from source](rattle/README.md#building-from-source) first, which takes hours. Check for `rattle/build/rattle` before you start that.
+
+For Wasm backend or model work involving instruction semantics, binary
+encoding, validation, or execution, consult
+[T-Brick/lean-wasm](https://github.com/T-Brick/lean-wasm) as a comparative
+reference for spec structure and edge cases. It is a Lean formalization, not
+an AnTT proof dependency or authority for this repository's proof gate, and
+its current sources contain unfinished proofs; use Rattle's own model and
+checked proofs as the correctness basis.

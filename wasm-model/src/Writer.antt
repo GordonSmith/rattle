@@ -5,7 +5,8 @@ from std.Bool use true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-from WasmModel.Control use basic, call-function, i32-result, sequence-cons, sequence-end
+from WasmModel.Control use
+    basic, call-function, copy-code, i32-result, sequence-cons, sequence-end
 from WasmModel.Decode use
     Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
     decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
@@ -16,7 +17,7 @@ from WasmModel.Decode use
 from WasmModel.Machine use Check, accepted, i32-binary, i32-ty, local-get, local-set, push-i32
 from WasmModel.Module use
     Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
-    function-declaration, function-export, function-type, wasm-module,
+    copy-code-module, function-declaration, function-export, function-type, wasm-module,
     wrapping-add-assignment-return-module, wrapping-add-two-parameters-module,
     wrapping-sub-two-parameters-module
 from WasmModel.Scalar use add-op, normalize, sub-op, w32
@@ -407,6 +408,14 @@ names-fit-of names short utf8 =
 abbrev pub written-module : List ℕ → List (Option (List ℕ)) → List Code → WasmModule
 written-module parameters names codes =
     wasm-module (function-types parameters) (declared-from 0 codes) (exports-from 0 names)
+
+pub copy-code-written-module :
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+        [ function-code [ i32-ty ] (copy-code copies result) ]
+      ≡ copy-code-module copies result
+unfolding written-module function-types declared-from exports-from copy-code-module replicate
+copy-code-written-module copies result = refl
 
 pub decodes-written-module :
     (count : ℕ) (parameters : List ℕ) (names : List (Option (List ℕ))) (bodies : List (List ℕ))

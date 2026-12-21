@@ -105,14 +105,24 @@ bazelisk test //compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test
 ```
 
 To additionally validate the actual emitted bytes and all 44 native-derived
-assertions with the pinned official interpreter, build `wasm.exe` in the
-reference [interpreter](../../../../../wasm-model/spec/interpreter) and run:
+assertions with the pinned official interpreter, follow the
+[toolchain setup](../../../../../wasm-model/README.md#reference-interpreter).
+OCaml, Dune and Menhir are installed persistently in the development environment;
+no Opam activation or temporary extraction is needed. From the `rattle/` Bazel
+workspace, build the reference [interpreter](../../../../../wasm-model/spec/interpreter)
+and run:
 
 ```sh
+make -C ../wasm-model/spec/interpreter
 bazelisk test //compiler/backend/wasm/emit/tests/scalars:scalars_wasm_test \
-  --test_env=WASM_REFERENCE=/absolute/path/to/interpreter/_build/default/wasm.exe \
+  --test_env=WASM_REFERENCE="$(realpath ../wasm-model/spec/interpreter/wasm)" \
   --nocache_test_results
 ```
+
+Keep the executable in the checkout, not the host's `/tmp`, which Bazel's
+private `/tmp` hides. The
+[reference suite instructions](../../../../../wasm-model/TESTS.md#official-reference-interpreter)
+also cover the integer unit tests and 31 official suites.
 
 Without this setting the test explicitly reports that reference-interpreter
 execution is not configured; wabt, V8 and AnTT remain mandatory.

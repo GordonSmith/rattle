@@ -98,7 +98,15 @@ locals with indices below 128, it emits exactly
 The model decodes this exact sequence as the two local reads, `i32.add`,
 `local.set 0`, `local.get 0`, and function end. No general theorem yet says
 that every `emit_function_body` output decodes as its code, so that remains a
-hypothesis of `compile_module`'s general decoding result. `WasmModel.Module`
+hypothesis of `compile_module`'s general decoding result. A second checked
+body contract covers a no-parameter function that calls definition 0, stores
+the result in local 0, and returns it; it proves the emitted body decodes as
+the corresponding model code. The copied-local wrapping-addition body also
+has a checked decoder result for arbitrary one-byte local indices. Both
+nonnegative and negative one-byte i32 constant returns also have checked body
+decoder results. These narrow body-decoding results do not discharge the
+general premise.
+`WasmModel.Module`
 also validates and executes a one-function model module with this code and
 one zero-initialized local; its `main` export returns zero. Separately, the
 model's writer theorem proves that the complete bytes in the shared
@@ -127,7 +135,10 @@ The same checked output-to-model bridge now covers wrapping subtraction:
 i32 parameters, one result local, `result = parameter0 - parameter1`, and a
 return of local 2 decodes to `wrapping-sub-two-parameters-module`. The model
 proves validation and six-step execution for arbitrary inputs, including
-underflow. This remains a fixture-level composition, not a general MIR
+underflow. `Decode.antt` also proves that the complete local-declaration and
+instruction bytes for a copied-local subtraction assignment followed by a
+return decode as the corresponding instruction sequence, for local indices
+below 128. This remains a fixture-level composition, not a general MIR
 simulation.
 `validate_function` proves the counts for any successful layout, plus exact
 layouts for a nullary i32 function, a function with one i32 local, and two i32
@@ -153,8 +164,10 @@ negative constant: when the first body returns the u32 bits
 the module result equals the shared direct-call bytes with immediate `byte`.
 The `i32 -1` clause (`byte = 127`) is kept as a named special case. The model
 separately proves that the full one-byte signed-LEB range decodes to valid
-modules and executes, so every compiler output in this one-byte fixture shape
-now has a checked module-level correspondence with the model. The model's
+modules and executes. A separate checked compiler clause composes the actual
+negative-range output with that decoder, validation, and six-step execution
+result; together with the positive-range clause, the complete one-byte fixture
+range has a checked module-level correspondence with the model. The model's
 general decoder, `decode-module`, is proved to read these bytes the same way.
 The uncached `wasm_run` test also checks compiler output at runtime. These are
 fixture-level connections, not general MIR-to-Wasm preservation or module
@@ -210,11 +223,11 @@ this fixture to that validated model module.
 Wrapping i32 multiplication also has a `ValueRelated` proof, source
 assignment/Wasm local-state simulation, and exact copied-operand emission
 contracts: `emit_rvalue` proves the `i32.mul` opcode `0x6C`, while
-`emit_assignment` proves the complete local-get/local-get/i32.mul/local-set
-bytes for the two-parameter/one-local layout. The decoder proves that sequence
-reads as the modeled instructions. The simulation still assumes the source
-operand reads and types and the successful Wasm local write; it is not yet
-composed into a whole-body compiler theorem.
+`emit_assignment.two_i32_parameter_mul_decodes` pairs the complete
+local-get/local-get/i32.mul/local-set bytes for the two-parameter/one-local
+layout with checked decoding of each instruction. The simulation still assumes
+the source operand reads and types and the successful Wasm local write; it is
+not yet composed into a whole-body compiler theorem.
 
 [`proofs/Composition.antt`](proofs/Composition.antt) proves a whole-body
 simulation for any finite sequence of copy assignments followed by a local
@@ -230,9 +243,26 @@ two i32 parameters and one i32 local, a successful copy assignment appends
 `local.get source; local.set destination` for any source and destination below
 three. Its checked decoder clause proves that both emitted instructions decode
 to the corresponding model instructions. This matches each copy step in
-`Composition.copy-code`, but does not yet prove that `emit_function_body`
-accumulates an arbitrary list of these byte sequences or that the whole body
-decodes.
+`Composition.copy-code`, and `emit_function_body` now proves exact bytes and
+instruction decoding for any finite sequence of these assignments followed by
+a local return, when all local indices are below three.
+`Composition.copy-instructions-decode` decodes the instruction sequence to
+that same control sequence, and `copy-instructions-decode-code` proves that
+the complete local-declaration-plus-instructions body decodes as the modeled
+function code. `copy-statements-body-of` identifies the parsed MIR body with
+the source `copy-body`; `copy-sequence-preserves` composes that identity,
+complete body decoding, the source-to-control-step simulation, and model
+control-code and one-function module validation for the three-i32-local
+layout. This proves validity of the corresponding model module; it does not yet
+generalize to arbitrary compiler-produced modules. A copy-sequence
+specialization of `compile_module` now proves that its serialized bytes decode
+to this model module and that the module validates. The new
+`compiled-copy-sequence-preserves` theorem composes that compiler-output
+decoding fact with the parsed-body identity, source simulation, and model
+validation result. The model validation lemma requires every referenced local
+to have i32 type; the composition derives that from the checked index bounds.
+This remains limited to the copy-only shape and does not prove decoding for
+every supported body or general validation of generated modules.
 
 The main compiler's explicit `wasm` step and the separate `wasm_emit` driver
 share the proof-checked [`emit/adapter`](emit/adapter). The main step requires
@@ -240,7 +270,10 @@ share the proof-checked [`emit/adapter`](emit/adapter). The main step requires
 [`emit/README.md`](emit/README.md) for the whole-program MIR format, export
 selection and the opt-in Bazel target. Its end-to-end test compares both entry
 points' bytes, runs wabt, V8 and the AnTT model, and compares results with native
-code. Native compilation remains the default.
+code. It can additionally run the pinned OCaml reference interpreter via
+`WASM_REFERENCE`; the [persistent toolchain setup](../../../../wasm-model/README.md#reference-interpreter)
+and [31-suite reference run](../../../../wasm-model/TESTS.md#official-reference-interpreter)
+are documented alongside the model. Native compilation remains the default.
 
 The encoder is not connected to a compiler-correctness theorem. Backend and
 model tests check supported shapes, bytes, and abstract Wasm execution; they do

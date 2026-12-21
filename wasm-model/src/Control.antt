@@ -4,8 +4,9 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 from WasmModel.Machine use
     Check, Instruction, LabelKind, Stack, StateStepResult, TypeStack, Value, ValueType, accepted,
-    block-label, drop-value, eval-state-step, i32-binary, i32-eqz, i32-ty, i32-val, i64-eqz, i64-ty,
-    loop-label, nop, push-i32, push-i64, rejected, state-stepped, state-stuck, state-trap,
+    block-label, drop-value, eval-state-step, has-type, i32-binary, i32-eqz, i32-ty, i32-val,
+    i64-eqz, i64-ty, local-get, local-set, loop-label, nop, push-i32, push-i64, rejected,
+    state-stepped, state-stuck, state-trap, type-at, validate-local-get, validate-local-set,
     validate-step
 from WasmModel.Scalar use add-op, eqz, normalize, w32, w64
 
@@ -83,6 +84,12 @@ mutual
   pub data ControlSequence : Type 0 where
     sequence-end : ControlSequence
     sequence-cons : ControlInstruction → ControlSequence → ControlSequence
+
+abbrev pub call-assignment-return-code : ControlSequence
+call-assignment-return-code =
+    sequence-cons (call-function 0)
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
 
 pub data ControlFrame : Type 0 where
   block-frame : Stack → ControlSequence → ControlFrame
@@ -336,6 +343,37 @@ unfoldable pub validate-control-function :
 unfolding validate-control-function-with-calls
 validate-control-function locals result body =
     validate-control-function-with-calls [] locals result body
+
+abbrev pub CopyLocalTypes : TypeStack → List (ℕ × ℕ) → ℕ → Type 0
+CopyLocalTypes locals [] result = type-at result locals ≡ has-type i32-ty
+CopyLocalTypes locals ((destination, source) ∷ rest) result =
+    type-at destination locals ≡ has-type i32-ty
+    × type-at source locals ≡ has-type i32-ty
+    × CopyLocalTypes locals rest result
+
+abbrev pub copy-code : List (ℕ × ℕ) → ℕ → ControlSequence
+copy-code [] result = sequence-cons (basic (local-get result)) sequence-end
+copy-code ((destination, source) ∷ rest) result =
+    sequence-cons (basic (local-get source))
+      (sequence-cons (basic (local-set destination)) (copy-code rest result))
+
+pub copy-code-validates :
+    (signatures : List CallSignature) (locals : TypeStack)
+    (copies : List (ℕ × ℕ)) (result : ℕ)
+    → CopyLocalTypes locals copies result
+    → validate-control-function-with-calls signatures locals i32-result
+        (copy-code copies result)
+        ≡ accepted [ i32-ty ]
+unfolding validate-control-function-with-calls
+    finish-control-function result-type-stack validate-control-sequence
+    validate-control-instruction flow-from-stack-check validate-basic validate-step
+    validate-local-get validate-local-set type-at CopyLocalTypes copy-code
+copy-code-validates signatures locals [] result result-type =
+    rw result-type refl
+copy-code-validates signatures locals ((destination, source) ∷ rest) result
+    (destination-type, source-type, rest-types) =
+  rw (source-type, destination-type,
+    copy-code-validates signatures locals rest result rest-types) refl
 
 unfoldable pub control-step : ControlState → ControlStepResult
 control-step (control-state sequence-end [] locals stack) = control-finished locals stack

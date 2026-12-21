@@ -139,8 +139,10 @@ cases, official test runs, and explicitly unsupported cases.
 
 The nested `spec` submodule is pinned to WebAssembly/spec commit
 `9d36019973201a19f9c9ebb0f10828b2fe2374aa` (`wg-3.0`). Its OCaml reference
-interpreter isn't run here, since it needs OCaml 4.12+, dune and Menhir.
-Instead, [`official.mjs`](./official.mjs) runs the assertions of official
+interpreter builds and runs with the persistent Ubuntu toolchain described
+[below](#reference-interpreter). Its integer unit tests and 31 official suites,
+including text/binary round trips, pass independently of this model.
+Separately, [`official.mjs`](./official.mjs) runs the assertions of official
 `.wast` files in this model, as described in [`TESTS.md`](./TESTS.md). The
 specification repository's `document/` tree uses the W3C
 Software and Document License, and its `interpreter/` and `test/` trees use
@@ -169,3 +171,43 @@ the backend's proofs both name. The backend's `wasm_test` rule also checks a
 theorem for each call of an emitted module in this model, and one that the
 model's decoder reads the module's bytes as the module of those theorems; see
 the [`emit` README](../rattle/compiler/backend/wasm/emit/README.md).
+
+## Reference interpreter
+
+Use OCaml 4.14+ (the pinned package metadata's minimum, despite the upstream
+README saying 4.12+), Dune 2.9+, Menhir 20220210+, Make and Python 3.
+On Ubuntu 26.04 / WSL, install the distribution packages:
+
+```sh
+sudo apt-get update
+sudo apt-get install ocaml ocaml-dune menhir libmenhir-ocaml-dev make python3
+```
+
+The development environment has OCaml 5.4.0, Dune 3.20.2 and Menhir 20250912
+installed system-wide under `/usr/bin`. No Opam switch, temporary package
+extraction or shell activation is needed. Menhir's development package provides
+its OCaml libraries. The optional JavaScript-library build needs additional
+`js_of_ocaml` packages; those are not installed or needed for these tests.
+
+From the repository root, build the pinned checkout and run its unit tests:
+
+```sh
+make -C wasm-model/spec/interpreter
+make -C wasm-model/spec/interpreter unittest
+```
+
+The executable is `wasm-model/spec/interpreter/wasm` (also available as
+`wasm-model/spec/interpreter/_build/default/wasm.exe`). Build outputs are
+ignored by the reference checkout; its sources and pin are unchanged.
+See [the verified 31-suite command](./TESTS.md#official-reference-interpreter)
+for the focused run. To run the full upstream Core suite instead:
+
+```sh
+make -C wasm-model/spec/interpreter test
+```
+
+The full-suite command is available for future runs; the verification recorded
+here covers the integer unit tests and the 31 listed suites, not all Core tests.
+The [scalar end-to-end test](../rattle/compiler/backend/wasm/emit/README.md)
+can also use this executable via `WASM_REFERENCE`. Reference-interpreter tests
+are executable comparisons, not proofs of this model or of compiler correctness.

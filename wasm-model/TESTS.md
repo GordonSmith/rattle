@@ -81,8 +81,17 @@ derive target reads and writes and relate the result. A sequential swap checks
 source overwrite order. At statement granularity, the backend separately
 proves that a copy assignment in its two-parameter/one-local layout emits
 `local.get` and `local.set` bytes and that the decoder reads them as the matching
-model instructions. The arbitrary-list simulation is not yet composed with
-byte accumulation by `emit_function_body` or module validation.
+model instructions. The arbitrary-list backend theorem now composes exact
+`emit_function_body` bytes, complete function-body decoding, the parsed MIR
+meaning, source/model simulation, and control-code validation for that layout.
+The model also validates the corresponding one-function module. Its validation
+lemma is conditional on i32 local-type lookups, which the compiler proof
+derives from bounded indices. The compiler-output bytes are not yet connected
+to that model module at module granularity for arbitrary bodies; the
+copy-sequence specialization of `compile_module` now proves that connection and
+the module's validity. `compiled-copy-sequence-preserves` composes that result
+with the body-level source/model simulation. Arbitrary supported bodies and
+general generated-module validation remain open.
 
 ## Official test files
 
@@ -174,23 +183,24 @@ rejected the slices of `unreachable.wast`, `unwind.wast` and `return.wast`.
 
 ## Official reference interpreter
 
-The pinned reference checkout also runs independently of this model. It was
-built without source changes using OCaml 5.4.0, dune 3.20.2 and Menhir
-20250912, extracted temporarily from Ubuntu packages without changing system
-packages. The interpreter's integer unit test and all 31 suites below pass,
+The pinned reference checkout also runs independently of this model. It builds
+without source changes using the persistent Ubuntu 26.04 packages: OCaml 5.4.0,
+Dune 3.20.2 and Menhir 20250912, with `libmenhir-ocaml-dev`.
+These tools are installed under `/usr/bin`; no temporary extraction or Opam
+activation is needed. See [installation and build instructions](./README.md#reference-interpreter).
+The interpreter's integer unit test and all 31 suites below were rerun
+successfully with this system toolchain,
 including their text/binary round trips. The extra `br_if.wast` suite is
 accepted by the reference interpreter even though the documented wabt reader
 cannot parse it.
 
-With those tools on PATH:
+From the repository root:
 
 ```sh
-cd spec/interpreter
-dune build wasm.exe smallint.exe
-_build/default/smallint.exe
-cd ../test/core
-python3 run.py --wasm ../../interpreter/_build/default/wasm.exe \
-  --out /tmp/wasm-reference-results \
+make -C wasm-model/spec/interpreter
+make -C wasm-model/spec/interpreter unittest
+cd wasm-model/spec/test/core
+python3 run.py --wasm ../../interpreter/wasm \
   i32.wast i64.wast int_exprs.wast int_literals.wast \
   block.wast loop.wast if.wast br.wast br_if.wast return.wast call.wast \
   local_get.wast local_set.wast nop.wast unreachable.wast labels.wast \
@@ -200,11 +210,18 @@ python3 run.py --wasm ../../interpreter/_build/default/wasm.exe \
   utf8-invalid-encoding.wast
 ```
 
+The runner writes generated files and logs to the ignored `test/core/_output`
+directory by default; use `--out /path/to/results` to select another directory.
+The [full upstream Core suite command](./README.md#reference-interpreter) is
+also available, but was not part of this 31-suite verification. No JavaScript
+engine is invoked by the command above.
+
 The [scalar end-to-end test](../rattle/compiler/backend/wasm/emit/README.md)
-also passes with `WASM_REFERENCE` set to that interpreter: it validates the
-actual emitted module bytes and checks the same 44 native-derived results,
+has also passed with `WASM_REFERENCE` set to the reference interpreter: it
+validates the actual emitted module bytes and checks the same 44 native-derived results,
 in addition to wabt, V8 and this model. The executable must be visible inside
 Bazel's sandbox; a binary in the host's `/tmp` is hidden by its private `/tmp`.
+Use the persistent executable in the checkout, as the linked instructions show.
 These are executable comparisons, not additional proof certificates.
 
 ## Outside the model
