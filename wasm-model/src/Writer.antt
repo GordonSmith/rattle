@@ -1,4 +1,4 @@
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
 from native.Bool use ltb
 from native.List use get_elem?, length, length-append, length-replicate, replicate
 from std.Bool use true
@@ -6,20 +6,32 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from WasmModel.Control use
-    basic, call-function, copy-code, i32-result, sequence-cons, sequence-end
+    basic, call-assignment-return-code, call-function, copy-code, i32-result, sequence-cons,
+    sequence-end
 from WasmModel.Decode use
     Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
-    i32-constant-return-code,
+    decodes-call-assignment-return-code, i32-constant-return-code, one-i32-local-code,
     decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
     read-code, read-export, read-function-type, read-index, read-items, read-unsigned,
     read-signed, read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32,
+    decodes-i32-constant-return-two-byte-positive-code,
+    decodes-i32-constant-return-three-byte-positive-code,
+    decodes-i32-constant-return-four-byte-positive-code,
+    decodes-i32-constant-return-five-byte-positive-code,
+    decodes-i32-constant-return-two-byte-negative-code,
+    decodes-i32-constant-return-three-byte-negative-code,
+    decodes-i32-constant-return-four-byte-negative-code,
+    decodes-i32-constant-return-five-byte-negative-code,
     reads-one-byte-negative-s32, reads-one-byte-u32,
     reads-three-byte-u32, reads-two-byte-u32, splits-off-prefix, wasm-header
-from WasmModel.Machine use Check, accepted, i32-binary, i32-ty, local-get, local-set, push-i32
+from WasmModel.Machine use
+    Check, accepted, i32-binary, i32-ty, i32-val, local-get, local-set, push-i32
 from WasmModel.Module use
     Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
     copy-code-module, function-declaration, function-export, function-type, wasm-module,
-    constant-return-module,
+    constant-return-module, emitted-direct-call-module-validates,
+    emitted-direct-call-executes-to-constant, emitted-direct-call-start-state,
+    execution-finished, run-execution-steps, validate-module,
     wrapping-add-assignment-return-module, wrapping-add-two-parameters-module,
     wrapping-mul-two-parameters-module, wrapping-sub-two-parameters-module
 from WasmModel.Scalar use add-op, mul-op, normalize, sub-op, w32
@@ -556,6 +568,339 @@ direct-call-bodies-decode bits small =
     let in-range : ltb bits 2147483648 ≡ true = grind in
     (grind, rw (is-small, in-range) refl, (grind, refl, tt))
 
+pub direct-call-two-byte-positive-codes : ℕ → List Code
+direct-call-two-byte-positive-codes bits =
+    [ i32-constant-return-code bits,
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-two-byte-positive-bodies-decode : (bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → bodies-decode
+        [ [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-two-byte-positive-codes bits)
+unfolding direct-call-two-byte-positive-codes
+direct-call-two-byte-positive-bodies-decode bits at-least below =
+    (grind,
+      decodes-i32-constant-return-two-byte-positive-code bits below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-two-byte-positive-module-bytes : ℕ → List ℕ
+direct-call-two-byte-positive-module-bytes bits =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [ [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-two-byte-positive-module-bytes-in-range : (bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → all-bytes (direct-call-two-byte-positive-module-bytes bits) ≡ true
+unfolding decode-module direct-call-two-byte-positive-module-bytes
+    direct-call-two-byte-positive-codes module-bytes section-bytes type-payload function-payload
+    export-payload code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-two-byte-positive-module-bytes-in-range bits at-least below =
+    grind (direct-call-two-byte-positive-bodies-decode bits at-least below)
+
+pub direct-call-two-byte-positive-module-decodes : (bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → decode-module (direct-call-two-byte-positive-module-bytes bits)
+      ≡ accepted (emitted-direct-call-module bits)
+unfolding direct-call-two-byte-positive-module-bytes direct-call-two-byte-positive-codes
+    decode-module function-types declared-from exports-from emitted-direct-call-module type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-two-byte-positive-module-decodes bits at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [ [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-two-byte-positive-codes bits)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-two-byte-positive-bodies-decode bits at-least below)
+      grind grind grind grind
+      (direct-call-two-byte-positive-module-bytes-in-range bits at-least below)
+
+pub direct-call-two-byte-positive-module-preserves : (bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → decode-module (direct-call-two-byte-positive-module-bytes bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × validate-module (emitted-direct-call-module bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × run-execution-steps 6 (emitted-direct-call-module bits)
+          emitted-direct-call-start-state
+        ≡ execution-finished [ i32-val (normalize w32 bits) ]
+direct-call-two-byte-positive-module-preserves bits at-least below =
+    (direct-call-two-byte-positive-module-decodes bits at-least below,
+      emitted-direct-call-module-validates bits,
+      emitted-direct-call-executes-to-constant bits)
+
+pub direct-call-three-byte-positive-codes : ℕ → List Code
+direct-call-three-byte-positive-codes bits =
+    [ i32-constant-return-code bits,
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-three-byte-positive-bodies-decode : (bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → bodies-decode
+        [
+          [ 0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384, 0x0B ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-three-byte-positive-codes bits)
+unfolding direct-call-three-byte-positive-codes
+direct-call-three-byte-positive-bodies-decode bits at-least below =
+    (grind,
+      decodes-i32-constant-return-three-byte-positive-code bits below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-three-byte-positive-module-bytes : ℕ → List ℕ
+direct-call-three-byte-positive-module-bytes bits =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384, 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-three-byte-positive-module-bytes-in-range : (bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → all-bytes (direct-call-three-byte-positive-module-bytes bits) ≡ true
+unfolding decode-module direct-call-three-byte-positive-module-bytes
+    direct-call-three-byte-positive-codes module-bytes section-bytes type-payload function-payload
+    export-payload code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-three-byte-positive-module-bytes-in-range bits at-least below =
+    grind (direct-call-three-byte-positive-bodies-decode bits at-least below)
+
+pub direct-call-three-byte-positive-module-decodes : (bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → decode-module (direct-call-three-byte-positive-module-bytes bits)
+      ≡ accepted (emitted-direct-call-module bits)
+unfolding direct-call-three-byte-positive-module-bytes direct-call-three-byte-positive-codes
+    decode-module function-types declared-from exports-from emitted-direct-call-module type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-three-byte-positive-module-decodes bits at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384, 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-three-byte-positive-codes bits)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-three-byte-positive-bodies-decode bits at-least below)
+      grind grind grind grind
+      (direct-call-three-byte-positive-module-bytes-in-range bits at-least below)
+
+pub direct-call-three-byte-positive-module-preserves : (bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → decode-module (direct-call-three-byte-positive-module-bytes bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × validate-module (emitted-direct-call-module bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × run-execution-steps 6 (emitted-direct-call-module bits)
+          emitted-direct-call-start-state
+        ≡ execution-finished [ i32-val (normalize w32 bits) ]
+direct-call-three-byte-positive-module-preserves bits at-least below =
+    (direct-call-three-byte-positive-module-decodes bits at-least below,
+      emitted-direct-call-module-validates bits,
+      emitted-direct-call-executes-to-constant bits)
+
+pub direct-call-four-byte-positive-codes : ℕ → List Code
+direct-call-four-byte-positive-codes bits =
+    [ i32-constant-return-code bits,
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-four-byte-positive-bodies-decode : (bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → bodies-decode
+        [
+          [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+          ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-four-byte-positive-codes bits)
+unfolding direct-call-four-byte-positive-codes
+direct-call-four-byte-positive-bodies-decode bits at-least below =
+    (grind,
+      decodes-i32-constant-return-four-byte-positive-code bits below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-four-byte-positive-module-bytes : ℕ → List ℕ
+direct-call-four-byte-positive-module-bytes bits =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+        ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-four-byte-positive-module-bytes-in-range : (bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → all-bytes (direct-call-four-byte-positive-module-bytes bits) ≡ true
+unfolding decode-module direct-call-four-byte-positive-module-bytes
+    direct-call-four-byte-positive-codes module-bytes section-bytes type-payload function-payload
+    export-payload code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-four-byte-positive-module-bytes-in-range bits at-least below =
+    grind (direct-call-four-byte-positive-bodies-decode bits at-least below)
+
+pub direct-call-four-byte-positive-module-decodes : (bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → decode-module (direct-call-four-byte-positive-module-bytes bits)
+      ≡ accepted (emitted-direct-call-module bits)
+unfolding direct-call-four-byte-positive-module-bytes direct-call-four-byte-positive-codes
+    decode-module function-types declared-from exports-from emitted-direct-call-module type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-four-byte-positive-module-decodes bits at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+        ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-four-byte-positive-codes bits)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-four-byte-positive-bodies-decode bits at-least below)
+      grind grind grind grind
+      (direct-call-four-byte-positive-module-bytes-in-range bits at-least below)
+
+pub direct-call-four-byte-positive-module-preserves : (bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → decode-module (direct-call-four-byte-positive-module-bytes bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × validate-module (emitted-direct-call-module bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × run-execution-steps 6 (emitted-direct-call-module bits)
+          emitted-direct-call-start-state
+        ≡ execution-finished [ i32-val (normalize w32 bits) ]
+direct-call-four-byte-positive-module-preserves bits at-least below =
+    (direct-call-four-byte-positive-module-decodes bits at-least below,
+      emitted-direct-call-module-validates bits,
+      emitted-direct-call-executes-to-constant bits)
+
+pub direct-call-five-byte-positive-codes : ℕ → List Code
+direct-call-five-byte-positive-codes bits =
+    [ i32-constant-return-code bits,
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-five-byte-positive-bodies-decode : (bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → bodies-decode
+        [
+          [
+            0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+            bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+            bits / 268435456, 0x0B
+          ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-five-byte-positive-codes bits)
+unfolding direct-call-five-byte-positive-codes
+direct-call-five-byte-positive-bodies-decode bits at-least below =
+    (grind,
+      decodes-i32-constant-return-five-byte-positive-code bits below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-five-byte-positive-module-bytes : ℕ → List ℕ
+direct-call-five-byte-positive-module-bytes bits =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+          bits / 268435456, 0x0B
+        ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-five-byte-positive-module-bytes-in-range : (bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → all-bytes (direct-call-five-byte-positive-module-bytes bits) ≡ true
+unfolding decode-module direct-call-five-byte-positive-module-bytes
+    direct-call-five-byte-positive-codes module-bytes section-bytes type-payload function-payload
+    export-payload code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-five-byte-positive-module-bytes-in-range bits at-least below =
+    grind (direct-call-five-byte-positive-bodies-decode bits at-least below)
+
+pub direct-call-five-byte-positive-module-decodes : (bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → decode-module (direct-call-five-byte-positive-module-bytes bits)
+      ≡ accepted (emitted-direct-call-module bits)
+unfolding direct-call-five-byte-positive-module-bytes direct-call-five-byte-positive-codes
+    decode-module function-types declared-from exports-from emitted-direct-call-module type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-five-byte-positive-module-decodes bits at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [
+          0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+          bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+          bits / 268435456, 0x0B
+        ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-five-byte-positive-codes bits)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-five-byte-positive-bodies-decode bits at-least below)
+      grind grind grind grind
+      (direct-call-five-byte-positive-module-bytes-in-range bits at-least below)
+
+pub direct-call-five-byte-positive-module-preserves : (bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → decode-module (direct-call-five-byte-positive-module-bytes bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × validate-module (emitted-direct-call-module bits)
+        ≡ accepted (emitted-direct-call-module bits)
+      × run-execution-steps 6 (emitted-direct-call-module bits)
+          emitted-direct-call-start-state
+        ≡ execution-finished [ i32-val (normalize w32 bits) ]
+direct-call-five-byte-positive-module-preserves bits at-least below =
+    (direct-call-five-byte-positive-module-decodes bits at-least below,
+      emitted-direct-call-module-validates bits,
+      emitted-direct-call-executes-to-constant bits)
+
 pub direct-call-negative-codes : ℕ → List Code
 direct-call-negative-codes byte =
     [ function-code []
@@ -564,6 +909,353 @@ direct-call-negative-codes byte =
         (sequence-cons (call-function 0)
           (sequence-cons (basic (local-set 0))
             (sequence-cons (basic (local-get 0)) sequence-end))) ]
+
+pub direct-call-two-byte-negative-codes : ℕ → List Code
+direct-call-two-byte-negative-codes n =
+    [ i32-constant-return-code (4294967295 - n),
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-two-byte-negative-bodies-decode : (n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → bodies-decode
+        [ [ 0, 0x41, 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128), 0x0B ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-two-byte-negative-codes n)
+unfolding direct-call-two-byte-negative-codes
+direct-call-two-byte-negative-bodies-decode n at-least below =
+    (grind,
+      decodes-i32-constant-return-two-byte-negative-code n below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-two-byte-negative-module-bytes : ℕ → List ℕ
+direct-call-two-byte-negative-module-bytes n =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [ [ 0, 0x41, 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-two-byte-negative-module-bytes-in-range : (n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → all-bytes (direct-call-two-byte-negative-module-bytes n) ≡ true
+unfolding decode-module direct-call-two-byte-negative-module-bytes
+    direct-call-two-byte-negative-codes module-bytes section-bytes type-payload function-payload
+    export-payload code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-two-byte-negative-module-bytes-in-range n at-least below =
+    grind (direct-call-two-byte-negative-bodies-decode n at-least below)
+
+pub direct-call-two-byte-negative-module-decodes : (n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → decode-module (direct-call-two-byte-negative-module-bytes n)
+      ≡ accepted (emitted-direct-call-module (4294967295 - n))
+unfolding direct-call-two-byte-negative-module-bytes direct-call-two-byte-negative-codes
+    decode-module function-types declared-from exports-from emitted-direct-call-module type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-two-byte-negative-module-decodes n at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [ [ 0, 0x41, 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-two-byte-negative-codes n)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-two-byte-negative-bodies-decode n at-least below)
+      grind grind grind grind
+      (direct-call-two-byte-negative-module-bytes-in-range n at-least below)
+
+pub direct-call-two-byte-negative-module-preserves : (n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → decode-module (direct-call-two-byte-negative-module-bytes n)
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × validate-module (emitted-direct-call-module (4294967295 - n))
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × run-execution-steps 6 (emitted-direct-call-module (4294967295 - n))
+          emitted-direct-call-start-state
+        ≡ execution-finished [
+            i32-val (normalize w32 (4294967295 - n))
+          ]
+direct-call-two-byte-negative-module-preserves n at-least below =
+    (direct-call-two-byte-negative-module-decodes n at-least below,
+      emitted-direct-call-module-validates (4294967295 - n),
+      emitted-direct-call-executes-to-constant (4294967295 - n))
+
+pub direct-call-three-byte-negative-codes : ℕ → List Code
+direct-call-three-byte-negative-codes n =
+    [ i32-constant-return-code (4294967295 - n),
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-three-byte-negative-bodies-decode : (n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → bodies-decode
+        [
+          [ 0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128), 0x0B ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-three-byte-negative-codes n)
+unfolding direct-call-three-byte-negative-codes
+direct-call-three-byte-negative-bodies-decode n at-least below =
+    (grind,
+      decodes-i32-constant-return-three-byte-negative-code n below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-three-byte-negative-module-bytes : ℕ → List ℕ
+direct-call-three-byte-negative-module-bytes n =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-three-byte-negative-module-bytes-in-range : (n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → all-bytes (direct-call-three-byte-negative-module-bytes n) ≡ true
+unfolding decode-module direct-call-three-byte-negative-module-bytes
+    direct-call-three-byte-negative-codes module-bytes section-bytes type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-three-byte-negative-module-bytes-in-range n at-least below =
+    grind (direct-call-three-byte-negative-bodies-decode n at-least below)
+
+pub direct-call-three-byte-negative-module-decodes : (n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → decode-module (direct-call-three-byte-negative-module-bytes n)
+      ≡ accepted (emitted-direct-call-module (4294967295 - n))
+unfolding direct-call-three-byte-negative-module-bytes
+    direct-call-three-byte-negative-codes decode-module function-types declared-from
+    exports-from emitted-direct-call-module type-payload function-payload export-payload
+    code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-three-byte-negative-module-decodes n at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-three-byte-negative-codes n)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-three-byte-negative-bodies-decode n at-least below)
+      grind grind grind grind
+      (direct-call-three-byte-negative-module-bytes-in-range n at-least below)
+
+pub direct-call-three-byte-negative-module-preserves : (n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → decode-module (direct-call-three-byte-negative-module-bytes n)
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × validate-module (emitted-direct-call-module (4294967295 - n))
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × run-execution-steps 6 (emitted-direct-call-module (4294967295 - n))
+          emitted-direct-call-start-state
+        ≡ execution-finished [
+            i32-val (normalize w32 (4294967295 - n))
+          ]
+direct-call-three-byte-negative-module-preserves n at-least below =
+    (direct-call-three-byte-negative-module-decodes n at-least below,
+      emitted-direct-call-module-validates (4294967295 - n),
+      emitted-direct-call-executes-to-constant (4294967295 - n))
+
+pub direct-call-four-byte-negative-codes : ℕ → List Code
+direct-call-four-byte-negative-codes n =
+    [ i32-constant-return-code (4294967295 - n),
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-four-byte-negative-bodies-decode : (n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → bodies-decode
+        [
+          [ 0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128), 0x0B ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-four-byte-negative-codes n)
+unfolding direct-call-four-byte-negative-codes
+direct-call-four-byte-negative-bodies-decode n at-least below =
+    (grind,
+      decodes-i32-constant-return-four-byte-negative-code n below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-four-byte-negative-module-bytes : ℕ → List ℕ
+direct-call-four-byte-negative-module-bytes n =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-four-byte-negative-module-bytes-in-range : (n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → all-bytes (direct-call-four-byte-negative-module-bytes n) ≡ true
+unfolding decode-module direct-call-four-byte-negative-module-bytes
+    direct-call-four-byte-negative-codes module-bytes section-bytes type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-four-byte-negative-module-bytes-in-range n at-least below =
+    grind (direct-call-four-byte-negative-bodies-decode n at-least below)
+
+pub direct-call-four-byte-negative-module-decodes : (n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → decode-module (direct-call-four-byte-negative-module-bytes n)
+      ≡ accepted (emitted-direct-call-module (4294967295 - n))
+unfolding direct-call-four-byte-negative-module-bytes
+    direct-call-four-byte-negative-codes decode-module function-types declared-from
+    exports-from emitted-direct-call-module type-payload function-payload export-payload
+    code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-four-byte-negative-module-decodes n at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-four-byte-negative-codes n)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-four-byte-negative-bodies-decode n at-least below)
+      grind grind grind grind
+      (direct-call-four-byte-negative-module-bytes-in-range n at-least below)
+
+pub direct-call-four-byte-negative-module-preserves : (n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → decode-module (direct-call-four-byte-negative-module-bytes n)
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × validate-module (emitted-direct-call-module (4294967295 - n))
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × run-execution-steps 6 (emitted-direct-call-module (4294967295 - n))
+          emitted-direct-call-start-state
+        ≡ execution-finished [
+            i32-val (normalize w32 (4294967295 - n))
+          ]
+direct-call-four-byte-negative-module-preserves n at-least below =
+    (direct-call-four-byte-negative-module-decodes n at-least below,
+      emitted-direct-call-module-validates (4294967295 - n),
+      emitted-direct-call-executes-to-constant (4294967295 - n))
+
+pub direct-call-five-byte-negative-codes : ℕ → List Code
+direct-call-five-byte-negative-codes n =
+    [ i32-constant-return-code (4294967295 - n),
+      one-i32-local-code call-assignment-return-code ]
+
+pub direct-call-five-byte-negative-bodies-decode : (n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → bodies-decode
+        [
+          [ 0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128) + 128,
+            128 - suc (n / 268435456 % 128), 0x0B ],
+          [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+        ]
+        (direct-call-five-byte-negative-codes n)
+unfolding direct-call-five-byte-negative-codes
+direct-call-five-byte-negative-bodies-decode n at-least below =
+    (grind,
+      decodes-i32-constant-return-five-byte-negative-code n below,
+      (grind, decodes-call-assignment-return-code, tt))
+
+abbrev pub direct-call-five-byte-negative-module-bytes : ℕ → List ℕ
+direct-call-five-byte-negative-module-bytes n =
+    module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128) + 128,
+          128 - suc (n / 268435456 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+
+pub direct-call-five-byte-negative-module-bytes-in-range : (n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → all-bytes (direct-call-five-byte-negative-module-bytes n) ≡ true
+unfolding decode-module direct-call-five-byte-negative-module-bytes
+    direct-call-five-byte-negative-codes module-bytes section-bytes type-payload
+    function-payload export-payload code-payload u32-bytes type-entries index-entries
+    export-count export-entries code-entries replicate
+direct-call-five-byte-negative-module-bytes-in-range n at-least below =
+    grind (direct-call-five-byte-negative-bodies-decode n at-least below)
+
+pub direct-call-five-byte-negative-module-decodes : (n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → decode-module (direct-call-five-byte-negative-module-bytes n)
+      ≡ accepted (emitted-direct-call-module (4294967295 - n))
+unfolding direct-call-five-byte-negative-module-bytes
+    direct-call-five-byte-negative-codes decode-module function-types declared-from
+    exports-from emitted-direct-call-module type-payload function-payload export-payload
+    code-payload u32-bytes type-entries index-entries export-count export-entries
+    code-entries replicate
+direct-call-five-byte-negative-module-decodes n at-least below =
+    decodes-module-bytes 2 [ 0, 0 ] [ none, some [ 109, 97, 105, 110 ] ]
+      [
+        [ 0, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128) + 128,
+          128 - suc (n / 268435456 % 128), 0x0B ],
+        [ 1, 1, 127, 16, 0, 33, 0, 32, 0, 0x0B ]
+      ]
+      (direct-call-five-byte-negative-codes n)
+      refl refl refl
+      grind
+      (grind, grind)
+      direct-call-names-fit
+      (direct-call-five-byte-negative-bodies-decode n at-least below)
+      grind grind grind grind
+      (direct-call-five-byte-negative-module-bytes-in-range n at-least below)
+
+pub direct-call-five-byte-negative-module-preserves : (n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → decode-module (direct-call-five-byte-negative-module-bytes n)
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × validate-module (emitted-direct-call-module (4294967295 - n))
+        ≡ accepted (emitted-direct-call-module (4294967295 - n))
+      × run-execution-steps 6 (emitted-direct-call-module (4294967295 - n))
+          emitted-direct-call-start-state
+        ≡ execution-finished [
+            i32-val (normalize w32 (4294967295 - n))
+          ]
+direct-call-five-byte-negative-module-preserves n at-least below =
+    (direct-call-five-byte-negative-module-decodes n at-least below,
+      emitted-direct-call-module-validates (4294967295 - n),
+      emitted-direct-call-executes-to-constant (4294967295 - n))
 
 pub direct-call-negative-bodies-decode : (byte : ℕ)
     → 64 ≤ byte

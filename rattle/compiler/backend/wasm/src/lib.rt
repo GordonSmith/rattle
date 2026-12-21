@@ -90,6 +90,38 @@ ghost { use WasmModel.Machine };
 ghost {
     from WasmModel.Writer use
         bodies-decode as bodies_decode,
+        direct-call-two-byte-positive-module-bytes
+            as direct_call_two_byte_positive_module_bytes,
+        direct-call-two-byte-positive-module-preserves
+            as direct_call_two_byte_positive_module_preserves,
+        direct-call-three-byte-positive-module-bytes
+            as direct_call_three_byte_positive_module_bytes,
+        direct-call-three-byte-positive-module-preserves
+            as direct_call_three_byte_positive_module_preserves,
+        direct-call-four-byte-positive-module-bytes
+            as direct_call_four_byte_positive_module_bytes,
+        direct-call-four-byte-positive-module-preserves
+            as direct_call_four_byte_positive_module_preserves,
+        direct-call-five-byte-positive-module-bytes
+            as direct_call_five_byte_positive_module_bytes,
+        direct-call-five-byte-positive-module-preserves
+            as direct_call_five_byte_positive_module_preserves,
+        direct-call-two-byte-negative-module-bytes
+            as direct_call_two_byte_negative_module_bytes,
+        direct-call-two-byte-negative-module-preserves
+            as direct_call_two_byte_negative_module_preserves,
+        direct-call-three-byte-negative-module-bytes
+            as direct_call_three_byte_negative_module_bytes,
+        direct-call-three-byte-negative-module-preserves
+            as direct_call_three_byte_negative_module_preserves,
+        direct-call-four-byte-negative-module-bytes
+            as direct_call_four_byte_negative_module_bytes,
+        direct-call-four-byte-negative-module-preserves
+            as direct_call_four_byte_negative_module_preserves,
+        direct-call-five-byte-negative-module-bytes
+            as direct_call_five_byte_negative_module_bytes,
+        direct-call-five-byte-negative-module-preserves
+            as direct_call_five_byte_negative_module_preserves,
         decodes-direct-call-fixture as decodes_direct_call_fixture,
         decodes-assignment-return-module-bytes as decodes_assignment_return_module_bytes,
         decodes-two-parameter-sub-assignment-return-literal-bytes
@@ -649,6 +681,410 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
                 emitted_direct_call_start_state
               ≡ Module.execution-finished
                 [ Machine.i32-val (normalize w32 (4294967168 + byte)) ])
+    }
+    ensures direct_call_two_byte_negative_decodes {
+        (n : ℕ)
+        → 64 ≤ n
+        → n < 8192
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_two_byte_negative_module_bytes n
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × validate_module (emitted_direct_call_module (4294967295 - n))
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × run_execution_steps 6 (emitted_direct_call_module (4294967295 - n))
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 (4294967295 - n)) ]
+    }
+    ensures direct_call_three_byte_negative_decodes {
+        (n : ℕ)
+        → 8192 ≤ n
+        → n < 1048576
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_three_byte_negative_module_bytes n
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × validate_module (emitted_direct_call_module (4294967295 - n))
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × run_execution_steps 6 (emitted_direct_call_module (4294967295 - n))
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 (4294967295 - n)) ]
+    }
+    ensures direct_call_four_byte_negative_decodes {
+        (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_four_byte_negative_module_bytes n
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × validate_module (emitted_direct_call_module (4294967295 - n))
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × run_execution_steps 6 (emitted_direct_call_module (4294967295 - n))
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 (4294967295 - n)) ]
+    }
+    ensures direct_call_five_byte_negative_decodes {
+        (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_five_byte_negative_module_bytes n
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × validate_module (emitted_direct_call_module (4294967295 - n))
+              ≡ accepted (emitted_direct_call_module (4294967295 - n))
+          × run_execution_steps 6 (emitted_direct_call_module (4294967295 - n))
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 (4294967295 - n)) ]
+    }
+    ensures direct_call_two_byte_positive_decodes {
+        (bits : ℕ)
+        → 64 ≤ bits
+        → bits < 8192
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_two_byte_positive_module_bytes bits
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module bits)
+          × validate_module (emitted_direct_call_module bits)
+              ≡ accepted (emitted_direct_call_module bits)
+          × run_execution_steps 6 (emitted_direct_call_module bits)
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 bits) ]
+    }
+    ensures direct_call_three_byte_positive_decodes {
+        (bits : ℕ)
+        → 8192 ≤ bits
+        → bits < 1048576
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_three_byte_positive_module_bytes bits
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module bits)
+          × validate_module (emitted_direct_call_module bits)
+              ≡ accepted (emitted_direct_call_module bits)
+          × run_execution_steps 6 (emitted_direct_call_module bits)
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 bits) ]
+    }
+    ensures direct_call_four_byte_positive_decodes {
+        (bits : ℕ)
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_four_byte_positive_module_bytes bits
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module bits)
+          × validate_module (emitted_direct_call_module bits)
+              ≡ accepted (emitted_direct_call_module bits)
+          × run_execution_steps 6 (emitted_direct_call_module bits)
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 bits) ]
+    }
+    ensures direct_call_five_byte_positive_decodes {
+        (bits : ℕ)
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → bytes ≡ direct_call_five_byte_positive_module_bytes bits
+          × decode_module bytes
+              ≡ accepted (emitted_direct_call_module bits)
+          × validate_module (emitted_direct_call_module bits)
+              ≡ accepted (emitted_direct_call_module bits)
+          × run_execution_steps 6 (emitted_direct_call_module bits)
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 bits) ]
     }
     ensures direct_call_negative_one {
         (first : _)

@@ -59,6 +59,24 @@ from WasmModel.Writer use written-module, written-constant-return-module
 from WasmModel.Writer use
   decodes-assignment-return-literal-bytes,
   decodes-two-parameter-mul-assignment-return-literal-bytes,
+  direct-call-two-byte-positive-module-bytes,
+  direct-call-two-byte-positive-module-preserves,
+  direct-call-three-byte-positive-module-bytes,
+  direct-call-three-byte-positive-module-preserves,
+  direct-call-four-byte-positive-module-bytes,
+  direct-call-four-byte-positive-module-preserves,
+  direct-call-five-byte-positive-module-bytes,
+  direct-call-five-byte-positive-module-preserves,
+  direct-call-three-byte-positive-module-bytes,
+  direct-call-three-byte-positive-module-preserves,
+  direct-call-two-byte-negative-module-bytes,
+  direct-call-two-byte-negative-module-preserves,
+  direct-call-three-byte-negative-module-bytes,
+  direct-call-three-byte-negative-module-preserves,
+  direct-call-four-byte-negative-module-bytes,
+  direct-call-four-byte-negative-module-preserves,
+  direct-call-five-byte-negative-module-bytes,
+  direct-call-five-byte-negative-module-preserves,
   two-parameter-mul-assignment-return-literal-bytes
 from Rattle.wasm.crate.proofs.Composition use
   copy-indices-have-i32, copy-instructions-decode-code
@@ -223,6 +241,14 @@ from Rattle.wasm.crate.needs use
   compile_module-returns-clause-direct_call-goal,
   compile_module-returns-clause-direct_call_minus_sixty_five-goal,
   compile_module-returns-clause-direct_call_minus_sixty_five_decodes-goal,
+  compile_module-returns-clause-direct_call_two_byte_positive_decodes-goal,
+  compile_module-returns-clause-direct_call_three_byte_positive_decodes-goal,
+  compile_module-returns-clause-direct_call_four_byte_positive_decodes-goal,
+  compile_module-returns-clause-direct_call_five_byte_positive_decodes-goal,
+  compile_module-returns-clause-direct_call_two_byte_negative_decodes-goal,
+  compile_module-returns-clause-direct_call_three_byte_negative_decodes-goal,
+  compile_module-returns-clause-direct_call_four_byte_negative_decodes-goal,
+  compile_module-returns-clause-direct_call_five_byte_negative_decodes-goal,
   compile_module-returns-clause-direct_call_decodes-goal,
   compile_module-returns-in_err-validate_function-clause-direct_call_negative_one-goal,
   compile_module-returns-in_err-emit_function_body-clause-direct_call_negative_one-goal,
@@ -2444,7 +2470,120 @@ compile_module-loop-definition-preserved known =
           inr (grind (step.lower, is-only),
             grind (state.1, known.push.ensures.value, layout-is))
         | inr finished ↦ absurd (grind (finished.0, step.lower))
-      ]))
+      ]),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.6 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.7 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.8 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.9 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.10 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.11 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.12 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local)),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.13 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      grind (before, known.next.ensures.value.lower, known.push.ensures.value,
+        known.validate_function.ensures.nullary_i32,
+        known.validate_function.ensures.one_i32_local))
+    )
 
 pub compile_module-returns-in_err-emit_function_body-clause-direct_call {𝓁} :
   compile_module-returns-in_err-emit_function_body-clause-direct_call-goal {𝓁}
@@ -3344,7 +3483,557 @@ compile_module-loop-definition-2-preserved known =
               grind (after-first.2, known.push-2.ensures.value, body-is)))
           | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
         ]
-      ]))
+      ]),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.18 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_two_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-first-layout)
+              (grind (is-first, first-parameters))
+              (grind (is-first, first-result))
+              (grind (is-first, first-body-count))
+              n n-at-least n-below
+              (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ]),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.19 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_three_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-first-layout)
+              (grind (is-first, first-parameters))
+              (grind (is-first, first-result))
+              (grind (is-first, first-body-count))
+              n n-at-least n-below
+              (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ]),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.20 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_four_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-first-layout)
+              (grind (is-first, first-parameters))
+              (grind (is-first, first-result))
+              (grind (is-first, first-body-count))
+              n n-at-least n-below
+              (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ]),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.21 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_five_byte_negative_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-first-layout)
+              (grind (is-first, first-parameters))
+              (grind (is-first, first-result))
+              (grind (is-first, first-body-count))
+              n n-at-least n-below
+              (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128) + 128,
+                128 - suc (n / 268435456 % 128), 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ]),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.22 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_two_byte_positive_decodes
+            known.in_ok-emit_function_body.field-0
+            known.in_ok-emit_function_body.is
+            (grind is-first-layout)
+            (grind (is-first, first-parameters))
+            (grind (is-first, first-result))
+            (grind (is-first, first-body-count))
+            bits at-least below
+            (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡
+                [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ]),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.23 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_three_byte_positive_decodes
+            known.in_ok-emit_function_body.field-0
+            known.in_ok-emit_function_body.is
+            (grind is-first-layout)
+            (grind (is-first, first-parameters))
+            (grind (is-first, first-result))
+            (grind (is-first, first-body-count))
+            bits at-least below
+            (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ]),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.24 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_four_byte_positive_decodes
+            known.in_ok-emit_function_body.field-0
+            known.in_ok-emit_function_body.is
+            (grind is-first-layout)
+            (grind (is-first, first-parameters))
+            (grind (is-first, first-result))
+            (grind (is-first, first-body-count))
+            bits at-least below
+            (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ]),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.25 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (0, 0, 0) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.constant_five_byte_positive_decodes
+            known.in_ok-emit_function_body.field-0
+            known.in_ok-emit_function_body.is
+            (grind is-first-layout)
+            (grind (is-first, first-parameters))
+            (grind (is-first, first-result))
+            (grind (is-first, first-body-count))
+            bits at-least below
+            (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+                bits / 268435456, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (0, 1, 1) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_call_success
+              (grind is-second-layout)
+              (grind is-second-layout)
+              (grind (is-second, second-parameters))
+              (grind (is-second, second-variables))
+              (grind (is-second, second-result))
+              (grind (is-second, second-body-count))
+              (omega (definitions-length))
+              id call-rest
+              (grind (is-second, call-read))
+              (grind (is-second, return-read))
+              first first-at
+              (grind (id-first, is-second, first))
+              first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ])
+    )
 
 pub compile_module-loop-definition-2-init {𝓁} :
   compile_module-loop-definition-2-init-goal {𝓁}
@@ -3627,7 +4316,258 @@ compile_module-loop-definition-2-init known =
           known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
         grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
           known.zip.ensures.right) in
-      inl (left, right, known.new-function_bodies.ensures.value)))
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.6 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value))
+    ,
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.7 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.8 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ n n-at-least n-below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.9 n n-at-least n-below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.10 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.11 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value))
+    ,
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.12 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value)),
+    (λ bits at-least below first second definitions-length first-at second-at distinct
+        first-export second-export first-generics-count first-generics-terms first-result
+        first-entry first-parameters first-variables first-body-count first-body-read
+        second-result second-generics-count second-generics-terms second-entry second-parameters
+        second-variables second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.13 bits at-least below first second
+          definitions-length first-at second-at distinct first-export second-export
+          first-generics-count first-generics-terms first-result first-entry first-parameters
+          first-variables first-body-count first-body-read second-result second-generics-count
+          second-generics-terms second-entry second-parameters second-variables
+          second-body-count id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left :
+          known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right :
+          known.zip.result.right ≡ [ (0, 0, 0), (0, 1, 1) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value))
+    )
 
 pub compile_module-returns-clause-direct_call {𝓁} :
   compile_module-returns-clause-direct_call-goal {𝓁}
@@ -4091,6 +5031,481 @@ compile_module-returns-clause-general known bytes is-ok =
         decodes-written-module count parameters names emitted codes
           (parameter-counts-length definitions) (export-names-length definitions) emitted-length
           written.6 decodes types-short functions-short written.3 code-short in-range))
+
+pub compile_module-returns-clause-direct_call_two_byte_negative_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_two_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general direct-call-two-byte-negative-module-bytes
+  module-bytes
+compile_module-returns-clause-direct_call_two_byte_negative_decodes known
+  n at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.6 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+  grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+  elim layouts [
+    | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+      | inr finished ↦ finished.1
+    ]
+  ] in
+  let bodies = known.loop-definition-2.invariant.18 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+  grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [
+  0, 0x41, 128 - suc (n % 128) + 128,
+  128 - suc (n / 128 % 128), 0x0B
+  ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+  elim bodies [
+    | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+      | inr finished ↦ finished.2
+    ]
+  ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-two-byte-negative-module-bytes n =
+  grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+    first-export, second-export, first-parameters, second-parameters,
+    known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-two-byte-negative-module-preserves n at-least below)
+
+pub compile_module-returns-clause-direct_call_two_byte_positive_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_two_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+  direct-call-two-byte-positive-module-bytes module-bytes
+compile_module-returns-clause-direct_call_two_byte_positive_decodes known
+  bits at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.10 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+    grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+    elim layouts [
+      | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+        | inr finished ↦ finished.1
+      ]
+    ] in
+  let bodies = known.loop-definition-2.invariant.22 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+    grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+    elim bodies [
+      | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+        | inr finished ↦ finished.2
+      ]
+    ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-two-byte-positive-module-bytes bits =
+    grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+      first-export, second-export, first-parameters, second-parameters,
+      known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-two-byte-positive-module-preserves bits at-least below)
+
+pub compile_module-returns-clause-direct_call_three_byte_positive_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_three_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+  direct-call-three-byte-positive-module-bytes module-bytes
+compile_module-returns-clause-direct_call_three_byte_positive_decodes known
+  bits at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.11 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+    grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+    elim layouts [
+      | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+        | inr finished ↦ finished.1
+      ]
+    ] in
+  let bodies = known.loop-definition-2.invariant.23 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+    grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [
+    0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384, 0x0B
+  ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+    elim bodies [
+      | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+        | inr finished ↦ finished.2
+      ]
+    ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-three-byte-positive-module-bytes bits =
+    grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+      first-export, second-export, first-parameters, second-parameters,
+      known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-three-byte-positive-module-preserves bits at-least below)
+
+pub compile_module-returns-clause-direct_call_four_byte_positive_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_four_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+  direct-call-four-byte-positive-module-bytes module-bytes
+compile_module-returns-clause-direct_call_four_byte_positive_decodes known
+  bits at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.12 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+    grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+    elim layouts [
+      | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+        | inr finished ↦ finished.1
+      ]
+    ] in
+  let bodies = known.loop-definition-2.invariant.24 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+    grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [
+    0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+    bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+  ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+    elim bodies [
+      | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+        | inr finished ↦ finished.2
+      ]
+    ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-four-byte-positive-module-bytes bits =
+    grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+      first-export, second-export, first-parameters, second-parameters,
+      known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-four-byte-positive-module-preserves bits at-least below)
+
+pub compile_module-returns-clause-direct_call_five_byte_positive_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_five_byte_positive_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+  direct-call-five-byte-positive-module-bytes module-bytes
+compile_module-returns-clause-direct_call_five_byte_positive_decodes known
+  bits at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.13 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+    grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+    elim layouts [
+      | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+        | inr finished ↦ finished.1
+      ]
+    ] in
+  let bodies = known.loop-definition-2.invariant.25 bits at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+    grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [
+    0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+    bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+    bits / 268435456, 0x0B
+  ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+    elim bodies [
+      | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+      | inr rest ↦ elim rest [
+        | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+        | inr finished ↦ finished.2
+      ]
+    ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-five-byte-positive-module-bytes bits =
+    grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+      first-export, second-export, first-parameters, second-parameters,
+      known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-five-byte-positive-module-preserves bits at-least below)
+
+pub compile_module-returns-clause-direct_call_three_byte_negative_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_three_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+  direct-call-three-byte-negative-module-bytes module-bytes
+compile_module-returns-clause-direct_call_three_byte_negative_decodes known
+  n at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.7 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+  grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+  elim layouts [
+    | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+      | inr finished ↦ finished.1
+    ]
+  ] in
+  let bodies = known.loop-definition-2.invariant.19 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+  grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [
+  0, 0x41, 128 - suc (n % 128) + 128,
+  128 - suc (n / 128 % 128) + 128,
+  128 - suc (n / 16384 % 128), 0x0B
+  ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+  elim bodies [
+    | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+      | inr finished ↦ finished.2
+    ]
+  ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-three-byte-negative-module-bytes n =
+  grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+    first-export, second-export, first-parameters, second-parameters,
+    known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-three-byte-negative-module-preserves n at-least below)
+
+pub compile_module-returns-clause-direct_call_four_byte_negative_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_four_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+  direct-call-four-byte-negative-module-bytes module-bytes
+compile_module-returns-clause-direct_call_four_byte_negative_decodes known
+  n at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.8 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+  grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+  elim layouts [
+    | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+      | inr finished ↦ finished.1
+    ]
+  ] in
+  let bodies = known.loop-definition-2.invariant.20 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+  grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [
+  0, 0x41, 128 - suc (n % 128) + 128,
+  128 - suc (n / 128 % 128) + 128,
+  128 - suc (n / 16384 % 128) + 128,
+  128 - suc (n / 2097152 % 128), 0x0B
+  ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+  elim bodies [
+    | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+      | inr finished ↦ finished.2
+    ]
+  ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-four-byte-negative-module-bytes n =
+  grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+    first-export, second-export, first-parameters, second-parameters,
+    known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-four-byte-negative-module-preserves n at-least below)
+
+pub compile_module-returns-clause-direct_call_five_byte_negative_decodes {𝓁} :
+  compile_module-returns-clause-direct_call_five_byte_negative_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+  direct-call-five-byte-negative-module-bytes module-bytes
+compile_module-returns-clause-direct_call_five_byte_negative_decodes known
+  n at-least below
+  first second definitions-length first-at second-at distinct first-export second-export
+  first-generics-count first-generics-terms first-result first-entry first-parameters
+  first-variables first-body-count first-body-read second-result second-generics-count
+  second-generics-terms second-entry second-parameters second-variables second-body-count
+  id id-first call-rest call-read return-read bytes is-ok =
+  let layouts = known.loop-definition.invariant.9 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export first-generics-count
+    first-generics-terms first-result first-entry first-parameters first-variables
+    first-body-count first-body-read second-result second-generics-count second-generics-terms
+    second-entry second-parameters second-variables second-body-count id id-first call-rest
+    call-read return-read in
+  let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+  grind (known.in-None.is, known.next.ensures.value) in
+  let layouts-is :
+    known.loop-definition.layouts ≡ [ (0, 0, 0), (0, 1, 1) ] =
+  elim layouts [
+    | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+      | inr finished ↦ finished.1
+    ]
+  ] in
+  let bodies = known.loop-definition-2.invariant.21 n at-least below first second
+    definitions-length first-at second-at distinct first-export second-export
+    first-generics-count first-generics-terms first-result first-entry first-parameters
+    first-variables first-body-count first-body-read second-result second-generics-count
+    second-generics-terms second-entry second-parameters second-variables second-body-count
+    id id-first call-rest call-read return-read in
+  let bodies-iterator-empty :
+    known.loop-definition-2.definition-iterator.left ≡ [] =
+  grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let first-body = [
+  0, 0x41, 128 - suc (n % 128) + 128,
+  128 - suc (n / 128 % 128) + 128,
+  128 - suc (n / 16384 % 128) + 128,
+  128 - suc (n / 2097152 % 128) + 128,
+  128 - suc (n / 268435456 % 128), 0x0B
+  ] in
+  let second-body = [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ] in
+  let bodies-is :
+    known.loop-definition-2.function_bodies ≡ [ first-body, second-body ] =
+  elim bodies [
+    | inl initial ↦ absurd (grind (initial.0, bodies-iterator-empty))
+    | inr rest ↦ elim rest [
+      | inl after-first ↦ absurd (grind (after-first.0, bodies-iterator-empty))
+      | inr finished ↦ finished.2
+    ]
+  ] in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bytes-are :
+    bytes ≡ direct-call-five-byte-negative-module-bytes n =
+  grind (general.2, layouts-is, bodies-is, definitions-length, first-at, second-at,
+    first-export, second-export, first-parameters, second-parameters,
+    known.deref-3.ensures.value) in
+  grind (bytes-are, direct-call-five-byte-negative-module-preserves n at-least below)
 
 pub compile_module-returns-clause-constant_return_decodes {𝓁} :
       compile_module-returns-clause-constant_return_decodes-goal {𝓁}

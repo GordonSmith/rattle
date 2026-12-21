@@ -3,18 +3,22 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
-from RattleDenotation.Context use Context, has_type
-from RattleDenotation.Operations use Call, Op
+from RattleDenotation.Context use Context, concrete, has_type
+from RattleDenotation.Operations use Call, Op, call as invoke
 from RattleDenotation.Denotation use
-    and_then, finish_with, normally, or_fault, returning, run_body, run_statement
-from RattleDenotation.Expressions use Locals, read, read_as, update
+    and_then, finish_with, normally, or_fault, returning, run_body, run_statement,
+    run-call-statement-emits-invocation, write
+from RattleDenotation.Expressions use
+    Locals, callee_too_deep, read, read_as, read_callee, update
 from RattleLanguage.Syntax use
-    Body, Ty, add, assign, binary, constant, copy, i32, int as int_ty, mul, operand, return, skip,
-    sub, wrapping, ◌⨾◌
+    Body, FunctionRef, Local, Operand, Ty, add, assign, binary, call, constant, copy, i32,
+    int as int_ty, mul, operand, return, skip, sub, wrapping, ◌⨾◌
 from RattleLanguage.Operators use wrap
-from RattleTrees.Tree use pure, ◌>>=◌, ◌⊕◌
+from RattleTrees.Node use op
+from RattleTrees.Tree use node, pure, ◌>>=◌, ◌⊕◌
 from RattleTrees.Proofs.Tree use pure-bind
-from RattleLanguage.Options use bind
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Types use Concrete
 from Rattle.wasm.crate.proofs.Representation use
     LocalsRelated, ValueRelated, signed-i32, set-local-preserves-relation, value-index-below,
     wrapping-i32-add-assignment-then-return-simulates,
@@ -22,7 +26,7 @@ from Rattle.wasm.crate.proofs.Representation use
     wrapping-i32-mul-preserves-related, wrapping-i32-sub-preserves-related,
     wrapping-i32-sub-assignment-then-return-simulates,
     wrapping-i32-mul-assignment-then-return-simulates
-from RattleLanguage.Value use Value as SourceValue, int
+from RattleLanguage.Value use Callee, Value as SourceValue, int
 from Rattle.mir.specs.Internal.Parser use Bytes, Raw
 from Rattle.mir.specs.Internal.Parser use Reads
 use Rattle.mir.specs.Internal.Grammar
@@ -74,6 +78,7 @@ from Rattle.wasm.specs.CopyBody use
 from native.List use get_elem?, length
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inr
 from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -1020,6 +1025,53 @@ copy-body-simulates context types source target ((destination, index) ∷ rest) 
         → length ((destination, index) ∷ rest) + length ((destination, index) ∷ rest) + 2
             ≡ suc (suc (length rest + length rest + 2))
     step-count rest = omega
+
+pub call-answer-updates-related-locals :
+    (context : Context) (types : List Ty) (source : Locals)
+    (before after : List Value) (target : ℕ)
+    (source-value : SourceValue) (encoded : Value)
+    → LocalsRelated source before
+    → ValueRelated source-value encoded
+    → write context types source target source-value
+        ≡ some (update source target source-value)
+    → write-local target encoded before ≡ locals-updated after
+    → finish_with context types source target source-value
+        ≡ pure (normally (update source target source-value))
+      × LocalsRelated (update source target source-value) after
+call-answer-updates-related-locals context types source before after target
+    source-value encoded related value-related source-written target-written =
+  (rw source-written refl,
+    set-local-preserves-relation source before after target source-value encoded
+      related value-related target-written)
+
+pub call-statement-node-and-answer-preserves :
+    (context : Context) (types : List Ty) (source : Locals)
+    (before after : List Value) (target : Local) (name : FunctionRef)
+    (arguments : List Operand) (callee : Callee) (values : List SourceValue)
+    (result : Concrete) (source-value : SourceValue) (encoded : Value)
+    → callee_too_deep context source name ≡ false
+    → read_callee context source name ≡ some callee
+    → traverse (read context source) arguments ≡ some values
+    → bind (get_elem? types target) (concrete context) ≡ some result
+    → LocalsRelated source before
+    → ValueRelated source-value encoded
+    → write context types source target source-value
+        ≡ some (update source target source-value)
+    → write-local target encoded before ≡ locals-updated after
+    → run_statement context types (call target name arguments) source
+        ≡ node (op (inr (invoke callee values result))
+            λ answer. finish_with context types source target answer)
+      × (finish_with context types source target source-value
+          ≡ pure (normally (update source target source-value)))
+      × LocalsRelated (update source target source-value) after
+call-statement-node-and-answer-preserves context types source before after target name
+    arguments callee values result source-value encoded callee-safe callee-read
+    arguments-read result-typed related value-related source-written target-written =
+  let node-equality = run-call-statement-emits-invocation context types target name arguments
+      source callee values result callee-safe callee-read arguments-read result-typed in
+  let continuation = call-answer-updates-related-locals context types source before after
+      target source-value encoded related value-related source-written target-written in
+  (node-equality, continuation.0, continuation.1)
 
 pub copy-index-has-i32 : (index : ℕ) → index < 3
     → type-at index [ i32-ty, i32-ty, i32-ty ] ≡ has-type i32-ty

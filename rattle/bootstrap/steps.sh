@@ -27,7 +27,17 @@ root() {
 
 dependencies() {
   [ "$1" = library/core ] || echo library/core
-  sed -En 's|^ *(deps = \[)?"//([^"]*).*|\2|p' "${1%:*}/BUILD.bazel"
+  awk '
+    /^[[:space:]]*deps = \[/ { in_deps = 1 }
+    in_deps {
+      line = $0
+      while (match(line, /"\/\/[^"]+"/)) {
+        print substr(line, RSTART + 3, RLENGTH - 4)
+        line = substr(line, RSTART + RLENGTH)
+      }
+      if (/\]/) in_deps = 0
+    }
+  ' "${1%:*}/BUILD.bazel"
 }
 
 # Lists a crate and all those below it, each after its dependencies.

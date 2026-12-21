@@ -22,26 +22,32 @@ from RattleLanguage.Bytes use Bytes, read_number
 from RattleLanguage.MemoryOp use find_static, load
 from RattleLanguage.Options use all, bind, find, is_some, only_if, traverse
 from RattleLanguage.Syntax use
-    AbortKind, Arms, BinaryOp, Body, Function, Local, Ordering, Rvalue, Statement, Term, TraitId,
-    Ty, abort, add, arm, assign, block, bulk, call, exit, fetch, intrinsic, label, local_types,
-    loop, otherwise, read_constant, return, skip, store, sub, switch, type_overflow, unreachable,
-    vector, with_storage, with_witness, ◌⨾◌
+    AbortKind, Arms, BinaryOp, Body, Function, FunctionRef, Local, Operand, Ordering, Rvalue,
+    Statement, Term, TraitId, Ty, abort, add, arm, assign, block, bulk, call, exit, fetch,
+    intrinsic, label, local_types, loop, otherwise, read_constant, return, skip, store, sub, switch,
+    type_overflow, unreachable, vector, with_storage, with_witness, ◌⨾◌
 from RattleLanguage.Target use Target
 from RattleLanguage.Types use
     Concrete, Declarations, add_terms, from_args, instantiate, part_of, same_type, witness_of
-from RattleLanguage.Value use Pointer, Value, has_nan
+from RattleLanguage.Value use Callee, Pointer, Value, has_nan
 from RattleTrees.Node use choose, fault, map_children, op, ω, ◌⊕◌
 from RattleTrees.Tree use Tree, iterate, node, pure, trigger, ◌>>=◌
+from RattleTrees.Proofs.Tree use pure-bind, trigger-bind
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
+from std.Path use refl, ◌∙◌, ◌≡◌
 
 abbrev pub or_fault : {A : Type 0} → Option A → Tree (Op ⊕ Call) A
 or_fault (some a) = pure a
 or_fault none = node fault
+
+pub or-fault-some : {A : Type 0} (value : A) → or_fault (some value) ≡ pure value
+unfolding or_fault
+or-fault-some value = refl
 
 abbrev pub aborting : {A : Type 0} → AbortKind → Tree (Op ⊕ Call) A
 aborting kind = node (op (inl (abort kind)) absurd)
@@ -252,6 +258,45 @@ abbrev mutual
       cond (is_some (find (eqb bits) keys)) (run_body context types body locals)
         (run_arms context types rest bits locals)
   run_arms context types (otherwise body) bits locals = run_body context types body locals
+
+pub run-call-statement-emits-invocation :
+    (context : Context) (types : List Ty) (target : Local) (name : FunctionRef)
+    (arguments : List Operand) (locals : Locals)
+    (callee : Callee) (values : List Value) (result : Concrete)
+    → callee_too_deep context locals name ≡ false
+    → read_callee context locals name ≡ some callee
+    → traverse (read context locals) arguments ≡ some values
+    → bind (get_elem? types target) (concrete context) ≡ some result
+    → run_statement context types (call target name arguments) locals
+      ≡ node (op (inr (call callee values result))
+          λ value. finish_with context types locals target value)
+unfolding run_statement cond or_fault
+run-call-statement-emits-invocation context types target name arguments locals callee values
+    result callee-safe callee-read arguments-read result-ty =
+  let expanded :
+      run_statement context types (call target name arguments) locals
+        ≡ pure callee >>= λ callee'.
+            pure values >>= λ values'.
+            pure result >>= λ result'.
+            trigger (inr (call callee' values' result'))
+              >>= finish_with context types locals target =
+    rw (callee-safe, callee-read, arguments-read, result-ty,
+      or-fault-some callee, or-fault-some values, or-fault-some result) refl in
+  expanded
+    ∙ pure-bind callee (λ callee'.
+        pure values >>= λ values'.
+        pure result >>= λ result'.
+        trigger (inr (call callee' values' result'))
+          >>= finish_with context types locals target)
+    ∙ pure-bind values (λ values'.
+        pure result >>= λ result'.
+        trigger (inr (call callee values' result'))
+          >>= finish_with context types locals target)
+    ∙ pure-bind result (λ result'.
+        trigger (inr (call callee values result'))
+          >>= finish_with context types locals target)
+    ∙ trigger-bind (inr (call callee values result))
+        (λ value. finish_with context types locals target value)
 
 -- A body has to end by returning a value of the right type.
 abbrev pub returned_value : Context → Ty → Flow → Option Value

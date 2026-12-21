@@ -479,7 +479,339 @@ compile_module = record {
     → only.function.now.parameters ≡ []
     → only.function.now.variables ≡ []
     → ((now.definition-iterator ≡ [ only ] × now.layouts ≡ [])
-      ⊎ (now.definition-iterator ≡ [] × now.layouts ≡ [ (0, 0, 0) ])));
+      ⊎ (now.definition-iterator ≡ [] × now.layouts ≡ [ (0, 0, 0) ])))
+    × ((n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (0, 0, 0) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))));
   loop-definition-2 = λ now.
     (length now.function_bodies + length now.definition-iterator.left
         ≡ length now.args.definitions.now
@@ -1033,6 +1365,442 @@ compile_module = record {
           × now.definition-iterator.right ≡ []
           × now.function_bodies ≡ [
               [ 0, 0x41, 191, 127, 0x0B ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [ 0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128), 0x0B ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128), 0x0B ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [ 0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128), 0x0B ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128), 0x0B ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [ 0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128), 0x0B ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128), 0x0B ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return
+          (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [ 0, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128) + 128,
+                  128 - suc (n / 268435456 % 128), 0x0B ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 0, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128) + 128,
+                128 - suc (n / 268435456 % 128), 0x0B ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [
+                  0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                  bits / 16384, 0x0B
+                ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384, 0x0B
+              ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [
+                  0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                  bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+                ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152, 0x0B
+              ],
+              [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+            ]))))
+    × ((bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → (first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ []
+    → first.function.now.variables ≡ []
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        first.function.now.body.bytes []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ []
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (0, 0, 0), (0, 1, 1) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [
+                [
+                  0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                  bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+                  bits / 268435456, 0x0B
+                ],
+              ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [
+                0, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+                bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+                bits / 268435456, 0x0B
+              ],
               [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
             ]))));
 }
