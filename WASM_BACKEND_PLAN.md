@@ -214,6 +214,24 @@ implemented, not that the full compiler-correctness goal is proved.
    proof is parametric in all bounded copy and return indices. This closes the
    copy-only arbitrary-input execution seam, not general supported-body
    preservation.
+   A further conditional slice proves exact emission for a constant Bool
+   condition with one constant-i32 return in each arm, followed by a
+   top-level constant-i32 return. `emit_function_body` proves the complete
+   function-body bytes and decodes them as the model's `i32-if-return-then-return-code`;
+   the nested arm returns use explicit Wasm `return` instructions while the
+   top-level return emits its result followed by the function end. The parser
+   reads and immediate/depth bounds are explicit. `emit_conditional` and
+   `emit_statements` also prove their respective exact instruction suffixes.
+   The parsed source body is also proved to return the selected arm's value
+   for conditions zero and one. A successful read of that selected constant
+   derives the source/Wasm value relation. A fixed `compile_module` clause
+   now proves exact module bytes and decoding to `written-module` for this
+   body shape; `constant-if-return-written-module` identifies that decoded
+   module with the model used by the source/execution composition. This
+   connects the fixed compiler output to the fixed-condition source/model
+   result, but does not generalize body decoding or simulation.
+   This remains a fixed body shape, not the general `bodies_decode` theorem
+   for `emit_function_body` or `compile_module`.
    For the fixed two-definition
    direct-call shape, `compile_module` also has a negative-immediate clause
    that separately proves exact output bytes and that those bytes decode,
@@ -255,16 +273,37 @@ implemented, not that the full compiler-correctness goal is proved.
    through the return continuation, and a related answer with successful
    local write premises reduces that continuation to the expected source
    return; the copy-local read is derived from the update. This narrows the
-   source-side sequencing gap but still does not
-   establish the callee-result relation or connect the continuation to the
+   source-side sequencing gap but does not connect the continuation to the
    module-aware call execution. `compiled-direct-call-and-return-preserves`
    packages this source `run_body` sequence with the fixed direct-call
    module's decoding, validation, and exported result; it remains conditional
-   on the source answer being related to that result and successful local
-   writes. It also exposes the model's exact export start state and the
+   on successful local writes. For this fixed constant callee, the relation
+   between the source value read from its constant body and the Wasm result is
+   now derived from source constant semantics and the i32 bit bounds rather
+   than supplied as an answer-relatedness premise. It also exposes the model's
+   exact export start state and the
    six-step fixture's first call-entry state, so the source call effect is
    composed alongside the actual module dispatch rather than only its final
-   result. The proof-gated backend build and uncached `model_test`,
+   result. It now also carries the source `Program.enter` result for the fixed
+   constant-return callee, under explicit function lookup, runnability, result
+   checking, and read premises (successful reads establish source typing and
+   the i32 bit bound). The composition also exposes `run_function`'s proved
+   result as that source value and derives its relation to the module result.
+   Entry exposes `reserve for_frame` with a continuation returning the source
+   value, and the composed theorem proves the source call's invocation equals
+   the one passed to `Program.enter`. Binding that entry into the caller's
+   continuation yields the reservation node with the source value supplied to
+   the caller continuation. The reservation itself still has no proved
+   correspondence to the Wasm module's call-frame setup. The MIR side of this
+   fixed callee is now explicit: `one-return-body-meaning` derives the source
+   body from a one-statement parsed MIR return, and
+   `one-return-function-meaning` derives the syntax function via
+   `Rattle.mir.specs.Items.function_of`. The source composition now requires
+   `Program.functions[0]` to equal that mapped MIR function, rather than a
+   separately assumed constant-return syntax function. It still does not
+   derive that program-table entry or the source-ID-to-Wasm-index mapping from
+   compiler output.
+   The proof-gated backend build and uncached `model_test`,
    `wasm_run`, and `scalars_wasm_test` all pass for this composition.
    Separately, the arbitrary-list copy sequence now
    carries an explicit `CopyLocalExecution` trace and composes it with the
@@ -606,7 +645,9 @@ implemented, not that the full compiler-correctness goal is proved.
    narrow direct-call emitter output decodes as the corresponding model code.
    `compiled-constant-return-preserves` now composes a compiled-byte decoding
    premise with the source constant-return run, model validation and execution,
-   and the `ValueRelated` result for every i32 bit pattern.
+   and derives the `ValueRelated` result for every i32 bit pattern from the
+   successful source constant read; source typing and the i32-width bound are
+   derived from that read as well.
    The one-byte-negative direct-call compiler clause separately proves exact
    bytes, decoding, validation, and six-step execution of the expected model
    module for its one-byte signed-LEB range. The Wasm model and
@@ -675,13 +716,28 @@ implemented, not that the full compiler-correctness goal is proved.
    premises. The body decoder clauses can supply that bridge's decode premise,
    and `compile_module` now proves exact bytes, complete decoding, validation,
    and execution for one exported nullary i32 return with any 32-bit constant,
-   partitioned across all positive and negative signed-LEB widths. This is a
-   fixed-shape compiler-output case only: no theorem yet discharges decoding
+   partitioned across all positive and negative signed-LEB widths. The
+   two-arm constant-i32 conditional shape now also has exact body and module
+   bytes, decoding, and decoded-module validation guarantees in `compile_module`.
+   `constant-if-return-written-module` identifies that result with the model
+   module used by source simulation for conditions zero and one. The selected
+   source value relation
+   follows from the successful source constant read. This connects one fixed
+   conditional compiler output to source/model execution; the
+   `compiled-constant-if-return-source-module-preserves-zero` and `...-one`
+   theorems package its decode premise with the source run, explicit model
+   validation, `run-export` execution, and selected-value relation. The
+   `compiled-constant-if-return-source-module-preserves-condition` result
+   proves that `condition < 2` yields the zero/one Bool cases and provides the
+   corresponding preservation results for each. The body shape remains fixed.
+   These are fixed-shape
+   compiler-output cases only: no theorem yet discharges decoding
    for every supported
    `emit_function_body` result or connects arbitrary `compile_module` bytes to
-   a valid decoded model module; the new
-   addition, subtraction, and multiplication clauses are fixed-fixture
-   exceptions. General
+   a valid decoded model module; the addition, subtraction, and multiplication
+   clauses are fixed-fixture exceptions. The latest proof-gated backend and
+   model builds pass, as do the uncached `model_test`, `wasm_run`, and
+   `scalars_wasm_test` targets. General
    control-stack/call-state simulation remains open: `Control.control-step`
    returns `control-stuck` for `call-function`, while `Module.execution-step`
    resolves calls against a module function table and maintains `CallFrame`s.
@@ -832,6 +888,9 @@ implemented, not that the full compiler-correctness goal is proved.
   errors or holes. The backend proof gate also passes with all 20 representation
   declarations, including the wrapping-add and assignment-then-return
   simulation theorems.
+- The latest uncached `antt check --no-cache wasm-model/src` admits all 785
+  Wasm-model declarations with zero rejections or holes; the proof-gated
+  `//compiler/backend/wasm/model:model` target passes.
 - The documented 30-file official regression passes again: 1,524 assertions,
   39 whole modules and 15 slices validated, 133 invalid and 877 malformed
   modules rejected, and 172 decoded/455 decoder-rejected modules. Unsupported
@@ -954,7 +1013,9 @@ implemented, not that the full compiler-correctness goal is proved.
   The new `compiled-constant-return-preserves` composition also passes the
   proof-gated backend build; it packages, for arbitrary i32 bits, the
   compiled-module decode premise together with source execution, model
-  validation/execution, and source/target value relatedness.
+  validation/execution, and a source/target value relation derived from the
+  successful source constant read. The i32-width bound and source typing are
+  also derived rather than assumed.
   **Continuation:** the model's parameterized two-byte-negative module
   decoder/validator/execution composition passes an uncached check of all 717
   Wasm-model declarations. The source-call invocation-node theorem passes an
@@ -1001,11 +1062,46 @@ implemented, not that the full compiler-correctness goal is proved.
   `compile_module.general` still needs a `bodies_decode` proof for every
   supported emitted body. The call result is still conditional because source
   calls are `Call` effects whose selected callee executes through
-  `Program.enter` (including a `reserve for_frame` operation), while the Wasm
-  module model has no corresponding source-effect handler or MIR-to-callee
-  refinement. The exact call fixture therefore still assumes source-answer
-  relatedness and does not prove that the selected source callee computes the
-  module's returned value.
+  `Program.enter` (including a `reserve for_frame` operation). The fixed
+  constant-return callee now has a proved pure body result and a `Program.enter`
+  theorem that exposes this reservation and its result continuation; the
+  composed caller theorem includes that entry and exposes `run_function`'
+  source result explicitly. Its successful constant read establishes source
+  typing and the i32-width bound; together with function-lookup, runnability,
+  result-checking, and local-write premises, it proves that result related to
+  the module's result. The Wasm module model still has no corresponding
+  source-effect handler or MIR-to-callee refinement: the fixed call effect is
+  now bound through `Program.enter` and its result continuation, but the
+  resulting `reserve for_frame` has no proved correspondence to the Wasm
+  module's call-frame setup, and
+  `compile_module.general` still lacks `bodies_decode` for all supported
+  emitted bodies. The emitter handles assignments, calls, conditionals,
+  switches, blocks, loops, and returns, while its current proof invariant
+  covers selected fixture shapes rather than a compositional
+  decoder-preservation fact for every branch and nested control emitter.
+  `nullary-direct-call-source-frame-simulation` now specializes the call seam
+  to the fixed emitted two-function fixture: it pairs the source call operation
+  and answer continuation with the model's concrete callee-entry step and the
+  two-step caller-frame resumption that stores the returned i32. The source and
+  module result relation remains an explicit premise; this does not interpret
+  `reserve for_frame` or derive the selected callee body from MIR. The backend
+  proof gate passes with this theorem. The model's 785 declarations pass an
+  uncached check with zero rejections or holes, and the model/runtime/scalar
+  regression targets pass.
+  The latest conditional-body extension proves exact complete function-body
+  bytes and model decoding for a constant Bool conditional with two
+  one-byte constant-i32 return arms followed by a one-byte constant-i32
+  top-level return. The model's body shape uses the function end for that
+  final return, matching the emitter. Fixed-condition source-to-model
+  execution composition is proved for condition zero and one; successful
+  selected-arm reads derive the source/Wasm value relation. The proof-gated
+  model and backend builds and the uncached model, backend-run, and scalar-Wasm
+  tests pass. General body decoding, general compiler-output connection, and
+  conditional simulation for arbitrary conditions and bodies remain open.
+  The fixed compiler-output clause proves exact bytes and complete module
+  decoding to the same `written-module` used by the condition-zero/one source
+  simulation; it does not prove generated-module validity for arbitrary
+  supported bodies.
 
 ## Problem and agreed approach
 

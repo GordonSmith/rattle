@@ -3,23 +3,28 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
-from RattleDenotation.Context use Context, concrete, has_type
-from RattleDenotation.Operations use Call, Op, call as invoke
+from RattleDenotation.Context use Context, concrete, has_type, have_types
+from RattleDenotation.Operations use Call, Op, call as invoke, for_frame, reserve
 from RattleDenotation.Denotation use
-    and_then, finish_with, normally, or_fault, reserving, returning, run_body, run_statement,
+    and_then, check_result, context_of, denotation, finish_with, goes_on, normally, or_fault,
+    or-fault-some, prologue, reserving, returned_value, returning, run_body, run_function,
+    run_statement,
     run-call-statement-emits-invocation, write
 from RattleDenotation.Expressions use
-    Locals, callee_too_deep, read, read_as, read_callee, update
-from RattleDenotation.Tables use late_method
+    Locals, callee_too_deep, read, read_as, read_callee, scalar_value, update
+from RattleDenotation.Program use Program, enter, tree_for
+from RattleDenotation.Tables use builds_tables, late_method
 from RattleLanguage.Syntax use
-    Body, FunctionRef, Local, Operand, Ty, add, assign, binary, call, constant, copy, i32,
+    Body, Function as SourceFunction, FunctionRef, Generics, Local, Operand, Ty, add, assign,
+    binary, call, cond as syntax_cond,
+    bool as bool_ty, constant, copy, i32,
     int as int_ty, mul, operand, return, skip, sub, wrapping, ◌⨾◌
-from RattleLanguage.Operators use wrap
+from RattleLanguage.Operators use constant_value, wrap
 from RattleTrees.Node use op
 from RattleTrees.Tree use node, pure, ◌>>=◌, ◌⊕◌
 from RattleTrees.Proofs.Tree use node-bind, pure-bind
 from RattleLanguage.Options use bind, is_some, traverse
-from RattleLanguage.Types use Concrete
+from RattleLanguage.Types use Concrete, Declarations, add_terms, part_of
 from Rattle.wasm.crate.proofs.Representation use
     LocalsRelated, ParameterValuesRelated, ValueRelated, signed-i32, unsigned-i32, boolean,
     set-local-preserves-relation, value-index-below,
@@ -28,9 +33,13 @@ from Rattle.wasm.crate.proofs.Representation use
     wrapping-i32-mul-preserves-related, wrapping-i32-sub-preserves-related,
     wrapping-i32-sub-assignment-then-return-simulates,
     wrapping-i32-mul-assignment-then-return-simulates
-from RattleLanguage.Value use Callee, Value as SourceValue, int
+from RattleLanguage.Value use Callee, Value as SourceValue, bool as source_bool, int
+from RattleLanguage.Value use from_bits, to_bits, width as integer-width
+from RattleLanguage.Proofs.Value use to_bits-from_bits
 from Rattle.mir.specs.Internal.Parser use Bytes, Raw
 from Rattle.mir.specs.Internal.Parser use Reads
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.mir.specs.Items use function_of
 use Rattle.mir.specs.Internal.Grammar
 from WasmModel.Control use
     ControlSequence, ControlState, ControlStepResult, basic, control-finished, control-next,
@@ -47,9 +56,12 @@ from WasmModel.Module use
     execution-advanced, execution-state, execution-step,
     execution-step-enters-i32-function,
     resumed-call-writes-i32-result,
-    wasm-module, run-execution-steps, copy-code-module, copy-code-module-validates,
+    WasmModule, wasm-module, function-export, run-execution-steps,
+    copy-code-module, copy-code-module-validates,
     copy-code-module-executes-from-state,
     copy-code-steps, validate-module,
+    constant-if-return-module as model-constant-if-return-module,
+    constant-if-return-module-validates as model-constant-if-return-module-validates,
     constant-return-module, constant-return-module-validates,
     constant-return-module-executes,
     wrapping-add-two-parameters-module,
@@ -68,16 +80,18 @@ from WasmModel.Module use
     arguments-found, extract-call-arguments, function-type, function-type-at,
     values-match-types
 from WasmModel.Writer use
-    copy-code-written-module, written-module, written-constant-return-module
+    copy-code-written-module, written-module, written-constant-return-module,
+    written-single-module-correct
 from WasmModel.Decode use
-    SequenceDecoder, SequenceEnd, decode-sequence, decode-sequence-step,
+    Code, SequenceDecoder, SequenceEnd, decode-sequence, decode-sequence-step,
     decode-code, decode-module, decode-step-local-get, decode-step-local-set, decoded-sequence,
     decodes-code-one-i32-local, decodes-end-byte, decodes-end-byte-with-fuel,
     decodes-wrapping-i32-sub-assignment-return-code, end-byte,
     one-i32-local-code, decodes-wrapping-i32-mul-assignment-return-code,
     decodes-wrapping-i32-add-local-assignment-return-code,
     wrapping-add-local-assignment-return-code, wrapping-mul-assignment-return-code,
-    wrapping-sub-assignment-return-code, i32-constant-return-code
+    wrapping-sub-assignment-return-code, i32-constant-return-code,
+    function-code, i32-if-return-then-return-code
 from WasmModel.Scalar use
     Word, add as wasm-add, add-op, bool-to-i32, mul as wasm_mul, mul-op,
     modulus, normalize, sub as wasm-sub, sub-op, w32
@@ -88,17 +102,81 @@ from Rattle.mir.specs.Bodies use body_of, statement_of, statement_with
 from Rattle.mir.specs.Lemmas.Bodies use body_of_next, body_of_none
 from Rattle.mir.types use
     body-Statement as Statement_, operator-BinaryOp as BinaryOp_, operator-Mode as Mode_,
-    rvalue-Operand as Operand_, rvalue-Rvalue as Rvalue_, ty-IntTy as IntTy_, ty-Ty as Ty_
+    item-Entry as Entry_variants, rvalue-Operand as Operand_,
+    rvalue-Rvalue as Rvalue_, ty-IntTy as IntTy_, ty-Ty as Ty_
 from Rattle.mir.specs.Meaning use operand_of
 from Rattle.wasm.specs.CopyBody use
     CopyIndicesBelow, CopyStatements, copy-code, copy-decoder-fuel,
     copy-decoder-fuel-plus, copy-instructions, copy-instructions-byte-fuel
 from native.List use get_elem?, length
-from std.Bool use false, true
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inr
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub constant-if-return-module : ℕ → ℕ → ℕ → ℕ → WasmModule
+constant-if-return-module condition then-value else-value result-value =
+    model-constant-if-return-module condition then-value else-value result-value
+
+pub constant-if-return-written-module :
+    (condition then-value else-value result-value : ℕ)
+    → written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+        [ i32-if-return-then-return-code
+            condition then-value else-value result-value ]
+      ≡ constant-if-return-module condition then-value else-value result-value
+unfolding constant-if-return-module model-constant-if-return-module
+    i32-if-return-then-return-code
+constant-if-return-written-module condition then-value else-value result-value =
+    written-single-module-correct
+      (i32-if-return-then-return-code condition then-value else-value result-value)
+
+pub constant-if-return-module-executes-zero :
+    (then-value else-value result-value : ℕ)
+    → run-export 4 (constant-if-return-module 0 then-value else-value result-value)
+        [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 else-value) ])
+unfolding run-export constant-if-return-module model-constant-if-return-module normalize
+constant-if-return-module-executes-zero then-value else-value result-value = refl
+
+pub constant-if-return-module-executes-one :
+    (then-value else-value result-value : ℕ)
+    → run-export 4 (constant-if-return-module 1 then-value else-value result-value)
+        [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 then-value) ])
+unfolding run-export constant-if-return-module model-constant-if-return-module normalize
+constant-if-return-module-executes-one then-value else-value result-value = refl
+
+pub constant-if-return-module-validates :
+    (condition then-value else-value result-value : ℕ)
+    → validate-module (constant-if-return-module
+        condition then-value else-value result-value)
+      ≡ accepted (constant-if-return-module
+          condition then-value else-value result-value)
+constant-if-return-module-validates condition then-value else-value result-value =
+    model-constant-if-return-module-validates condition then-value else-value result-value
+
+pub constant-if-return-written-module-executes-zero :
+    (then-value else-value result-value : ℕ)
+    → run-export 4
+        (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-if-return-then-return-code 0 then-value else-value result-value ])
+        [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 else-value) ])
+constant-if-return-written-module-executes-zero then-value else-value result-value =
+    rw (constant-if-return-written-module 0 then-value else-value result-value)
+      (constant-if-return-module-executes-zero then-value else-value result-value)
+
+pub constant-if-return-written-module-executes-one :
+    (then-value else-value result-value : ℕ)
+    → run-export 4
+        (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-if-return-then-return-code 1 then-value else-value result-value ])
+        [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 then-value) ])
+constant-if-return-written-module-executes-one then-value else-value result-value =
+    rw (constant-if-return-written-module 1 then-value else-value result-value)
+      (constant-if-return-module-executes-one then-value else-value result-value)
 
 pub write-local-in-bounds : (locals : List Value) (index : ℕ) (value : Value)
     → index < length locals
@@ -115,6 +193,34 @@ pub normalize-word-bits : (word : Word w32) → normalize w32 word.0 ≡ word
 unfolding normalize modulus
 normalize-word-bits word =
     Σ_prop_path (λ _. le_prop) (mod-eq_of_lt word.1)
+
+pub constant-i32-read-is-typed :
+    (context : Context) (locals : Locals) (bits : ℕ) (value : SourceValue)
+    → read context locals (constant (int_ty i32) bits) ≡ some value
+    → has_type context value (int_ty i32) ≡ true
+unfolding read scalar_value
+constant-i32-read-is-typed context locals bits value reads = grind_qf only reads
+
+pub constant-i32-read-bits-below-modulus :
+    (context : Context) (locals : Locals) (bits : ℕ) (value : SourceValue)
+    → read context locals (constant (int_ty i32) bits) ≡ some value
+    → bits < modulus w32
+unfolding read scalar_value constant_value modulus integer-width
+constant-i32-read-bits-below-modulus context locals bits value reads =
+  grind only reads
+
+pub constant-i32-read-is-related :
+    (context : Context) (locals : Locals) (bits : ℕ) (value : SourceValue)
+    → read context locals (constant (int_ty i32) bits) ≡ some value
+    → ValueRelated value (i32-val (normalize w32 bits))
+unfolding read scalar_value constant_value normalize modulus
+constant-i32-read-is-related context locals bits value reads =
+  let bits-small = constant-i32-read-bits-below-modulus context locals bits value reads in
+  let value-is : value ≡ int i32 (from_bits i32 bits) = grind_qf only reads in
+  rw value-is (
+    signed-i32 (from_bits i32 bits) (normalize w32 bits)
+      (to_bits-from_bits i32 bits bits-small
+        ∙ sym (mod-eq_of_lt bits-small)))
 
 pub i32-related-target-unique :
     (number : ℤ) (actual expected : Word w32)
@@ -136,12 +242,681 @@ unfolding run_body run_statement and_then or_fault bind ◌>>=◌
 constant-return-source-run context types locals bits value reads =
     grind (reads, pure-bind)
 
+pub one-return-body-meaning :
+    (body : Raw) (bits : ℕ)
+    → body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        body.bytes []
+    → body_of body ≡ return (constant (int_ty i32) bits) ⨾ skip
+unfolding body_of Rattle.mir.specs.Internal.Nesting.nested
+    Rattle.mir.specs.Internal.Parser.items
+one-return-body-meaning body bits count reads =
+    grind (count, reads)
+
+abbrev pub constant-if-return-source-body : ℕ → ℕ → ℕ → ℕ → Body
+constant-if-return-source-body condition then-value else-value result-value =
+    syntax_cond (constant bool_ty condition)
+      (return (constant (int_ty i32) then-value) ⨾ skip)
+      (return (constant (int_ty i32) else-value) ⨾ skip)
+      ⨾ return (constant (int_ty i32) result-value) ⨾ skip
+
+pub constant-if-return-body-meaning :
+    (body then-body else-body : Raw)
+    (condition then-value else-value result-value : ℕ) (return-rest : Bytes)
+    → body.count ≡ 2
+    → condition < 2
+    → then-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-value))
+        then-body.bytes []
+    → else-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-value))
+        else-body.bytes []
+    → Reads Grammar.statement
+        (Statement_.Cond (Operand_.Constant Ty_.Bool condition) then-body else-body)
+        body.bytes return-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) result-value))
+        return-rest []
+    → body_of body
+        ≡ constant-if-return-source-body condition then-value else-value result-value
+unfolding body_of Rattle.mir.specs.Internal.Nesting.nested
+    Rattle.mir.specs.Internal.Parser.items
+constant-if-return-body-meaning body then-body else-body condition then-value else-value
+    result-value return-rest body-count condition-small then-count then-read else-count
+    else-read reads-conditional reads-return =
+  let then-meaning = one-return-body-meaning then-body then-value then-count then-read in
+  let else-meaning = one-return-body-meaning else-body else-value else-count else-read in
+  grind (body-count, condition-small, then-meaning, else-meaning,
+    reads-conditional, reads-return)
+
+pub constant-if-return-source-runs :
+    (context : Context) (types : List Ty) (locals : Locals)
+    (condition then-value else-value result-value : ℕ) (holds : Bool)
+    (then-result else-result : SourceValue)
+    → read context locals (constant bool_ty condition) ≡ some (source_bool holds)
+    → read context locals (constant (int_ty i32) then-value) ≡ some then-result
+    → read context locals (constant (int_ty i32) else-value) ≡ some else-result
+    → run_body context types
+        (constant-if-return-source-body condition then-value else-value result-value) locals
+      ≡ pure (returning (cond holds then-result else-result))
+unfolding run_body run_statement and_then or_fault bind ◌>>=◌
+constant-if-return-source-runs context types locals condition then-value else-value result-value
+    holds then-result else-result condition-read then-read else-read =
+  grind (condition-read, then-read, else-read, pure-bind)
+
+pub constant-if-return-source-runs-zero :
+    (context : Context) (types : List Ty) (locals : Locals)
+    (condition then-value else-value result-value : ℕ) (else-result : SourceValue)
+    → read context locals (constant bool_ty condition) ≡ some (source_bool false)
+    → read context locals (constant (int_ty i32) else-value) ≡ some else-result
+    → run_body context types
+        (constant-if-return-source-body condition then-value else-value result-value) locals
+      ≡ pure (returning else-result)
+unfolding run_body run_statement and_then or_fault bind ◌>>=◌
+constant-if-return-source-runs-zero context types locals condition then-value else-value
+    result-value else-result condition-read else-read =
+  grind (condition-read, else-read, pure-bind)
+
+pub constant-if-return-source-runs-one :
+    (context : Context) (types : List Ty) (locals : Locals)
+    (condition then-value else-value result-value : ℕ) (then-result : SourceValue)
+    → read context locals (constant bool_ty condition) ≡ some (source_bool true)
+    → read context locals (constant (int_ty i32) then-value) ≡ some then-result
+    → run_body context types
+        (constant-if-return-source-body condition then-value else-value result-value) locals
+      ≡ pure (returning then-result)
+unfolding run_body run_statement and_then or_fault bind ◌>>=◌
+constant-if-return-source-runs-one context types locals condition then-value else-value
+    result-value then-result condition-read then-read =
+  grind (condition-read, then-read, pure-bind)
+
+pub constant-if-return-source-module-preserves-zero :
+    (context : Context) (types : List Ty) (locals : Locals)
+    (body then-body else-body : Raw)
+    (condition then-value else-value result-value : ℕ) (return-rest : Bytes)
+    (else-result : SourceValue)
+    → body.count ≡ 2
+    → condition < 2
+    → then-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-value))
+        then-body.bytes []
+    → else-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-value))
+        else-body.bytes []
+    → Reads Grammar.statement
+        (Statement_.Cond (Operand_.Constant Ty_.Bool condition) then-body else-body)
+        body.bytes return-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) result-value))
+        return-rest []
+    → condition ≡ 0
+    → read context locals (constant bool_ty condition) ≡ some (source_bool false)
+    → read context locals (constant (int_ty i32) else-value) ≡ some else-result
+    → (run_body context types (body_of body) locals
+        ≡ pure (returning else-result))
+      × validate-module
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code
+              condition then-value else-value result-value ])
+        ≡ accepted
+            (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                condition then-value else-value result-value ])
+      × (run-export 4
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code condition then-value else-value result-value ])
+          [ 109, 97, 105, 110 ] []
+        ≡ accepted (execution-finished [
+            i32-val (normalize w32 else-value)
+          ]))
+      × ValueRelated else-result (i32-val (normalize w32 else-value))
+constant-if-return-source-module-preserves-zero context types locals body then-body else-body
+    condition then-value else-value result-value return-rest else-result
+    body-count condition-small then-count then-read else-count else-read reads-conditional
+    reads-return condition-zero condition-read else-source-read =
+  let syntax-body =
+    constant-if-return-body-meaning body then-body else-body condition then-value else-value
+      result-value return-rest body-count condition-small then-count then-read else-count
+      else-read reads-conditional reads-return in
+  let syntax-run =
+    constant-if-return-source-runs-zero context types locals condition then-value else-value
+      result-value else-result condition-read else-source-read in
+  let source-run =
+    subst (λ source-body.
+        run_body context types source-body locals
+          ≡ pure (returning else-result))
+      (sym syntax-body) syntax-run in
+  let module-validation =
+    subst (λ wasm. validate-module wasm ≡ accepted wasm)
+      (sym (constant-if-return-written-module
+        condition then-value else-value result-value))
+      (constant-if-return-module-validates
+        condition then-value else-value result-value) in
+  let base-module-run =
+    constant-if-return-written-module-executes-zero then-value else-value result-value in
+  let else-related =
+    constant-i32-read-is-related context locals else-value else-result else-source-read in
+  let module-run =
+    subst (λ selected.
+        run-export 4
+            (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                selected then-value else-value result-value ])
+            [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [ i32-val (normalize w32 else-value) ]))
+      (sym condition-zero) base-module-run in
+  (source-run, module-validation, module-run, else-related)
+
+pub constant-if-return-source-module-preserves-one :
+    (context : Context) (types : List Ty) (locals : Locals)
+    (body then-body else-body : Raw)
+    (condition then-value else-value result-value : ℕ) (return-rest : Bytes)
+    (then-result : SourceValue)
+    → body.count ≡ 2
+    → condition < 2
+    → then-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-value))
+        then-body.bytes []
+    → else-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-value))
+        else-body.bytes []
+    → Reads Grammar.statement
+        (Statement_.Cond (Operand_.Constant Ty_.Bool condition) then-body else-body)
+        body.bytes return-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) result-value))
+        return-rest []
+    → condition ≡ 1
+    → read context locals (constant bool_ty condition) ≡ some (source_bool true)
+    → read context locals (constant (int_ty i32) then-value) ≡ some then-result
+    → (run_body context types (body_of body) locals
+        ≡ pure (returning then-result))
+      × validate-module
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code
+              condition then-value else-value result-value ])
+        ≡ accepted
+            (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                condition then-value else-value result-value ])
+      × (run-export 4
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code condition then-value else-value result-value ])
+          [ 109, 97, 105, 110 ] []
+        ≡ accepted (execution-finished [
+            i32-val (normalize w32 then-value)
+          ]))
+      × ValueRelated then-result (i32-val (normalize w32 then-value))
+constant-if-return-source-module-preserves-one context types locals body then-body else-body
+    condition then-value else-value result-value return-rest then-result body-count
+    condition-small then-count then-read else-count else-read reads-conditional reads-return
+    condition-one condition-read then-source-read =
+  let syntax-body =
+    constant-if-return-body-meaning body then-body else-body condition then-value else-value
+      result-value return-rest body-count condition-small then-count then-read else-count
+      else-read reads-conditional reads-return in
+  let syntax-run =
+    constant-if-return-source-runs-one context types locals condition then-value else-value
+      result-value then-result condition-read then-source-read in
+  let source-run =
+    subst (λ source-body.
+        run_body context types source-body locals ≡ pure (returning then-result))
+      (sym syntax-body) syntax-run in
+  let module-validation =
+    subst (λ wasm. validate-module wasm ≡ accepted wasm)
+      (sym (constant-if-return-written-module
+        condition then-value else-value result-value))
+      (constant-if-return-module-validates
+        condition then-value else-value result-value) in
+  let base-module-run =
+    constant-if-return-written-module-executes-one then-value else-value result-value in
+  let then-related =
+    constant-i32-read-is-related context locals then-value then-result then-source-read in
+  let module-run =
+    subst (λ selected.
+        run-export 4
+            (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                selected then-value else-value result-value ])
+            [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [ i32-val (normalize w32 then-value) ]))
+      (sym condition-one) base-module-run in
+  (source-run, module-validation, module-run, then-related)
+
+pub compiled-constant-if-return-source-module-preserves-zero :
+    (bytes : List ℕ) (context : Context) (types : List Ty) (locals : Locals)
+    (body then-body else-body : Raw)
+    (condition then-value else-value result-value : ℕ) (return-rest : Bytes)
+    (else-result : SourceValue)
+    → decode-module bytes
+        ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-if-return-then-return-code
+            condition then-value else-value result-value ])
+    → body.count ≡ 2
+    → condition < 2
+    → then-value < 64
+    → else-value < 64
+    → result-value < 64
+    → then-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-value))
+        then-body.bytes []
+    → else-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-value))
+        else-body.bytes []
+    → Reads Grammar.statement
+        (Statement_.Cond (Operand_.Constant Ty_.Bool condition) then-body else-body)
+        body.bytes return-rest
+    → Reads Grammar.statement
+        (Statement_.Return
+            (Operand_.Constant (Ty_.Int IntTy_.I32) result-value))
+        return-rest []
+    → condition ≡ 0
+    → read context locals (constant bool_ty condition) ≡ some (source_bool false)
+    → read context locals (constant (int_ty i32) else-value) ≡ some else-result
+    → decode-module bytes
+        ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-if-return-then-return-code
+            condition then-value else-value result-value ])
+      × run_body context types (body_of body) locals
+          ≡ pure (returning else-result)
+      × validate-module
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code
+              condition then-value else-value result-value ])
+        ≡ accepted
+            (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                condition then-value else-value result-value ])
+      × run-export 4
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code
+              condition then-value else-value result-value ])
+          [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [
+              i32-val (normalize w32 else-value)
+            ])
+      × ValueRelated else-result (i32-val (normalize w32 else-value))
+compiled-constant-if-return-source-module-preserves-zero bytes context types locals body
+    then-body else-body condition then-value else-value result-value return-rest
+    else-result decoded body-count condition-small then-small else-small result-small
+    then-count then-read else-count else-read reads-conditional reads-return
+    condition-zero condition-read else-source-read =
+  let simulation =
+      constant-if-return-source-module-preserves-zero context types locals body
+        then-body else-body condition then-value else-value result-value return-rest
+        else-result body-count condition-small then-count then-read else-count else-read
+        reads-conditional reads-return condition-zero condition-read else-source-read in
+  (decoded, simulation.0, simulation.1, simulation.2, simulation.3)
+
+pub compiled-constant-if-return-source-module-preserves-one :
+    (bytes : List ℕ) (context : Context) (types : List Ty) (locals : Locals)
+    (body then-body else-body : Raw)
+    (condition then-value else-value result-value : ℕ) (return-rest : Bytes)
+    (then-result : SourceValue)
+    → decode-module bytes
+        ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-if-return-then-return-code
+            condition then-value else-value result-value ])
+    → body.count ≡ 2
+    → condition < 2
+    → then-value < 64
+    → else-value < 64
+    → result-value < 64
+    → then-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-value))
+        then-body.bytes []
+    → else-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-value))
+        else-body.bytes []
+    → Reads Grammar.statement
+        (Statement_.Cond (Operand_.Constant Ty_.Bool condition) then-body else-body)
+        body.bytes return-rest
+    → Reads Grammar.statement
+        (Statement_.Return
+            (Operand_.Constant (Ty_.Int IntTy_.I32) result-value))
+        return-rest []
+    → condition ≡ 1
+    → read context locals (constant bool_ty condition) ≡ some (source_bool true)
+    → read context locals (constant (int_ty i32) then-value) ≡ some then-result
+    → decode-module bytes
+        ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-if-return-then-return-code
+            condition then-value else-value result-value ])
+      × run_body context types (body_of body) locals
+          ≡ pure (returning then-result)
+      × validate-module
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code
+              condition then-value else-value result-value ])
+        ≡ accepted
+            (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                condition then-value else-value result-value ])
+      × run-export 4
+          (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+            [ i32-if-return-then-return-code
+              condition then-value else-value result-value ])
+          [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [
+              i32-val (normalize w32 then-value)
+            ])
+      × ValueRelated then-result (i32-val (normalize w32 then-value))
+compiled-constant-if-return-source-module-preserves-one bytes context types locals body
+    then-body else-body condition then-value else-value result-value return-rest
+    then-result decoded body-count condition-small then-small else-small result-small
+    then-count then-read else-count else-read reads-conditional reads-return
+    condition-one condition-read then-source-read =
+  let simulation =
+      constant-if-return-source-module-preserves-one context types locals body
+        then-body else-body condition then-value else-value result-value return-rest
+        then-result body-count condition-small then-count then-read else-count else-read
+        reads-conditional reads-return condition-one condition-read then-source-read in
+  (decoded, simulation.0, simulation.1, simulation.2, simulation.3)
+
+pub bool-condition-bits-exhaustive :
+    (condition : ℕ) → condition < 2 → condition ≡ 0 ⊎ condition ≡ 1
+bool-condition-bits-exhaustive condition condition-small = omega condition-small
+
+pub compiled-constant-if-return-source-module-preserves-condition :
+    (bytes : List ℕ) (context : Context) (types : List Ty) (locals : Locals)
+    (body then-body else-body : Raw)
+    (condition then-value else-value result-value : ℕ) (return-rest : Bytes)
+    (then-result else-result : SourceValue)
+    → decode-module bytes
+        ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+          [ i32-if-return-then-return-code
+            condition then-value else-value result-value ])
+    → body.count ≡ 2
+    → condition < 2
+    → then-value < 64
+    → else-value < 64
+    → result-value < 64
+    → then-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-value))
+        then-body.bytes []
+    → else-body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-value))
+        else-body.bytes []
+    → Reads Grammar.statement
+        (Statement_.Cond (Operand_.Constant Ty_.Bool condition) then-body else-body)
+        body.bytes return-rest
+    → Reads Grammar.statement
+        (Statement_.Return
+            (Operand_.Constant (Ty_.Int IntTy_.I32) result-value))
+        return-rest []
+    → (condition_read_zero : condition ≡ 0
+        → read context locals (constant bool_ty condition)
+            ≡ some (source_bool false))
+    → (condition_read_one : condition ≡ 1
+        → read context locals (constant bool_ty condition)
+            ≡ some (source_bool true))
+    → read context locals (constant (int_ty i32) then-value) ≡ some then-result
+    → read context locals (constant (int_ty i32) else-value) ≡ some else-result
+    → (condition ≡ 0 ⊎ condition ≡ 1)
+      × ((condition ≡ 0
+        → decode-module bytes
+            ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                condition then-value else-value result-value ])
+          × run_body context types (body_of body) locals
+              ≡ pure (returning else-result)
+          × validate-module
+              (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+                [ i32-if-return-then-return-code
+                  condition then-value else-value result-value ])
+            ≡ accepted
+                (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+                  [ i32-if-return-then-return-code
+                    condition then-value else-value result-value ])
+          × run-export 4
+              (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+                [ i32-if-return-then-return-code
+                  condition then-value else-value result-value ])
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted (execution-finished [
+                  i32-val (normalize w32 else-value)
+                ])
+          × ValueRelated else-result (i32-val (normalize w32 else-value)))
+      × (condition ≡ 1
+        → decode-module bytes
+            ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+              [ i32-if-return-then-return-code
+                condition then-value else-value result-value ])
+          × run_body context types (body_of body) locals
+              ≡ pure (returning then-result)
+          × validate-module
+              (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+                [ i32-if-return-then-return-code
+                  condition then-value else-value result-value ])
+            ≡ accepted
+                (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+                  [ i32-if-return-then-return-code
+                    condition then-value else-value result-value ])
+          × run-export 4
+              (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
+                [ i32-if-return-then-return-code
+                  condition then-value else-value result-value ])
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted (execution-finished [
+                  i32-val (normalize w32 then-value)
+                ])
+          × ValueRelated then-result (i32-val (normalize w32 then-value))))
+compiled-constant-if-return-source-module-preserves-condition bytes context types locals
+    body then-body else-body condition then-value else-value result-value return-rest
+    then-result else-result decoded body-count condition-small then-small else-small
+    result-small then-count then-read else-count else-read reads-conditional reads-return
+    condition-read-zero condition-read-one then-source-read else-source-read =
+  (bool-condition-bits-exhaustive condition condition-small,
+    (λ condition-zero.
+      compiled-constant-if-return-source-module-preserves-zero bytes context types locals
+        body then-body else-body condition then-value else-value result-value return-rest
+        else-result decoded body-count condition-small then-small else-small result-small
+        then-count then-read else-count else-read reads-conditional reads-return
+        condition-zero (condition-read-zero condition-zero) else-source-read,
+    λ condition-one.
+      compiled-constant-if-return-source-module-preserves-one bytes context types locals
+        body then-body else-body condition then-value else-value result-value return-rest
+        then-result decoded body-count condition-small then-small else-small result-small
+        then-count then-read else-count else-read reads-conditional reads-return
+        condition-one (condition-read-one condition-one) then-source-read))
+
+abbrev pub constant-return-function : ℕ → SourceFunction
+constant-return-function bits = record {
+  generics = record { parameter_count = 0; terms = [] };
+  parameters = [];
+  result = int_ty i32;
+  variables = [];
+  body = return (constant (int_ty i32) bits) ⨾ skip;
+}
+
+pub one-return-function-meaning :
+    (function : _) (bits : ℕ)
+    → function.entry ≡ Entry_variants.Start
+    → function.generics.parameter_count ≡ 0
+    → function.generics.terms ≡ []
+    → function.parameters ≡ []
+    → function.result ≡ Ty_.Int IntTy_.I32
+    → function.variables ≡ []
+    → function.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        function.body.bytes []
+    → function_of function ≡ constant-return-function bits
+unfolding function_of Rattle.mir.specs.Items.enter
+    Rattle.mir.specs.Items.written_function_of
+    Rattle.mir.specs.Items.generics_of
+one-return-function-meaning function bits entry generics-count generics-terms
+    parameters result variables body-count body-read =
+  let body-meaning =
+      one-return-body-meaning function.body bits body-count body-read in
+  grind (entry, generics-count, generics-terms, parameters, result, variables,
+    body-meaning)
+
+abbrev pub constant-return-context : Declarations → ℕ → Context
+constant-return-context declarations bits =
+  record {
+    declarations = declarations;
+    environment = add_terms declarations.target
+      (part_of declarations declarations.limits.max_type_depth)
+      (constant-return-function bits).generics.terms (map some []);
+  }
+
+pub constant-return-source-function-runs :
+    (context : Context) (bits : ℕ) (value : SourceValue)
+    → read context (λ _. none) (constant (int_ty i32) bits) ≡ some value
+    → run_function context (constant-return-function bits) []
+        ≡ pure value
+unfolding run_function returned_value
+constant-return-source-function-runs context bits value reads =
+  grind (reads,
+    constant-i32-read-is-typed context (λ _. none) bits value reads,
+    constant-return-source-run context [] (λ _. none) bits value reads,
+    pure-bind)
+
+pub constant-return-callee-denotation :
+    (declarations : Declarations) (bits : ℕ)
+    (expected : Concrete) (value : SourceValue)
+    → goes_on (constant-return-context declarations bits)
+        (constant-return-function bits) [] expected ≡ true
+    → check_result (constant-return-context declarations bits)
+        (constant-return-function bits) expected ≡ some tt
+    → read (constant-return-context declarations bits) (λ _. none)
+        (constant (int_ty i32) bits) ≡ some value
+    → denotation declarations (constant-return-function bits) [] [] expected
+        ≡ prologue (constant-return-function bits)
+            (run_function (constant-return-context declarations bits)
+              (constant-return-function bits) [])
+      × run_function (constant-return-context declarations bits)
+          (constant-return-function bits) [] ≡ pure value
+unfolding denotation
+constant-return-callee-denotation declarations bits expected value
+    runnable result-checked reads =
+  let callee-runs =
+      constant-return-source-function-runs
+        (constant-return-context declarations bits) bits value reads in
+  let context-found :
+      context_of declarations (constant-return-function bits) []
+        ≡ some (constant-return-context declarations bits) = refl in
+  (simp (context-found, runnable, result-checked, or-fault-some, pure-bind),
+    callee-runs)
+
+pub constant-return-program-enter :
+    (program : Program) (bits : ℕ) (expected : Concrete) (value : SourceValue)
+    → program.functions 0 ≡ some (constant-return-function bits)
+    → goes_on (constant-return-context program.declarations bits)
+        (constant-return-function bits) [] expected ≡ true
+    → check_result (constant-return-context program.declarations bits)
+        (constant-return-function bits) expected ≡ some tt
+    → read (constant-return-context program.declarations bits) (λ _. none)
+        (constant (int_ty i32) bits) ≡ some value
+    → enter program (invoke (record { id = 0; generic_args = [] }) [] expected)
+        ≡ node (op (inl (reserve for_frame)) λ _. pure value)
+      × run_function (constant-return-context program.declarations bits)
+          (constant-return-function bits) [] ≡ pure value
+unfolding enter tree_for prologue reserving builds_tables
+constant-return-program-enter program bits expected value function-found runnable
+    result-checked reads =
+  let denotation-facts =
+      constant-return-callee-denotation program.declarations bits expected value
+        runnable result-checked reads in
+  (rw (function-found, denotation-facts.0, denotation-facts.1) refl,
+    denotation-facts.1)
+
+pub mir-constant-return-program-enter :
+    (program : Program) (function : _) (bits : ℕ)
+    (expected : Concrete) (value : SourceValue)
+    → program.functions 0 ≡ some (function_of function)
+    → function.entry ≡ Entry_variants.Start
+    → function.generics.parameter_count ≡ 0
+    → function.generics.terms ≡ []
+    → function.parameters ≡ []
+    → function.result ≡ Ty_.Int IntTy_.I32
+    → function.variables ≡ []
+    → function.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        function.body.bytes []
+    → goes_on (constant-return-context program.declarations bits)
+        (constant-return-function bits) [] expected ≡ true
+    → check_result (constant-return-context program.declarations bits)
+        (constant-return-function bits) expected ≡ some tt
+    → read (constant-return-context program.declarations bits) (λ _. none)
+        (constant (int_ty i32) bits) ≡ some value
+    → enter program (invoke (record { id = 0; generic_args = [] }) [] expected)
+        ≡ node (op (inl (reserve for_frame)) λ _. pure value)
+      × run_function (constant-return-context program.declarations bits)
+          (constant-return-function bits) [] ≡ pure value
+mir-constant-return-program-enter program function bits expected value
+    function-found entry generics-count generics-terms parameters result variables
+    body-count body-read runnable result-checked reads =
+  let meaning = one-return-function-meaning function bits entry generics-count
+      generics-terms parameters result variables body-count body-read in
+  let constant-function-found :
+      program.functions 0 ≡ some (constant-return-function bits) =
+    function-found ∙ ap some meaning in
+  constant-return-program-enter program bits expected value constant-function-found
+    runnable result-checked reads
+
+pub source-and-wasm-constant-callee-results-related :
+    (program : Program) (function : _) (bits : ℕ)
+    (expected : Concrete) (value : SourceValue)
+    → program.functions 0 ≡ some (function_of function)
+    → function.entry ≡ Entry_variants.Start
+    → function.generics.parameter_count ≡ 0
+    → function.generics.terms ≡ []
+    → function.parameters ≡ []
+    → function.result ≡ Ty_.Int IntTy_.I32
+    → function.variables ≡ []
+    → function.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        function.body.bytes []
+    → goes_on (constant-return-context program.declarations bits)
+        (constant-return-function bits) [] expected ≡ true
+    → check_result (constant-return-context program.declarations bits)
+        (constant-return-function bits) expected ≡ some tt
+    → read (constant-return-context program.declarations bits) (λ _. none)
+        (constant (int_ty i32) bits) ≡ some value
+    → enter program (invoke (record { id = 0; generic_args = [] }) [] expected)
+        ≡ node (op (inl (reserve for_frame)) λ _. pure value)
+      × run_function (constant-return-context program.declarations bits)
+          (constant-return-function bits) [] ≡ pure value
+      × validate-module (emitted-direct-call-module bits)
+          ≡ accepted (emitted-direct-call-module bits)
+      × run-export 6 (emitted-direct-call-module bits) [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+      × ValueRelated value (i32-val (normalize w32 bits))
+source-and-wasm-constant-callee-results-related program function bits expected value
+    function-found entry generics-count generics-terms parameters result variables
+    body-count body-read runnable result-checked reads =
+  let callee =
+      mir-constant-return-program-enter program function bits expected value
+        function-found entry generics-count generics-terms parameters result variables
+        body-count body-read runnable result-checked reads in
+  (callee.0, callee.1,
+    emitted-direct-call-module-validates bits,
+    emitted-direct-call-export-executes-to-constant bits,
+    constant-i32-read-is-related
+      (constant-return-context program.declarations bits) (λ _. none) bits value reads)
+
 pub constant-return-body-preserves :
     (bytes : List ℕ) (context : Context) (types : List Ty) (locals : Locals)
     (bits : ℕ) (value : SourceValue)
     → decode-code bytes ≡ accepted (i32-constant-return-code bits)
     → read context locals (constant (int_ty i32) bits) ≡ some value
-    → ValueRelated value (i32-val (normalize w32 bits))
     → decode-code bytes ≡ accepted (i32-constant-return-code bits)
       × run_body context types
           (return (constant (int_ty i32) bits) ⨾ skip) locals
@@ -157,20 +932,19 @@ pub constant-return-body-preserves :
           [ 109, 97, 105, 110 ] []
           ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
       × ValueRelated value (i32-val (normalize w32 bits))
-constant-return-body-preserves bytes context types locals bits value decodes reads related =
+constant-return-body-preserves bytes context types locals bits value decodes reads =
     (decodes, constant-return-source-run context types locals bits value reads,
       rw (written-constant-return-module bits)
         (constant-return-module-validates bits),
       rw (written-constant-return-module bits)
         (constant-return-module-executes bits),
-      related)
+      constant-i32-read-is-related context locals bits value reads)
 
 pub compiled-constant-return-preserves :
     (bytes : List ℕ) (context : Context) (types : List Ty) (locals : Locals)
     (bits : ℕ) (value : SourceValue)
     → decode-module bytes ≡ accepted (constant-return-module bits)
     → read context locals (constant (int_ty i32) bits) ≡ some value
-    → ValueRelated value (i32-val (normalize w32 bits))
     → decode-module bytes ≡ accepted (constant-return-module bits)
       × run_body context types
           (return (constant (int_ty i32) bits) ⨾ skip) locals
@@ -182,11 +956,11 @@ pub compiled-constant-return-preserves :
           ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
       × ValueRelated value (i32-val (normalize w32 bits))
 compiled-constant-return-preserves bytes context types locals bits value
-    decoded reads related =
+    decoded reads =
   (decoded, constant-return-source-run context types locals bits value reads,
     constant-return-module-validates bits,
     constant-return-module-executes bits,
-    related)
+    constant-i32-read-is-related context locals bits value reads)
 
 pub wrapping-add-module-preserves-related :
     (left right : ℤ) (left-word right-word : Word w32)
@@ -1238,6 +2012,89 @@ source-call-and-module-dispatch-preserve context source-types source before afte
         before after returned callers target-written in
   (source-continuation.0, source-continuation.1, source-continuation.2, dispatch, returned)
 
+pub nullary-direct-call-source-frame-simulation :
+    (context : Context) (source-types : List Ty) (source : Locals)
+    (after : List Value) (name : FunctionRef) (callee : Callee)
+    (result : Concrete) (source-value : SourceValue) (bits : ℕ)
+    → callee.id ≡ 0
+    → callee.generic_args ≡ []
+    → callee_too_deep context source name ≡ false
+    → read_callee context source name ≡ some callee
+    → bind (get_elem? source-types 0) (concrete context) ≡ some result
+    → LocalsRelated source [ i32-val (normalize w32 0) ]
+    → ValueRelated source-value (i32-val (normalize w32 bits))
+    → write context source-types source 0 source-value
+  ≡ some (update source 0 source-value)
+    → write-local 0 (i32-val (normalize w32 bits))
+  [ i32-val (normalize w32 0) ] ≡ locals-updated after
+    → run_statement context source-types (call 0 name []) source
+  ≡ node (op (inr (invoke callee [] result))
+      λ answer. finish_with context source-types source 0 answer)
+      × finish_with context source-types source 0 source-value
+    ≡ pure (normally (update source 0 source-value))
+      × LocalsRelated (update source 0 source-value) after
+      × execution-step (emitted-direct-call-module bits)
+    (execution-state
+      (control-state
+        (sequence-cons (call-function 0)
+          (sequence-cons (basic (local-set 0))
+            (sequence-cons (basic (local-get 0)) sequence-end)))
+        [] [ i32-val (normalize w32 0) ] [])
+      i32-result [])
+  ≡ execution-advanced
+      (execution-state
+        (control-state
+          (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end)
+          [] [] [])
+        i32-result
+        [ caller-frame
+            (control-state
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end))
+              [] [ i32-val (normalize w32 0) ] [])
+            i32-result ])
+      × run-execution-steps 2 (emitted-direct-call-module bits)
+    (execution-state
+      (control-state sequence-end [] [] [ i32-val (normalize w32 bits) ])
+      i32-result
+      [ caller-frame
+          (control-state
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            [] [ i32-val (normalize w32 0) ] [])
+          i32-result ])
+  ≡ execution-advanced
+      (execution-state
+        (control-state
+          (sequence-cons (basic (local-get 0)) sequence-end)
+          [] after [])
+        i32-result [])
+unfolding emitted-direct-call-module
+nullary-direct-call-source-frame-simulation context source-types source after name callee
+    result source-value bits callee-index non-generic callee-safe callee-read result-typed
+    related value-related source-written target-written =
+  let source-call =
+      call-statement-node-and-answer-preserves context source-types source
+  [ i32-val (normalize w32 0) ] after 0 name [] callee [] result source-value
+  (i32-val (normalize w32 bits)) callee-safe callee-read refl result-typed
+  related value-related source-written target-written in
+  let caller-rest =
+      sequence-cons (basic (local-get 0)) sequence-end in
+  let caller-return =
+      resumed-call-writes-i32-result
+  [ function-type [] i32-result, function-type [] i32-result ]
+  [ function-declaration 0 []
+      (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end),
+    function-declaration 1 [ i32-ty ]
+      (sequence-cons (call-function 0)
+        (sequence-cons (basic (local-set 0))
+          (sequence-cons (basic (local-get 0)) sequence-end))) ]
+  [ function-export [ 109, 97, 105, 110 ] 1 ]
+  0 caller-rest [ i32-val (normalize w32 0) ] after (normalize w32 bits) []
+  target-written in
+  (source-call.0, source-call.1, source-call.2,
+    emitted-direct-call-enters-callee bits, caller-return)
+
 pub compiled-direct-call-operation-preserves :
     (bytes : List ℕ) (bits : ℕ) (context : Context) (source-types : List Ty)
     (source : Locals) (before after : List Value) (target : Local) (name : FunctionRef)
@@ -1364,7 +2221,8 @@ call-followed-by-return-answer-preserves context types source target source-valu
         (update source target source-value) target source-value reads)
 
 pub compiled-direct-call-and-return-preserves :
-  (bytes : List ℕ) (bits : ℕ) (context : Context) (types : List Ty)
+  (bytes : List ℕ) (bits : ℕ) (program : Program) (mir-function : _)
+  (context : Context) (types : List Ty)
   (source : Locals) (before after : List Value) (target : Local)
   (name : FunctionRef) (callee : Callee) (result : Concrete)
   (source-value : SourceValue)
@@ -1377,11 +2235,27 @@ pub compiled-direct-call-and-return-preserves :
   → traverse (read context source) [] ≡ some []
   → bind (get_elem? types target) (concrete context) ≡ some result
   → LocalsRelated source before
-  → ValueRelated source-value (i32-val (normalize w32 bits))
   → write context types source target source-value
       ≡ some (update source target source-value)
   → write-local target (i32-val (normalize w32 bits)) before
       ≡ locals-updated after
+  → program.functions 0 ≡ some (function_of mir-function)
+  → mir-function.entry ≡ Entry_variants.Start
+  → mir-function.generics.parameter_count ≡ 0
+  → mir-function.generics.terms ≡ []
+  → mir-function.parameters ≡ []
+  → mir-function.result ≡ Ty_.Int IntTy_.I32
+  → mir-function.variables ≡ []
+  → mir-function.body.count ≡ 1
+  → Reads Grammar.statement
+      (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+      mir-function.body.bytes []
+  → goes_on (constant-return-context program.declarations bits)
+      (constant-return-function bits) [] result ≡ true
+  → check_result (constant-return-context program.declarations bits)
+      (constant-return-function bits) result ≡ some tt
+  → read (constant-return-context program.declarations bits) (λ _. none)
+      (constant (int_ty i32) bits) ≡ some source-value
   → decode-module bytes ≡ accepted (emitted-direct-call-module bits)
     × run_body context types
         (call target name [] ⨾ (return (copy target) ⨾ skip)) source
@@ -1419,14 +2293,32 @@ pub compiled-direct-call-and-return-preserves :
                       (sequence-cons (basic (local-get 0)) sequence-end))
                     [] [ i32-val (normalize w32 0) ] [])
                   i32-result ])
-compiled-direct-call-and-return-preserves bytes bits context types source before after
-  target name callee result source-value decoded callee-index non-generic no-late
-  callee-safe callee-read arguments-read result-typed related value-related
-  source-written target-written =
+    × enter program (invoke (record { id = 0; generic_args = [] }) [] result)
+        ≡ node (op (inl (reserve for_frame)) λ _. pure source-value)
+    × run_function (constant-return-context program.declarations bits)
+        (constant-return-function bits) [] ≡ pure source-value
+    × invoke callee [] result
+        ≡ invoke (record { id = 0; generic_args = [] }) [] result
+    × (enter program (invoke (record { id = 0; generic_args = [] }) [] result)
+        >>= λ answer. finish_with context types source target answer
+          >>= and_then (run_body context types (return (copy target) ⨾ skip)))
+        ≡ node (op (inl (reserve for_frame))
+            λ _. pure source-value
+              >>= λ answer. finish_with context types source target answer
+                >>= and_then (run_body context types (return (copy target) ⨾ skip)))
+compiled-direct-call-and-return-preserves bytes bits program mir-function context types source
+  before after target name callee result source-value decoded callee-index
+  non-generic no-late callee-safe callee-read arguments-read result-typed related
+  source-written target-written function-found entry generics-count generics-terms
+  parameters function-result variables body-count body-read runnable result-checked reads =
+  let source-value-related =
+      constant-i32-read-is-related
+        (constant-return-context program.declarations bits) (λ _. none)
+        bits source-value reads in
   let operation =
     compiled-direct-call-operation-preserves bytes bits context types source before after
       target name callee result source-value decoded callee-index non-generic callee-safe
-      callee-read arguments-read result-typed related value-related source-written
+      callee-read arguments-read result-typed related source-value-related source-written
       target-written in
   let body =
     call-followed-by-return-exposes-invocation context types source target name []
@@ -1434,8 +2326,16 @@ compiled-direct-call-and-return-preserves bytes bits context types source before
   let returned =
     call-followed-by-return-answer-preserves context types source target source-value
       (updated-local-is-readable context source target source-value) operation.2 in
+  let callee =
+    mir-constant-return-program-enter program mir-function bits result source-value
+      function-found entry generics-count generics-terms parameters function-result variables
+      body-count body-read runnable result-checked reads in
+  let invocation =
+      ap (λ selected. invoke selected [] result)
+        (cc (callee-index, non-generic)) in
   (operation.0, body, returned, operation.4, operation.5, operation.6,
-    operation.7, operation.8)
+    operation.7, operation.8, callee.0, callee.1, invocation,
+    simp (callee.0, node-bind) refl)
 
 pub copy-index-has-i32 : (index : ℕ) → index < 3
     → type-at index [ i32-ty, i32-ty, i32-ty ] ≡ has-type i32-ty

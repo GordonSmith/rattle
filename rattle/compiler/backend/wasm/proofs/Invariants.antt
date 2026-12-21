@@ -5,11 +5,13 @@ from Prim.Native.Nat use suc
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wasm.crate.given use emit_function_body-given
+from Rattle.wasm.crate.given use emit_statements-given
 from Rattle.wasm.crate.given use local_type-given
 from Rattle.wasm.crate.given use all_wasm_i32-given
 from Rattle.wasm.crate.given use emit_call-given
 from Rattle.wasm.crate.given use find_function_index-given
 from Rattle.mir.specs.Internal.Parser use Bytes, Reads
+from Rattle.mir.specs.Bodies use Body
 use Rattle.mir.specs.Internal.Grammar
 from Rattle.mir.types use
     item-Entry as Entry_variants_, body-Statement as Statement_,
@@ -25,7 +27,8 @@ from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-co
 from Rattle.wasm.specs.CopyBody use
   CopyIndicesBelow, CopyStatements, copy-instructions as copy_instructions
 from WasmModel.Writer use names-utf8
-from WasmModel.Decode use decode-code, i32-constant-return-code
+from WasmModel.Decode use
+  decode-code, i32-constant-return-code, i32-if-return-then-return-code
 from WasmModel.Machine use accepted
 from Rattle.core.specs.Traits.Iterator use YieldsFirstRef
 
@@ -33,6 +36,52 @@ from Rattle.wasm.crate.given use module_bytes-given
 from Rattle.wasm.crate.given use compile_module-given
 from Rattle.wasm.crate.given use impl-Writer-push_u32-given
 from Rattle.wasm.crate.given use impl-Writer-push_i32-given
+
+abbrev pub emit_statements {𝓁} : emit_statements-given {𝓁, _}
+emit_statements = record {
+  loop-statements = λ now.
+    ((bits : ℕ)
+      → bits < 64
+      → now.statements-initial.count ≡ 1
+      → now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+          now.statements-initial.bytes []
+      → ((now.statements ≡ now.statements-initial
+          × now.code.old ≡ now.code-initial.old
+          × now.controls.old ≡ now.controls-initial.old)
+        ⊎ (now.statements.count ≡ 0
+          × now.code.old ≡ now.code-initial.old ++ [ 0x41, bits, 0x0F ]
+          × now.controls.old ≡ now.controls-initial.old)))
+    × ((condition-bits then-bits else-bits : ℕ)
+      → condition-bits < 2
+      → then-bits < 64
+      → else-bits < 64
+      → now.args.wasm_depth < 4294967295
+      → now.statements-initial.count ≡ 1
+      → now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+      → (then_body else_body : Body)
+      → then_body.count ≡ 1
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-bits))
+          then_body.bytes []
+      → else_body.count ≡ 1
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-bits))
+          else_body.bytes []
+      → Reads Grammar.statement
+          (Statement_.Cond (Operand_.Constant Ty_.Bool condition-bits)
+            then_body else_body)
+          now.statements-initial.bytes []
+      → ((now.statements ≡ now.statements-initial
+          × now.code.old ≡ now.code-initial.old)
+        ⊎ (now.statements.count ≡ 0
+          × now.code.old ≡ now.code-initial.old ++ [
+              0x41, condition-bits, 0x04, 0x40,
+              0x41, then-bits, 0x0F, 0x05,
+              0x41, else-bits, 0x0F, 0x0B
+            ])));
+}
 
 abbrev pub impl-Writer-push_i32 {𝓁} : impl-Writer-push_i32-given {𝓁, _}
 impl-Writer-push_i32 = record {
@@ -1802,7 +1851,56 @@ compile_module = record {
                 bits / 268435456, 0x0B
               ],
               [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
-            ]))));
+            ]))))
+    × ((only : _)
+      → length now.args.definitions.now ≡ 1
+      → get_elem? now.args.definitions.now 0 ≡ Some only
+      → only.function.now.generics.parameter_count ≡ 0
+      → only.function.now.generics.terms ≡ []
+      → only.function.now.result ≡ Ty_.Int IntTy_.I32
+      → only.function.now.entry ≡ Entry_variants_.Start
+      → only.function.now.parameters ≡ []
+      → only.function.now.variables ≡ []
+      → only.function.now.body.count ≡ 2
+      → (condition-bits then-bits else-bits result-bits : ℕ)
+      → condition-bits < 2
+      → then-bits < 64
+      → else-bits < 64
+      → result-bits < 64
+      → (then-body else-body : Body)
+      → then-body.count ≡ 1
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-bits))
+          then-body.bytes []
+      → else-body.count ≡ 1
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-bits))
+          else-body.bytes []
+      → (return-rest : Bytes)
+      → Reads Grammar.statement
+          (Statement_.Cond (Operand_.Constant Ty_.Bool condition-bits)
+              then-body else-body)
+          only.function.now.body.bytes return-rest
+      → Reads Grammar.statement
+          (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) result-bits))
+          return-rest []
+      → ((now.definition-iterator.left ≡ [ only ]
+            × now.definition-iterator.right ≡ [ (0, 0, 0) ]
+            × now.function_bodies ≡ [])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [ [
+              0, 0x41, condition-bits, 0x04, 0x40,
+              0x41, then-bits, 0x0F, 0x05, 0x41, else-bits, 0x0F, 0x0B,
+              0x41, result-bits, 0x0B
+            ] ]
+          × decode-code [
+              0, 0x41, condition-bits, 0x04, 0x40,
+              0x41, then-bits, 0x0F, 0x05, 0x41, else-bits, 0x0F, 0x0B,
+              0x41, result-bits, 0x0B
+            ] ≡ accepted (i32-if-return-then-return-code
+              condition-bits then-bits else-bits result-bits))))
 }
 
 abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}
@@ -2124,6 +2222,45 @@ emit_function_body = record {
         → (now.code ≡ [ 0 ]
           × now.statements ≡ now.args.function.now.body
           × now.controls ≡ []))
+      × ((now.args.variable_count ≡ 0
+        × now.args.local_count ≡ 0
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.variables ≡ []
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2)
+        → (condition-bits then-bits else-bits result-bits : ℕ)
+        → condition-bits < 2
+        → then-bits < 64
+        → else-bits < 64
+        → result-bits < 64
+        → (then_body else_body : Body)
+        → then_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then-bits))
+            then_body.bytes []
+        → else_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else-bits))
+            else_body.bytes []
+        → (return_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Cond (Operand_.Constant Ty_.Bool condition-bits)
+              then_body else_body)
+            now.args.function.now.body.bytes return_rest
+        → Reads Grammar.statement
+            (Statement_.Return
+              (Operand_.Constant (Ty_.Int IntTy_.I32) result-bits))
+            return_rest []
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 0 ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [ 0, 0x41, condition-bits, 0x04, 0x40,
+                0x41, then-bits, 0x0F, 0x05, 0x41, else-bits, 0x0F, 0x0B ]
+            × Reads Grammar.statement
+                (Statement_.Return
+                  (Operand_.Constant (Ty_.Int IntTy_.I32) result-bits))
+                now.statements.bytes [])))
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}

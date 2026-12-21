@@ -12,6 +12,7 @@ use mir::{
 };
 
 ghost { from Rattle.mir.specs.Internal.Parser use Bytes, Reads };
+ghost { from Rattle.mir.specs.Bodies use Body };
 ghost { from native.List use get_elem? };
 ghost { from std.List use List };
 ghost { from RattleIntegers.Integer use floor_div, modulo, negsuc };
@@ -34,6 +35,10 @@ ghost {
         Code, all-bytes as all_bytes, decode-module as decode_module,
         decode-code as decode_code,
         one-i32-local-code as one_i32_local_code,
+        i32-if-return-code as i32_if_return_code,
+        decodes-i32-if-return-code as decodes_i32_if_return_code,
+        i32-if-return-then-return-code as i32_if_return_then_return_code,
+        decodes-i32-if-return-then-return-code as decodes_i32_if_return_then_return_code,
         wrapping-add-assignment-return-code as wrapping_add_assignment_return_code,
         wrapping-add-local-assignment-return-code as wrapping_add_local_assignment_return_code,
         wrapping-sub-assignment-return-code as wrapping_sub_assignment_return_code,
@@ -1216,6 +1221,64 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
               ≡ accepted
                   (Module.execution-finished
                     [ Machine.i32-val (normalize w32 bits) ]))
+    }
+    ensures constant_i32_conditional_return_module_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ []
+        → only.function.now.body.count ≡ 2
+        → (condition_bits then_bits else_bits result_bits : ℕ)
+        → condition_bits < 2
+        → then_bits < 64
+        → else_bits < 64
+        → result_bits < 64
+        → (then_body else_body : Body)
+        → then_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then_bits))
+            then_body.bytes []
+        → else_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else_bits))
+            else_body.bytes []
+        → (return_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Cond (Operand_.Constant Ty_.Bool condition_bits)
+                then_body else_body)
+            only.function.now.body.bytes return_rest
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) result_bits))
+            return_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                0, 0x41, condition_bits, 0x04, 0x40,
+                0x41, then_bits, 0x0F, 0x05, 0x41, else_bits, 0x0F, 0x0B,
+                0x41, result_bits, 0x0B
+              ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ] [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_if_return_then_return_code condition_bits then_bits
+                        else_bits result_bits ]))
+          × validate_module
+              (written_module [ 0 ] [ Some [ 109, 97, 105, 110 ] ]
+                [ i32_if_return_then_return_code condition_bits then_bits
+                    else_bits result_bits ])
+            ≡ accepted
+                (written_module [ 0 ] [ Some [ 109, 97, 105, 110 ] ]
+                  [ i32_if_return_then_return_code condition_bits then_bits
+                      else_bits result_bits ])
     }
     ensures constant_two_byte_positive_decodes {
         (only : _)
@@ -2543,6 +2606,46 @@ fn emit_function_body(
         → definition.function.now.result ≡ Ty_.Int IntTy_.I32
         → result ≡ Ok [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]
     }
+    ensures constant_i32_conditional_return_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 0
+        → local_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (condition_bits then_bits else_bits result_bits : ℕ)
+        → condition_bits < 2
+        → then_bits < 64
+        → else_bits < 64
+        → result_bits < 64
+        → (then_body else_body : Body)
+        → then_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then_bits))
+            then_body.bytes []
+        → else_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else_bits))
+            else_body.bytes []
+        → (return_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Cond (Operand_.Constant Ty_.Bool condition_bits)
+                then_body else_body)
+            function.now.body.bytes return_rest
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) result_bits))
+            return_rest []
+        → (bytes ≡ [
+            0, 0x41, condition_bits, 0x04, 0x40, 0x41, then_bits, 0x0F, 0x05,
+            0x41, else_bits, 0x0F, 0x0B, 0x41, result_bits, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted
+                (i32_if_return_then_return_code condition_bits then_bits else_bits result_bits))
+    }
 {
     let mut code = Writer::new();
     let mut controls = Vec::new();
@@ -2978,7 +3081,52 @@ fn emit_conditional(
     definitions: &[FunctionDef<'_, '_>],
     controls: &mut Vec<u32>,
     wasm_depth: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures constant_i32_return_branches {
+        (condition_bits then_bits else_bits : ℕ)
+        → condition_bits < 2
+        → then_bits < 64
+        → else_bits < 64
+        → wasm_depth < 4294967295
+        → condition ≡ Operand_.Constant Ty_.Bool condition_bits
+        → then_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then_bits))
+            then_body.bytes []
+        → else_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else_bits))
+            else_body.bytes []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [
+            0x41, condition_bits, 0x04, 0x40,
+            0x41, then_bits, 0x0F, 0x05,
+            0x41, else_bits, 0x0F, 0x0B
+        ]
+    }
+    ensures constant_i32_return_branches_decode {
+        (condition_bits then_bits else_bits : ℕ)
+        → condition_bits < 2
+        → then_bits < 64
+        → else_bits < 64
+        → wasm_depth < 4294967295
+        → condition ≡ Operand_.Constant Ty_.Bool condition_bits
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → code.old ≡ [ 0 ]
+        → then_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then_bits))
+            then_body.bytes []
+        → else_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else_bits))
+            else_body.bytes []
+        → result ≡ Ok tt
+        → decode_code (code.new ++ [ 0x0B ])
+            ≡ accepted (i32_if_return_code condition_bits then_bits else_bits)
+    }
+{
     let inner_depth = match wasm_depth.checked_add(1) {
         Some(depth) => depth,
         None => return Err(Error::TooLarge),
@@ -3199,7 +3347,47 @@ fn emit_statements(
     definitions: &[FunctionDef<'_, '_>],
     controls: &mut Vec<u32>,
     wasm_depth: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures constant_i32_return {
+        (bits : ℕ)
+        → bits < 64
+        → statements.count ≡ 1
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+            statements.bytes []
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [ 0x41, bits, 0x0F ]
+    }
+    ensures constant_i32_return_branches {
+        (condition_bits then_bits else_bits : ℕ)
+        → condition_bits < 2
+        → then_bits < 64
+        → else_bits < 64
+        → wasm_depth < 4294967295
+        → statements.count ≡ 1
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → (then_body else_body : Body)
+        → then_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) then_bits))
+            then_body.bytes []
+        → else_body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) else_bits))
+            else_body.bytes []
+        → Reads Grammar.statement
+            (Statement_.Cond (Operand_.Constant Ty_.Bool condition_bits)
+                then_body else_body)
+            statements.bytes []
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [
+            0x41, condition_bits, 0x04, 0x40,
+            0x41, then_bits, 0x0F, 0x05,
+            0x41, else_bits, 0x0F, 0x0B
+        ]
+    }
+{
     while let Some(statement) = statements.next() {
         match statement {
             Statement::Assign(local, rvalue) => {
@@ -3670,6 +3858,7 @@ fn is_integer_i32(ty: Ty) -> bool
 
 fn is_wasm_i32(ty: Ty) -> bool
     ensures i32 { ty ≡ Ty_.Int IntTy_.I32 → result ≡ true }
+    ensures boolean { ty ≡ Ty_.Bool → result ≡ true }
 {
     is_integer_i32(ty) || ty == Ty::Bool
 }
@@ -4041,6 +4230,14 @@ fn emit_operand(
         → (code.new ≡ code.old ++ [ 0x20, local ])
         × (decode_instruction recur 0x20 (local ∷ rest)
             ≡ accepted (decoded (basic (Machine.local-get local)) rest))
+    }
+    ensures constant_bool_success {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant Ty_.Bool bits
+        → expected_ty ≡ Ty_.Bool
+        → bits < 2
+        → result ≡ Ok tt
+        × code.new ≡ code.old ++ [ 0x41, bits ]
     }
 {
     match operand {

@@ -1218,6 +1218,82 @@ unfolding i32-constant-return-code decode-code read-vector read-items read-index
 decodes-i32-constant-return-code bits small =
     rw (reads-one-byte-positive-s32 bits [ 0x0B ] small) refl
 
+abbrev pub i32-if-return-code : ℕ → ℕ → ℕ → Code
+i32-if-return-code condition then-value else-value =
+    function-code []
+      (sequence-cons (basic (push-i32 (normalize w32 condition)))
+        (sequence-cons
+          (if-control
+            (sequence-cons (basic (push-i32 (normalize w32 then-value)))
+              (sequence-cons return-control sequence-end))
+            (sequence-cons (basic (push-i32 (normalize w32 else-value)))
+              (sequence-cons return-control sequence-end)))
+          sequence-end))
+
+pub decodes-i32-if-return-code : (condition then-value else-value : ℕ)
+    → condition < 64
+    → then-value < 64
+    → else-value < 64
+    → decode-code
+        [ 0, 0x41, condition, 0x04, 0x40, 0x41, then-value, 0x0F, 0x05,
+          0x41, else-value, 0x0F, 0x0B, 0x0B ]
+      ≡ accepted (i32-if-return-code condition then-value else-value)
+unfolding i32-if-return-code decode-code read-vector read-items read-index read-unsigned
+    read-local-group read-value-type then-read finish-code local-count expand-locals repeat-type
+    byte-count prepend prepend-instruction decode-sequence decode-step decode-instruction
+    decode-if finish-if after-empty-block-type then-check then-sequence
+decodes-i32-if-return-code condition then-value else-value condition-small then-small else-small =
+    rw (
+      reads-one-byte-positive-s32 condition
+        [ 0x04, 0x40, 0x41, then-value, 0x0F, 0x05, 0x41, else-value, 0x0F, 0x0B, 0x0B ]
+        condition-small,
+      reads-one-byte-positive-s32 then-value [ 0x0F, 0x05, 0x41, else-value, 0x0F, 0x0B, 0x0B ]
+        then-small,
+      reads-one-byte-positive-s32 else-value [ 0x0F, 0x0B, 0x0B ] else-small
+    ) refl
+
+abbrev pub i32-if-return-then-return-code : ℕ → ℕ → ℕ → ℕ → Code
+i32-if-return-then-return-code condition then-value else-value result-value =
+    function-code []
+      (sequence-cons (basic (push-i32 (normalize w32 condition)))
+        (sequence-cons
+          (if-control
+            (sequence-cons (basic (push-i32 (normalize w32 then-value)))
+              (sequence-cons return-control sequence-end))
+            (sequence-cons (basic (push-i32 (normalize w32 else-value)))
+              (sequence-cons return-control sequence-end)))
+          (sequence-cons (basic (push-i32 (normalize w32 result-value)))
+              sequence-end)))
+
+pub decodes-i32-if-return-then-return-code :
+    (condition then-value else-value result-value : ℕ)
+    → condition < 64
+    → then-value < 64
+    → else-value < 64
+    → result-value < 64
+    → decode-code
+        [ 0, 0x41, condition, 0x04, 0x40, 0x41, then-value, 0x0F, 0x05,
+            0x41, else-value, 0x0F, 0x0B, 0x41, result-value, 0x0B ]
+      ≡ accepted
+          (i32-if-return-then-return-code condition then-value else-value result-value)
+unfolding i32-if-return-then-return-code decode-code read-vector read-items read-index
+    read-unsigned read-local-group read-value-type then-read finish-code local-count expand-locals
+    repeat-type byte-count prepend prepend-instruction decode-sequence decode-step
+    decode-instruction decode-if finish-if after-empty-block-type then-check then-sequence
+decodes-i32-if-return-then-return-code condition then-value else-value result-value
+    condition-small then-small else-small result-small =
+    rw (
+      reads-one-byte-positive-s32 condition
+        [ 0x04, 0x40, 0x41, then-value, 0x0F, 0x05, 0x41, else-value, 0x0F,
+          0x0B, 0x41, result-value, 0x0B ] condition-small,
+      reads-one-byte-positive-s32 then-value
+        [ 0x0F, 0x05, 0x41, else-value, 0x0F, 0x0B, 0x41, result-value, 0x0B ]
+        then-small,
+      reads-one-byte-positive-s32 else-value
+        [ 0x0F, 0x0B, 0x41, result-value, 0x0B ] else-small,
+      reads-one-byte-positive-s32 result-value [ 0x0B ] result-small
+    ) refl
+
 pub reads-two-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
     → encoded < 8192
     → read-signed (2 ^ 32) 32 ([ encoded % 128 + 128, encoded / 128 ] ++ rest)

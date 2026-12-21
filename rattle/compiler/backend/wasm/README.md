@@ -98,7 +98,11 @@ locals with indices below 128, it emits exactly
 The model decodes this exact sequence as the two local reads, `i32.add`,
 `local.set 0`, `local.get 0`, and function end. No general theorem yet says
 that every `emit_function_body` output decodes as its code, so that remains a
-hypothesis of `compile_module`'s general decoding result. A second checked
+hypothesis of `compile_module`'s general decoding result. The body loop accepts
+assignments, calls, conditionals, switches, blocks, loops, and returns, but the
+current proof invariant tracks selected fixture shapes rather than a
+compositional decoder-preservation fact for all of those branches and nested
+control emitters. A second checked
 body contract covers a no-parameter function that calls definition 0, stores
 the result in local 0, and returns it; it proves the emitted body decodes as
 the corresponding model code. The copied-local wrapping-addition body also
@@ -106,6 +110,34 @@ has a checked decoder result for arbitrary one-byte local indices. Both
 nonnegative and negative one-byte i32 constant returns also have checked body
 decoder results. These narrow body-decoding results do not discharge the
 general premise.
+For a constant Bool condition with one constant-i32 return in each arm,
+followed by a top-level constant-i32 return, `emit_function_body` proves the
+exact complete function-body bytes and that the model decodes them as its
+structured `if` followed by the result and function end. The nested arm returns
+use explicit Wasm `return` instructions; the top-level return emits only its
+value because the function end returns that result. `emit_conditional` and
+`emit_statements` separately prove their exact instruction suffixes. The
+bounds and parser reads are explicit premises. This fixed shape does not
+discharge `bodies_decode` for arbitrary `emit_function_body` or
+`compile_module` output, and does not prove source/Wasm execution
+correspondence for arbitrary conditional bodies.
+For this one-function shape, a `compile_module` clause proves the exact module
+bytes, that they decode to the corresponding `written-module`, and that the
+decoded module passes `validate-module`.
+`Composition.constant-if-return-source-module-preserves-zero` and `...-one`
+additionally prove that the parsed source body returns the selected constant
+for conditions zero and one. The successful read of that selected constant
+derives its source/Wasm value relation and composes it with execution of the
+same `written-module`; `constant-if-return-written-module` identifies it with
+the module used by the source simulation. These fixed-shape results connect
+compiler output, decoding, and source/model execution for conditions zero and
+one. `compiled-constant-if-return-source-module-preserves-zero` and
+`...-one` package the compiler-byte decode premise with the source run,
+explicit model-module validation, `run-export` execution, and selected-value
+relation. They still do not establish preservation for arbitrary bodies. The
+`compiled-constant-if-return-source-module-preserves-condition` result
+proves that `condition < 2` yields exactly the zero/one Bool cases and provides
+the corresponding preservation results for each case.
 `WasmModel.Module`
 also validates and executes a one-function model module with this code and
 one zero-initialized local; its `main` export returns zero. Separately, the
@@ -144,6 +176,12 @@ mapping from compiler output, nor prove that the selected module body
 implements the source callee or returns a related result. Changing the
 compiler decoder clause
 to claim the old nullary module is rejected by the proof gate.
+`nullary-direct-call-source-frame-simulation` specializes this seam to the
+fixed emitted two-function fixture: it pairs the source call operation and
+its answer continuation with the model's concrete callee-entry step and the
+two-step caller-frame resumption that writes the returned i32. The source and
+module result relation remains an explicit premise, and the theorem does not
+interpret `reserve for_frame` or derive the selected callee body from MIR.
 `compiled-direct-call-operation-preserves` packages the fixed two-function
 direct-call fixture's byte-decoding premise with the source call node and
 continuation and the model module's validation and exported six-step
@@ -153,14 +191,30 @@ connected. `call-followed-by-return-exposes-invocation` proves that
 `run_body` sequences the call's answer continuation into a return of the
 destination local, and `call-followed-by-return-answer-preserves` reduces the
 selected answer branch to the expected source return under the successful
-write premise; the copy-local read is derived from the update. These
-source-side sequencing lemmas do not establish the
-callee-result relation or connect that continuation to module-aware call
-execution. `compiled-direct-call-and-return-preserves` packages the source
+write premise; the copy-local read is derived from the update. These source-side sequencing lemmas do not connect that continuation to
+module-aware call execution. `compiled-direct-call-and-return-preserves` packages the source
 call-and-return body with the fixed module's decoding, validation, and
 exported execution result, and includes the model's exact export start and
-first call-entry states. It still keeps the source-answer relation as an
-explicit premise.
+first call-entry states. For the fixed constant-return callee, its source
+constant read now derives the i32-width bound, source typing, and relation
+between the source value and module result from a successful read, alongside
+function-lookup, runnability, result-checking, and successful local-write
+premises; its `run_function` result is exposed explicitly. The MIR source
+function is no longer assumed to be a separately constructed syntax value:
+`one-return-body-meaning` derives the body meaning from the parsed MIR return,
+and `one-return-function-meaning` derives the source function through
+`Rattle.mir.specs.Items.function_of`. The composition still assumes the
+`Program.functions` entry equals that mapped MIR function. The included
+`Program.enter` result exposes `reserve for_frame` with a continuation
+returning that source value; the composition does not interpret the
+reservation or relate it to the Wasm module's call-frame setup. It proves the
+caller's invocation matches the one passed to `Program.enter`, and binding
+that entry into the caller continuation yields the reservation node with the
+source value supplied to the continuation. This is still only the fixed
+constant-return fixture, not a general source-call/module execution
+simulation.
+General supported-body decoding and module-aware source-call preservation
+therefore remain unproved.
 The same checked output-to-model bridge now covers wrapping subtraction:
 `two_parameter_sub_assignment_return_decodes` proves that a `main` with two
 i32 parameters, one result local, `result = parameter0 - parameter1`, and a
@@ -295,8 +349,9 @@ These are constant-return body guarantees, not a decoder postcondition for
 every supported function body or a general module-preservation theorem.
 `Composition.constant-return-body-preserves` conditionally connects a decoded
 constant-return body to source `return constant` behavior and the execution of
-the corresponding `written-module`, given the source read and value-relation
-premises. Checked `compile_module` clauses now prove exact module bytes,
+the corresponding `written-module`, given a successful source read. The proof
+derives source typing, the i32-width bound, and the source/Wasm value relation
+from that read. Checked `compile_module` clauses now prove exact module bytes,
 complete decoding, validation, and execution for one exported, nullary i32
 function returning any 32-bit constant, partitioned by signed-LEB width. This
 remains a narrow compiled-output case; it does not discharge the general

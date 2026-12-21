@@ -423,6 +423,19 @@ abbrev pub written-module : List ℕ → List (Option (List ℕ)) → List Code 
 written-module parameters names codes =
     wasm-module (function-types parameters) (declared-from 0 codes) (exports-from 0 names)
 
+abbrev pub written-single-module : Code → WasmModule
+written-single-module (function-code locals body) =
+    wasm-module [ function-type [] i32-result ]
+      [ function-declaration 0 locals body ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+pub written-single-module-correct :
+    (code : Code)
+    → written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ code ]
+      ≡ written-single-module code
+unfolding written-module function-types declared-from exports-from written-single-module replicate
+written-single-module-correct (function-code locals body) = refl
+
 pub written-constant-return-module :
     (bits : ℕ)
     → written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
