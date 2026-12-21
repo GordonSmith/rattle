@@ -205,9 +205,12 @@ implemented, not that the full compiler-correctness goal is proved.
    direct-call shape, `compile_module` also has a negative-immediate clause
    that separately proves exact output bytes and that those bytes decode,
    validate, and execute as the expected model module for every one-byte
-   negative i32 constant. This does not yet establish
-   `bodies_decode` for every supported emitted body or whole-module
-   preservation.
+   negative i32 constant. For the fixed -65 fixture, `compile_module` now
+   also proves that the exact emitted bytes decode, validate, and execute in
+   the module-aware model to the expected result. The byte-alias bridge is an
+   explicit equality theorem in `WasmModel.Binary`, not an unfolding
+   assumption. This does not yet establish `bodies_decode` for every
+   supported emitted body or whole-module preservation.
 4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits. The
@@ -535,13 +538,23 @@ implemented, not that the full compiler-correctness goal is proved.
    and validity specialization close those obligations for the copy-only
    function shape. A separate `direct_call_decodes` contract proves that the
    narrow direct-call emitter output decodes as the corresponding model code.
+   `compiled-constant-return-preserves` now composes a compiled-byte decoding
+   premise with the source constant-return run, model validation and execution,
+   and the `ValueRelated` result for every i32 bit pattern.
    The one-byte-negative direct-call compiler clause separately proves exact
    bytes, decoding, validation, and six-step execution of the expected model
    module across the whole negative immediate range. The Wasm model now also
    has an exact two-byte negative direct-call fixture for -65; its general
    decoder, validator, and module-aware execution compose to the expected
-   result. This model fixture and the expanded runtime boundary test do not
-   extend the formal compiler-output theorem beyond one-byte immediates.
+   result. `compile_module` proves exact bytes for this specific two-byte
+   negative fixture and composes them with those model theorems to establish
+   decoding, validation, and six-step execution. The focused
+   `wasm.dev -- --only compile_module` trial, proof-gated
+   `//compiler/backend/wasm:wasm` build, `//compiler/backend/wasm/model:model`
+   proof build, and uncached `//compiler/backend/wasm:wasm_run` test all pass
+   with this result. This is a fixed-value extension only: the general formal
+   compiler-output theorem for negative immediates still covers only the
+   one-byte range.
    The copied-local wrapping-addition body now also has a `decode_code`
    postcondition for arbitrary one-byte local indices, composed from the
    emitter's exact-byte theorem and the model's instruction decoder. A
@@ -833,16 +846,29 @@ implemented, not that the full compiler-correctness goal is proved.
   caller frames, and resumes callers. No proved relation currently connects
   those source effects to the module-aware Wasm steps, so the model's
   direct-call execution theorem is not a source-call preservation proof.
-  **Latest recheck:** the incomplete two-byte negative direct-call proof
-  experiment was removed without changing source contracts. The backend proof
-  build nevertheless currently fails in `module_bytes`: its loop-preservation
-  goal at `Lib.antt:4470` and the direct-call result goals at `Lib.antt:4716`,
-  `Lib.antt:4721`, and `Lib.antt:4725` remain open. The checker reports an
-  expected type-payload length of 9 versus a derived length of 10, plus
-  unresolved range facts for section writing. This must be resolved before
-  relying on the earlier recorded backend proof-build result. The model proof
-  build and `model_test` pass, as does the uncached `wasm_run` test (49/49);
-  these do not discharge the backend proof gate.
+  **Latest recheck:** the backend proof failure was caused by a leftover
+  `64 ≤ n < 8192` restriction in `module_bytes.loop-definition.invariant.1`
+  from the incomplete two-byte negative direct-call experiment. Removing that
+  experimental restriction restores the general loop invariant without
+  weakening contracts. The existing two-function -65 fixture now reuses the
+  shared exact module bytes. `module_bytes` proves the exact serialization,
+  and `compile_module` proves it emits those exact bytes for the specified
+  source fixture. Those bytes now also decode, validate, and execute through
+  the module-aware model to the expected -65 result, with an explicit
+  equality lemma bridging the model's emitted-byte alias to the shared
+  fixture. The focused `wasm.dev -- --only module_bytes` and
+  `wasm.dev -- --only compile_module` trials, proof-gated
+  `//compiler/backend/wasm:wasm` build, and
+  `//compiler/backend/wasm/model:model` proof build pass; uncached
+  `//compiler/backend/wasm:wasm_run` passes. The previously documented
+  `//wasm-model:model_test` label is unavailable in this checkout because
+  `wasm-model` has no Bazel package; the model proof target above is the
+  available check. General supported-body preservation and module-aware
+  direct-call source simulation remain open TODO 4 obligations.
+  The new `compiled-constant-return-preserves` composition also passes the
+  proof-gated backend build; it packages, for arbitrary i32 bits, the
+  compiled-module decode premise together with source execution, model
+  validation/execution, and source/target value relatedness.
 
 ## Problem and agreed approach
 

@@ -18,7 +18,11 @@ ghost { from RattleIntegers.Integer use floor_div, modulo, negsuc };
 ghost { from RattleGenerated.Logic use natural };
 ghost { from Prim.Native.Nat use suc };
 ghost { from Rattle.core.specs.Numbers.Int use signed };
-ghost { from Rattle.wasm.specs.DirectCallBytes use direct-call-bytes as direct_call_bytes };
+ghost {
+    from Rattle.wasm.specs.DirectCallBytes use
+        direct-call-bytes as direct_call_bytes,
+        direct-call-minus-sixty-five-bytes as direct_call_minus_sixty_five_bytes
+};
 ghost {
     from backend.ModuleBytes use
         code-payload as code_payload, export-payload as export_payload,
@@ -59,6 +63,7 @@ ghost {
         run-export as run_export,
         emitted-direct-call-module as emitted_direct_call_module,
         emitted-direct-call-module-validates as emitted_direct_call_module_validates,
+        emitted-direct-call-executes-to-constant as emitted_direct_call_executes_to_constant,
         emitted-direct-call-start-state as emitted_direct_call_start_state,
         run-execution-steps as run_execution_steps
 };
@@ -467,6 +472,88 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
             (Statement_.Return (Operand_.Copy 0))
             call-rest []
         → result ≡ Ok (direct_call_bytes bits)
+    }
+    ensures direct_call_minus_sixty_five {
+        (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) 4294967231))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → result ≡ Ok direct_call_minus_sixty_five_bytes
+    }
+    ensures direct_call_minus_sixty_five_decodes {
+        (first : _)
+        → (second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ []
+        → first.function.now.variables ≡ []
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) 4294967231))
+            first.function.now.body.bytes []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ []
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            second.function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → result ≡ Ok direct_call_minus_sixty_five_bytes
+          × (decode_module direct_call_minus_sixty_five_bytes
+              ≡ accepted (emitted_direct_call_module 4294967231))
+          × (validate_module (emitted_direct_call_module 4294967231)
+              ≡ accepted (emitted_direct_call_module 4294967231))
+          × (run_execution_steps 6 (emitted_direct_call_module 4294967231)
+                emitted_direct_call_start_state
+              ≡ Module.execution-finished
+                  [ Machine.i32-val (normalize w32 4294967231) ])
     }
     ensures direct_call_decodes {
         (bits : ℕ)
@@ -1772,6 +1859,23 @@ fn emit_function_body(
         → (bytes ≡ [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ])
           × (decode_code bytes
             ≡ accepted (i32_constant_return_code bits))
+    }
+    ensures constant_two_byte_negative_success {
+        variable_count ≡ 0
+        → function.now.parameters ≡ []
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → (n : ℕ)
+        → 64 ≤ n
+        → n < 8192
+        → Reads Grammar.statement
+            (Statement_.Return
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n)))
+            function.now.body.bytes []
+        → result ≡ Ok [
+            0, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128), 0x0B
+        ]
     }
     ensures constant_two_byte_negative_decodes {
         (bytes : Bytes)
@@ -3664,6 +3768,24 @@ fn module_bytes(
             [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
         ]
         → result ≡ Ok (direct_call_bytes byte)
+    }
+    ensures direct_call_minus_sixty_five {
+        (first : _)
+        → (second : _)
+        → function_count ≡ 2
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.export_name ≡ None
+        → first.function.now.parameters ≡ []
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → second.function.now.parameters ≡ []
+        → layouts.now ≡ [ (0, 0, 0), (0, 1, 1) ]
+        → bodies.now ≡ [
+            [ 0, 0x41, 191, 127, 0x0B ],
+            [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ],
+        ]
+        → result ≡ Ok direct_call_minus_sixty_five_bytes
     }
     ensures general {
         layout_counts layouts.now ≡ parameter_counts definitions.now

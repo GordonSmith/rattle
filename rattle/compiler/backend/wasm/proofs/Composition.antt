@@ -142,6 +142,29 @@ constant-return-body-preserves bytes context types locals bits value decodes rea
         (constant-return-module-executes bits),
       related)
 
+pub compiled-constant-return-preserves :
+    (bytes : List ℕ) (context : Context) (types : List Ty) (locals : Locals)
+    (bits : ℕ) (value : SourceValue)
+    → decode-module bytes ≡ accepted (constant-return-module bits)
+    → read context locals (constant (int_ty i32) bits) ≡ some value
+    → ValueRelated value (i32-val (normalize w32 bits))
+    → decode-module bytes ≡ accepted (constant-return-module bits)
+      × run_body context types
+          (return (constant (int_ty i32) bits) ⨾ skip) locals
+          ≡ pure (returning value)
+      × validate-module (constant-return-module bits)
+          ≡ accepted (constant-return-module bits)
+      × run-export 2 (constant-return-module bits)
+          [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+      × ValueRelated value (i32-val (normalize w32 bits))
+compiled-constant-return-preserves bytes context types locals bits value
+    decoded reads related =
+  (decoded, constant-return-source-run context types locals bits value reads,
+    constant-return-module-validates bits,
+    constant-return-module-executes bits,
+    related)
+
 pub wrapping-add-module-preserves-related :
     (left right : ℤ) (left-word right-word : Word w32)
     → ValueRelated (int i32 left) (i32-val left-word)
