@@ -230,8 +230,43 @@ implemented, not that the full compiler-correctness goal is proved.
    The source-call operation-node theorem now has a conditional return
    continuation lemma: given related source/Wasm return values and successful
    writes, the source target local and Wasm local remain related. This still
-   does not derive the callee's return relation or simulate module function
-   lookup and call frames. Separately, the arbitrary-list copy sequence now
+   does not derive the callee's return relation. The model's
+   `execution-step-enters-prepared-call` theorem exposes dispatch from a
+   prepared call setup; `execution-step-enters-i32-function` further derives
+   the entry state from function-index and function-type lookups, typed
+   arguments, and their extraction from the operand stack for an i32-returning
+   function. The composed
+   `source-call-and-module-dispatch-preserve` theorem joins this module step
+   with the source call effect/answer continuation and the caller's local
+   write for a represented argument list. Its premises include an explicit
+   source-callee-ID/function-index equality, empty generic arguments,
+   `ParameterValuesRelated`, successful module lookups, and a typed extraction
+   of the Wasm operand stack. These premises do not derive the index mapping
+   from compiler output, show that the selected module body implements the
+   source callee, or prove that its execution returns a related value.
+   `compiled-direct-call-operation-preserves` adds a fixed-fixture
+   composition: given bytes decoded as the two-function direct-call module and
+   a related source answer for callee ID zero, it combines the source call
+   node and caller write with model-module validation and the exported
+   six-step `run-export` result. The answer relation is still a premise, so
+   this does not prove that the source callee computes the value returned by
+   the module callee. The source `run_body` now also has a proved sequencing
+   step: a call followed by returning its destination exposes the call answer
+   through the return continuation, and a related answer with successful
+   local write premises reduces that continuation to the expected source
+   return; the copy-local read is derived from the update. This narrows the
+   source-side sequencing gap but still does not
+   establish the callee-result relation or connect the continuation to the
+   module-aware call execution. `compiled-direct-call-and-return-preserves`
+   packages this source `run_body` sequence with the fixed direct-call
+   module's decoding, validation, and exported result; it remains conditional
+   on the source answer being related to that result and successful local
+   writes. It also exposes the model's exact export start state and the
+   six-step fixture's first call-entry state, so the source call effect is
+   composed alongside the actual module dispatch rather than only its final
+   result. The proof-gated backend build and uncached `model_test`,
+   `wasm_run`, and `scalars_wasm_test` all pass for this composition.
+   Separately, the arbitrary-list copy sequence now
    carries an explicit `CopyLocalExecution` trace and composes it with the
    module-aware runner for represented inputs. A general lift from
    `ControlRuns` remains absent; module execution dispatches calls outside
@@ -954,8 +989,23 @@ implemented, not that the full compiler-correctness goal is proved.
   `//compiler/backend/wasm:wasm_run`, and `git diff --check`. The independent
   scalar Wasm end-to-end test and native runtime/link/assembly tests also pass
   uncached.
-  General supported-body decoding and module-aware direct-call source
-  simulation remain open.
+  The latest `//compiler/backend/wasm:wasm` and
+  `//compiler/backend/wasm/model:model` proof-gated builds pass with the
+  conditional call-dispatch composition. The uncached `model_test`, `wasm_run`,
+  scalar Wasm, runtime example, linked runtime and x86 assembly tests all pass.
+  The new caller-body composition additionally proves that the direct-call
+  source `run_body` sequence reaches its local-return continuation and records
+  the model's exact export start and first callee-entry states. The proof-gated
+  `//compiler/backend/wasm:wasm` build and uncached `model_test`, `wasm_run`,
+  and `scalars_wasm_test` pass with this addition. TODO 4 remains open:
+  `compile_module.general` still needs a `bodies_decode` proof for every
+  supported emitted body. The call result is still conditional because source
+  calls are `Call` effects whose selected callee executes through
+  `Program.enter` (including a `reserve for_frame` operation), while the Wasm
+  module model has no corresponding source-effect handler or MIR-to-callee
+  refinement. The exact call fixture therefore still assumes source-answer
+  relatedness and does not prove that the selected source callee computes the
+  module's returned value.
 
 ## Problem and agreed approach
 

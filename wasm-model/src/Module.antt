@@ -21,7 +21,7 @@ from WasmModel.Machine use
     local-get-reads-first-local,
     local-read-step, local-set, local-set-updates-first-local, local-write-step, local-value,
     locals-updated, push-i32, push-i32-evaluates, push-i64, read-local, rebuild-local, rejected,
-    result-i32, result-i64,
+    result-i32, result-i64, state-stepped,
     type-at, validate-local-get, validate-local-set, validate-step, write-local
 from WasmModel.Scalar use
     Word, add, add-op, bit-and, bit-or, bit-xor, bool-to-i32, count-leading-zeros,
@@ -416,6 +416,114 @@ pub run-execution-steps : ℕ → WasmModule → ExecutionState → ExecutionSte
 run-execution-steps zero _ state = execution-advanced state
 run-execution-steps (suc steps) wasm state =
     continue-execution (execution-step wasm state) (run-execution-steps steps wasm)
+
+pub resume-caller-pushes-i32-result :
+    (sequence : ControlSequence) (frames : List ControlFrame) (locals : List Value)
+    (stack : Stack) (returned : Word w32) (callers : List CallFrame)
+    → resume-caller i32-result [ i32-val returned ]
+        (caller-frame (control-state sequence frames locals stack) i32-result ∷ callers)
+      ≡ execution-advanced
+          (execution-state
+            (control-state sequence frames locals (i32-val returned ∷ stack))
+            i32-result callers)
+unfolding resume-caller extract-result-values resume-caller-with-values
+resume-caller-pushes-i32-result _ _ _ _ _ _ = refl
+
+pub local-set-state-step-from-write :
+    (destination : ℕ) (before after : List Value) (returned : Word w32)
+    → write-local destination (i32-val returned) before ≡ locals-updated after
+    → eval-state-step (local-set destination) before [ i32-val returned ]
+        ≡ state-stepped after []
+unfolding eval-state-step local-write-step
+local-set-state-step-from-write destination before after returned written =
+  rw written refl
+
+pub execution-step-stores-i32-call-result :
+    (wasm : WasmModule) (destination : ℕ) (rest : ControlSequence)
+    (before after : List Value) (returned : Word w32) (callers : List CallFrame)
+    → eval-state-step (local-set destination) before [ i32-val returned ]
+        ≡ state-stepped after []
+    → execution-step wasm
+        (execution-state
+          (control-state
+            (sequence-cons (basic (local-set destination)) rest) [] before
+            [ i32-val returned ])
+          i32-result callers)
+        ≡ execution-advanced
+            (execution-state (control-state rest [] after []) i32-result callers)
+unfolding execution-step control-step lift-control-result lift-control-step
+execution-step-stores-i32-call-result (wasm-module types functions exports)
+    destination rest before after returned callers step =
+  rw step refl
+
+pub resumed-call-writes-i32-result :
+    (types : List FunctionType) (functions : List Function) (exports : List FunctionExport)
+    (destination : ℕ) (rest : ControlSequence)
+    (before after : List Value) (returned : Word w32) (callers : List CallFrame)
+    → write-local destination (i32-val returned) before ≡ locals-updated after
+    → run-execution-steps 2 (wasm-module types functions exports)
+        (execution-state (control-state sequence-end [] [] [ i32-val returned ]) i32-result
+          (caller-frame
+            (control-state (sequence-cons (basic (local-set destination)) rest) [] before [])
+            i32-result ∷ callers))
+        ≡ execution-advanced
+            (execution-state (control-state rest [] after []) i32-result callers)
+unfolding run-execution-steps continue-execution execution-step control-step lift-control-result
+    lift-control-step resume-caller extract-result-values resume-caller-with-values
+resumed-call-writes-i32-result types functions exports destination rest before after returned
+    callers written =
+  rw (local-set-state-step-from-write destination before after returned written) refl
+
+pub execution-step-enters-prepared-call :
+    (types : List FunctionType) (functions : List Function) (exports : List FunctionExport)
+    (index : ℕ) (sequence : ControlSequence) (frames : List ControlFrame)
+    (locals : List Value) (stack remaining : Stack) (result callee-result : ResultType)
+    (callers : List CallFrame) (callee : ControlState)
+    → prepare-runtime-call types functions index stack
+        ≡ call-setup-ready callee callee-result remaining
+    → execution-step (wasm-module types functions exports)
+        (execution-state
+          (control-state (sequence-cons (call-function index) sequence) frames locals stack)
+          result callers)
+      ≡ execution-advanced
+          (execution-state callee callee-result
+            (caller-frame (control-state sequence frames locals remaining) result ∷ callers))
+unfolding execution-step continue-call-setup
+execution-step-enters-prepared-call types functions exports index sequence frames locals stack
+    remaining result callee-result callers callee prepared =
+  rw prepared refl
+
+pub execution-step-enters-i32-function :
+    (types : List FunctionType) (functions : List Function)
+    (exports : List FunctionExport) (index type-index : ℕ)
+    (parameters locals : TypeStack) (body sequence : ControlSequence)
+    (frames : List ControlFrame) (caller-locals : List Value)
+    (argument-stack arguments remaining : List Value)
+    (caller-result : ResultType) (callers : List CallFrame)
+    → function-at index functions
+        ≡ found-function (function-declaration type-index locals body)
+    → function-type-at type-index types
+        ≡ found-function-type (function-type parameters i32-result)
+    → extract-call-arguments (reverse-types-into parameters []) argument-stack []
+        ≡ arguments-found arguments remaining
+    → values-match-types parameters arguments ≡ true
+    → execution-step (wasm-module types functions exports)
+        (execution-state (control-state
+          (sequence-cons (call-function index) sequence) frames caller-locals argument-stack)
+          caller-result callers)
+      ≡ execution-advanced
+          (execution-state
+            (control-state body [] (arguments ++ default-locals locals) []) i32-result
+            (caller-frame (control-state sequence frames caller-locals remaining) caller-result
+              ∷ callers))
+unfolding execution-step prepare-runtime-call prepare-runtime-call-function
+    prepare-runtime-call-type function-at function-type-at finish-extracted-call
+    finish-call-setup extract-call-arguments reverse-types-into values-match-types
+    continue-call-setup
+execution-step-enters-i32-function types functions exports index type-index parameters locals body
+    sequence frames caller-locals argument-stack arguments remaining caller-result callers
+    function-found type-found extracted arguments-match =
+  rw (function-found, type-found, extracted, arguments-match) refl
 
 -- Validates a module, starts one of its exports and runs it for at most `steps`
 -- steps; `execution-advanced` means the steps ran out, which decides nothing.
@@ -1091,6 +1199,15 @@ emitted-direct-call-executes-to-constant value =
           [],
         local-get-reads-first-local (i32-val (normalize w32 value)) [] [])
       refl
+
+pub emitted-direct-call-export-executes-to-constant :
+    (value : ℕ)
+    → run-export 6 (emitted-direct-call-module value) [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 value) ])
+unfolding run-export
+emitted-direct-call-export-executes-to-constant value =
+  rw (emitted-direct-call-export-starts-at-caller value,
+      emitted-direct-call-executes-to-constant value) refl
 
 pub exported-start-rejects-unknown-name :
     start-exported-execution direct-call-module [ 98 ] [] ≡ rejected

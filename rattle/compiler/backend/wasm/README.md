@@ -128,8 +128,39 @@ unsigned overflow; a runtime test checks the complete `main` module bytes.
 represented parameter lists and zero-initialized additional locals, leaving
 unassigned source locals unconstrained. Constructing represented arguments
 from arbitrary well-typed calls, general body preservation and control/call
-simulation remain unproved. Changing the compiler decoder clause
+simulation remain unproved. At the source-call seam,
+`Composition.antt` proves that a source call emits its operation and that,
+given a related i32 answer and successful writes, its continuation updates
+the related local. The model's `execution-step-enters-prepared-call` separately
+proves that a successfully prepared module call enters the selected callee.
+`execution-step-enters-i32-function` derives that entry from explicit
+function-index and function-type lookup facts, and now generalizes the
+argument-stack extraction and typed-argument premises for i32-returning
+callees. `source-call-and-module-dispatch-preserve` composes the dispatch with
+the source call effect and caller continuation for related parameter lists.
+It assumes the source callee ID equals the module function index, no generic
+arguments, and successful lookup/extraction premises. It does not derive that
+mapping from compiler output, nor prove that the selected module body
+implements the source callee or returns a related result. Changing the
+compiler decoder clause
 to claim the old nullary module is rejected by the proof gate.
+`compiled-direct-call-operation-preserves` packages the fixed two-function
+direct-call fixture's byte-decoding premise with the source call node and
+continuation and the model module's validation and exported six-step
+`run-export` result. Its caller supplies the relationship between the source
+call answer and the module's returned value; callee-body semantics are not yet
+connected. `call-followed-by-return-exposes-invocation` proves that
+`run_body` sequences the call's answer continuation into a return of the
+destination local, and `call-followed-by-return-answer-preserves` reduces the
+selected answer branch to the expected source return under the successful
+write premise; the copy-local read is derived from the update. These
+source-side sequencing lemmas do not establish the
+callee-result relation or connect that continuation to module-aware call
+execution. `compiled-direct-call-and-return-preserves` packages the source
+call-and-return body with the fixed module's decoding, validation, and
+exported execution result, and includes the model's exact export start and
+first call-entry states. It still keeps the source-answer relation as an
+explicit premise.
 The same checked output-to-model bridge now covers wrapping subtraction:
 `two_parameter_sub_assignment_return_decodes` proves that a `main` with two
 i32 parameters, one result local, `result = parameter0 - parameter1`, and a

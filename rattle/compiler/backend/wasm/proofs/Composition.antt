@@ -6,21 +6,22 @@ from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
 from RattleDenotation.Context use Context, concrete, has_type
 from RattleDenotation.Operations use Call, Op, call as invoke
 from RattleDenotation.Denotation use
-    and_then, finish_with, normally, or_fault, returning, run_body, run_statement,
+    and_then, finish_with, normally, or_fault, reserving, returning, run_body, run_statement,
     run-call-statement-emits-invocation, write
 from RattleDenotation.Expressions use
     Locals, callee_too_deep, read, read_as, read_callee, update
+from RattleDenotation.Tables use late_method
 from RattleLanguage.Syntax use
     Body, FunctionRef, Local, Operand, Ty, add, assign, binary, call, constant, copy, i32,
     int as int_ty, mul, operand, return, skip, sub, wrapping, ◌⨾◌
 from RattleLanguage.Operators use wrap
 from RattleTrees.Node use op
 from RattleTrees.Tree use node, pure, ◌>>=◌, ◌⊕◌
-from RattleTrees.Proofs.Tree use pure-bind
-from RattleLanguage.Options use bind, traverse
+from RattleTrees.Proofs.Tree use node-bind, pure-bind
+from RattleLanguage.Options use bind, is_some, traverse
 from RattleLanguage.Types use Concrete
 from Rattle.wasm.crate.proofs.Representation use
-    LocalsRelated, ValueRelated, signed-i32, unsigned-i32, boolean,
+    LocalsRelated, ParameterValuesRelated, ValueRelated, signed-i32, unsigned-i32, boolean,
     set-local-preserves-relation, value-index-below,
     wrapping-i32-add-assignment-then-return-simulates,
     wrapping-i32-add-preserves-related,
@@ -36,13 +37,18 @@ from WasmModel.Control use
     control-state, control-step, copy-code-validates, i32-result, lift-control-step,
     reverse-types-into, sequence-cons, sequence-end, validate-control-function, CopyLocalTypes
 from WasmModel.Machine use
-    Value, accepted, eval-state-step, has-type, i32-binary, i32-ty,
-    eval-step, local-get, local-read-step, local-set,
+    TypeStack, Value, accepted, eval-state-step, has-type, i32-binary, i32-ty,
+    eval-step, local-get, local-read-step, local-set, push-i32,
     local-write-step, locals-updated, rebuild-local, state-stepped, type-at, write-local
 from WasmModel.Machine use i32-val, local-value, read-local
 from WasmModel.Module use
     CopyLocalExecution, copy-local-assignment, copy-local-return,
-    copy-code-module, copy-code-module-validates, copy-code-module-executes-from-state,
+    Function, FunctionExport, FunctionType, CallFrame, caller-frame,
+    execution-advanced, execution-state, execution-step,
+    execution-step-enters-i32-function,
+    resumed-call-writes-i32-result,
+    wasm-module, run-execution-steps, copy-code-module, copy-code-module-validates,
+    copy-code-module-executes-from-state,
     copy-code-steps, validate-module,
     constant-return-module, constant-return-module-validates,
     constant-return-module-executes,
@@ -51,7 +57,16 @@ from WasmModel.Module use
     wrapping-sub-two-parameters-module,
     wrapping-sub-two-parameters-module-executes,
     wrapping-mul-two-parameters-module,
-    wrapping-mul-two-parameters-module-executes, execution-finished, run-export
+    wrapping-mul-two-parameters-module-executes, execution-finished, run-export,
+    emitted-direct-call-module, emitted-direct-call-module-validates,
+    emitted-direct-call-export-executes-to-constant,
+    emitted-direct-call-start-state, emitted-direct-call-export-starts-at-caller,
+    emitted-direct-call-enters-callee, start-exported-execution
+from WasmModel.Control use call-function
+from WasmModel.Module use
+    default-locals, found-function, found-function-type, function-at, function-declaration,
+    arguments-found, extract-call-arguments, function-type, function-type-at,
+    values-match-types
 from WasmModel.Writer use
     copy-code-written-module, written-module, written-constant-return-module
 from WasmModel.Decode use
@@ -82,7 +97,7 @@ from native.List use get_elem?, length
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inr
-from std.Option use some
+from std.Option use none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub write-local-in-bounds : (locals : List Value) (index : ℕ) (value : Value)
@@ -1095,6 +1110,332 @@ call-statement-node-and-answer-preserves context types source before after targe
   let continuation = call-answer-updates-related-locals context types source before after
       target source-value encoded related value-related source-written target-written in
   (node-equality, continuation.0, continuation.1)
+
+pub source-call-and-module-frame-return-preserve :
+    (context : Context) (source-types : List Ty) (source : Locals)
+    (before after : List Value) (target : Local) (name : FunctionRef)
+    (arguments : List Operand) (callee : Callee) (values : List SourceValue)
+    (result : Concrete) (source-value : SourceValue) (returned : Word w32)
+    (module-types : List FunctionType) (functions : List Function)
+    (exports : List FunctionExport) (rest : ControlSequence) (callers : List CallFrame)
+    → callee_too_deep context source name ≡ false
+    → read_callee context source name ≡ some callee
+    → traverse (read context source) arguments ≡ some values
+    → bind (get_elem? source-types target) (concrete context) ≡ some result
+    → LocalsRelated source before
+    → ValueRelated source-value (i32-val returned)
+    → write context source-types source target source-value
+        ≡ some (update source target source-value)
+    → write-local target (i32-val returned) before ≡ locals-updated after
+    → run_statement context source-types (call target name arguments) source
+        ≡ node (op (inr (invoke callee values result))
+            λ answer. finish_with context source-types source target answer)
+      × finish_with context source-types source target source-value
+          ≡ pure (normally (update source target source-value))
+      × LocalsRelated (update source target source-value) after
+      × run-execution-steps 2 (wasm-module module-types functions exports)
+          (execution-state
+            (control-state sequence-end [] [] [ i32-val returned ]) i32-result
+            (caller-frame
+              (control-state
+                (sequence-cons (basic (local-set target)) rest) [] before [])
+              i32-result ∷ callers))
+          ≡ execution-advanced
+              (execution-state (control-state rest [] after []) i32-result callers)
+source-call-and-module-frame-return-preserve context source-types source before after target
+    name arguments callee values result source-value returned module-types functions exports
+    rest callers callee-safe callee-read arguments-read result-typed related value-related
+    source-written target-written =
+  let source-continuation =
+      call-statement-node-and-answer-preserves context source-types source before after target name
+        arguments callee values result source-value (i32-val returned)
+        callee-safe callee-read arguments-read result-typed related value-related
+        source-written target-written in
+  let module-continuation =
+      resumed-call-writes-i32-result module-types functions exports target rest before after
+        returned callers target-written in
+  (source-continuation.0, source-continuation.1, source-continuation.2, module-continuation)
+
+pub source-call-and-module-dispatch-preserve :
+    (context : Context) (source-types : List Ty) (source : Locals)
+    (before after : List Value) (target : Local) (name : FunctionRef)
+    (operands : List Operand) (callee : Callee) (values : List SourceValue)
+    (module-arguments module-stack : List Value)
+    (result : Concrete) (source-value : SourceValue) (returned : Word w32)
+    (module-types : List FunctionType) (functions : List Function)
+    (exports : List FunctionExport) (function-index module-type-index : ℕ)
+    (module-parameters module-locals : TypeStack)
+    (callee-body : ControlSequence) (callers : List CallFrame)
+    → callee_too_deep context source name ≡ false
+    → read_callee context source name ≡ some callee
+    → traverse (read context source) operands ≡ some values
+    → bind (get_elem? source-types target) (concrete context) ≡ some result
+    → LocalsRelated source before
+    → ValueRelated source-value (i32-val returned)
+    → write context source-types source target source-value
+        ≡ some (update source target source-value)
+    → write-local target (i32-val returned) before ≡ locals-updated after
+    → callee.id ≡ function-index
+    → callee.generic_args ≡ []
+    → ParameterValuesRelated values module-arguments
+    → function-at function-index functions
+        ≡ found-function (function-declaration module-type-index module-locals callee-body)
+    → function-type-at module-type-index module-types
+        ≡ found-function-type (function-type module-parameters i32-result)
+    → extract-call-arguments (reverse-types-into module-parameters []) module-stack []
+        ≡ arguments-found module-arguments []
+    → values-match-types module-parameters module-arguments ≡ true
+    → run_statement context source-types (call target name operands) source
+        ≡ node (op (inr (invoke callee values result))
+            λ answer. finish_with context source-types source target answer)
+      × finish_with context source-types source target source-value
+          ≡ pure (normally (update source target source-value))
+      × LocalsRelated (update source target source-value) after
+      × execution-step (wasm-module module-types functions exports)
+          (execution-state
+            (control-state
+                (sequence-cons (call-function function-index)
+                  (sequence-cons (basic (local-set target)) sequence-end)) []
+                before module-stack)
+            i32-result callers)
+        ≡ execution-advanced
+            (execution-state
+                (control-state callee-body []
+                  (module-arguments ++ default-locals module-locals) [])
+                i32-result
+                (caller-frame
+                  (control-state
+                    (sequence-cons (basic (local-set target)) sequence-end) [] before [])
+                  i32-result ∷ callers))
+      × run-execution-steps 2 (wasm-module module-types functions exports)
+          (execution-state (control-state sequence-end [] [] [ i32-val returned ]) i32-result
+            (caller-frame
+              (control-state
+                (sequence-cons (basic (local-set target)) sequence-end) []
+                before [])
+              i32-result ∷ callers))
+        ≡ execution-advanced
+            (execution-state (control-state sequence-end [] after []) i32-result callers)
+source-call-and-module-dispatch-preserve context source-types source before after target name
+    operands callee values module-arguments module-stack result source-value returned
+    module-types functions exports function-index module-type-index module-parameters
+    module-locals callee-body callers callee-safe callee-read arguments-read result-typed
+    related value-related source-written target-written callee-id non-generic arguments-related
+    function-found type-found extracted arguments-match =
+  let source-continuation =
+      call-statement-node-and-answer-preserves context source-types source before after target name
+        operands callee values result source-value (i32-val returned)
+        callee-safe callee-read arguments-read result-typed related value-related
+        source-written target-written in
+  let dispatch =
+      execution-step-enters-i32-function module-types functions exports function-index
+        module-type-index module-parameters module-locals callee-body
+        (sequence-cons (basic (local-set target)) sequence-end) [] before module-stack
+        module-arguments [] i32-result callers function-found type-found extracted
+        arguments-match in
+  let returned =
+      resumed-call-writes-i32-result module-types functions exports target sequence-end
+        before after returned callers target-written in
+  (source-continuation.0, source-continuation.1, source-continuation.2, dispatch, returned)
+
+pub compiled-direct-call-operation-preserves :
+    (bytes : List ℕ) (bits : ℕ) (context : Context) (source-types : List Ty)
+    (source : Locals) (before after : List Value) (target : Local) (name : FunctionRef)
+    (callee : Callee) (result : Concrete) (source-value : SourceValue)
+    → decode-module bytes ≡ accepted (emitted-direct-call-module bits)
+    → callee.id ≡ 0
+    → callee.generic_args ≡ []
+    → callee_too_deep context source name ≡ false
+    → read_callee context source name ≡ some callee
+    → traverse (read context source) [] ≡ some []
+    → bind (get_elem? source-types target) (concrete context) ≡ some result
+    → LocalsRelated source before
+    → ValueRelated source-value (i32-val (normalize w32 bits))
+    → write context source-types source target source-value
+        ≡ some (update source target source-value)
+    → write-local target (i32-val (normalize w32 bits)) before
+        ≡ locals-updated after
+    → decode-module bytes ≡ accepted (emitted-direct-call-module bits)
+      × run_statement context source-types (call target name []) source
+          ≡ node (op (inr (invoke callee [] result))
+              λ answer. finish_with context source-types source target answer)
+      × finish_with context source-types source target source-value
+          ≡ pure (normally (update source target source-value))
+      × LocalsRelated (update source target source-value) after
+      × validate-module (emitted-direct-call-module bits)
+          ≡ accepted (emitted-direct-call-module bits)
+      × run-export 6 (emitted-direct-call-module bits) [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+      × ValueRelated source-value (i32-val (normalize w32 bits))
+      × start-exported-execution (emitted-direct-call-module bits)
+          [ 109, 97, 105, 110 ] []
+          ≡ accepted emitted-direct-call-start-state
+      × execution-step (emitted-direct-call-module bits)
+          (execution-state
+            (control-state
+              (sequence-cons (call-function 0)
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              [] [ i32-val (normalize w32 0) ] [])
+            i32-result [])
+          ≡ execution-advanced
+              (execution-state
+                (control-state
+                  (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end)
+                  [] [] [])
+                i32-result
+                [ caller-frame
+                    (control-state
+                      (sequence-cons (basic (local-set 0))
+                        (sequence-cons (basic (local-get 0)) sequence-end))
+                      [] [ i32-val (normalize w32 0) ] [])
+                    i32-result ])
+compiled-direct-call-operation-preserves bytes bits context source-types source before after
+    target name callee result source-value decoded callee-index non-generic callee-safe
+    callee-read arguments-read result-typed related value-related source-written target-written =
+  let source-continuation =
+      call-statement-node-and-answer-preserves context source-types source before after target name
+        [] callee [] result source-value (i32-val (normalize w32 bits))
+        callee-safe callee-read arguments-read result-typed related value-related
+        source-written target-written in
+  (decoded, source-continuation.0, source-continuation.1, source-continuation.2,
+    emitted-direct-call-module-validates bits,
+  emitted-direct-call-export-executes-to-constant bits,
+    value-related,
+  emitted-direct-call-export-starts-at-caller bits,
+    emitted-direct-call-enters-callee bits)
+
+pub call-followed-by-return-exposes-invocation :
+  (context : Context) (types : List Ty) (source : Locals)
+  (target : Local) (name : FunctionRef) (arguments : List Operand)
+  (callee : Callee) (values : List SourceValue) (result : Concrete)
+  → late_method (call target name arguments) ≡ none
+  → callee_too_deep context source name ≡ false
+  → read_callee context source name ≡ some callee
+  → traverse (read context source) arguments ≡ some values
+  → bind (get_elem? types target) (concrete context) ≡ some result
+  → run_body context types
+      (call target name arguments ⨾ (return (copy target) ⨾ skip)) source
+    ≡ node (op (inr (invoke callee values result))
+        λ answer. finish_with context types source target answer
+          >>= and_then (run_body context types (return (copy target) ⨾ skip))
+      )
+unfolding run_body reserving
+call-followed-by-return-exposes-invocation context types source target name arguments
+  callee values result no-late callee-safe callee-read arguments-read result-typed =
+  rw (no-late,
+    run-call-statement-emits-invocation context types target name arguments source
+      callee values result callee-safe callee-read arguments-read result-typed)
+  (node-bind (op (inr (invoke callee values result))
+    λ answer. finish_with context types source target answer)
+    (and_then (run_body context types (return (copy target) ⨾ skip))))
+
+pub local-copy-return-source-run :
+  (context : Context) (types : List Ty) (locals : Locals)
+  (target : Local) (value : SourceValue)
+  → read context locals (copy target) ≡ some value
+  → run_body context types (return (copy target) ⨾ skip) locals
+      ≡ pure (returning value)
+unfolding run_body run_statement reserving or_fault bind ◌>>=◌
+local-copy-return-source-run context types locals target value reads =
+  grind (reads, pure-bind)
+
+pub updated-local-is-readable :
+    (context : Context) (locals : Locals) (target : Local) (value : SourceValue)
+    → read context (update locals target value) (copy target) ≡ some value
+unfolding read update
+updated-local-is-readable context locals target value = grind
+
+pub call-followed-by-return-answer-preserves :
+  (context : Context) (types : List Ty) (source : Locals)
+  (target : Local) (source-value : SourceValue)
+  → read context (update source target source-value) (copy target) ≡ some source-value
+  → finish_with context types source target source-value
+      ≡ pure (normally (update source target source-value))
+  → finish_with context types source target source-value
+      >>= and_then (run_body context types (return (copy target) ⨾ skip))
+    ≡ pure (returning source-value)
+call-followed-by-return-answer-preserves context types source target source-value
+  reads written =
+  rw written
+  (pure-bind (normally (update source target source-value))
+    (and_then (run_body context types (return (copy target) ⨾ skip)))
+    ∙ local-copy-return-source-run context types
+        (update source target source-value) target source-value reads)
+
+pub compiled-direct-call-and-return-preserves :
+  (bytes : List ℕ) (bits : ℕ) (context : Context) (types : List Ty)
+  (source : Locals) (before after : List Value) (target : Local)
+  (name : FunctionRef) (callee : Callee) (result : Concrete)
+  (source-value : SourceValue)
+  → decode-module bytes ≡ accepted (emitted-direct-call-module bits)
+  → callee.id ≡ 0
+  → callee.generic_args ≡ []
+  → late_method (call target name []) ≡ none
+  → callee_too_deep context source name ≡ false
+  → read_callee context source name ≡ some callee
+  → traverse (read context source) [] ≡ some []
+  → bind (get_elem? types target) (concrete context) ≡ some result
+  → LocalsRelated source before
+  → ValueRelated source-value (i32-val (normalize w32 bits))
+  → write context types source target source-value
+      ≡ some (update source target source-value)
+  → write-local target (i32-val (normalize w32 bits)) before
+      ≡ locals-updated after
+  → decode-module bytes ≡ accepted (emitted-direct-call-module bits)
+    × run_body context types
+        (call target name [] ⨾ (return (copy target) ⨾ skip)) source
+        ≡ node (op (inr (invoke callee [] result))
+            λ answer. finish_with context types source target answer
+              >>= and_then (run_body context types (return (copy target) ⨾ skip)))
+    × finish_with context types source target source-value
+        >>= and_then (run_body context types (return (copy target) ⨾ skip))
+        ≡ pure (returning source-value)
+    × validate-module (emitted-direct-call-module bits)
+        ≡ accepted (emitted-direct-call-module bits)
+    × run-export 6 (emitted-direct-call-module bits) [ 109, 97, 105, 110 ] []
+        ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+    × ValueRelated source-value (i32-val (normalize w32 bits))
+    × start-exported-execution (emitted-direct-call-module bits)
+        [ 109, 97, 105, 110 ] []
+        ≡ accepted emitted-direct-call-start-state
+    × execution-step (emitted-direct-call-module bits)
+        (execution-state
+          (control-state
+            (sequence-cons (call-function 0)
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end)))
+            [] [ i32-val (normalize w32 0) ] [])
+          i32-result [])
+        ≡ execution-advanced
+            (execution-state
+              (control-state
+                (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end)
+                [] [] [])
+              i32-result
+              [ caller-frame
+                  (control-state
+                    (sequence-cons (basic (local-set 0))
+                      (sequence-cons (basic (local-get 0)) sequence-end))
+                    [] [ i32-val (normalize w32 0) ] [])
+                  i32-result ])
+compiled-direct-call-and-return-preserves bytes bits context types source before after
+  target name callee result source-value decoded callee-index non-generic no-late
+  callee-safe callee-read arguments-read result-typed related value-related
+  source-written target-written =
+  let operation =
+    compiled-direct-call-operation-preserves bytes bits context types source before after
+      target name callee result source-value decoded callee-index non-generic callee-safe
+      callee-read arguments-read result-typed related value-related source-written
+      target-written in
+  let body =
+    call-followed-by-return-exposes-invocation context types source target name []
+      callee [] result no-late callee-safe callee-read arguments-read result-typed in
+  let returned =
+    call-followed-by-return-answer-preserves context types source target source-value
+      (updated-local-is-readable context source target source-value) operation.2 in
+  (operation.0, body, returned, operation.4, operation.5, operation.6,
+    operation.7, operation.8)
 
 pub copy-index-has-i32 : (index : ℕ) → index < 3
     → type-at index [ i32-ty, i32-ty, i32-ty ] ≡ has-type i32-ty
