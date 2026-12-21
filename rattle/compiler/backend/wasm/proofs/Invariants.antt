@@ -860,7 +860,46 @@ compile_module = record {
       ⊎ ((now.definition-iterator ≡ [ second ]
             × now.layouts ≡ [ (0, 0, 0) ])
         ⊎ (now.definition-iterator ≡ []
-          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))));
+          × now.layouts ≡ [ (0, 0, 0), (0, 1, 1) ]))))
+    × ((first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+    → first.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        first.function.now.body.bytes []
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 1 (FunctionRef_variants.Function id [])
+          [ Operand_.Copy 0 ])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 1))
+        call-rest []
+    → ((now.definition-iterator ≡ [ first, second ]
+          × now.layouts ≡ [])
+      ⊎ ((now.definition-iterator ≡ [ second ]
+            × now.layouts ≡ [ (1, 1, 2) ])
+        ⊎ (now.definition-iterator ≡ []
+          × now.layouts ≡ [ (1, 1, 2), (1, 1, 2) ]))));
   loop-definition-2 = λ now.
     (length now.function_bodies + length now.definition-iterator.left
         ≡ length now.args.definitions.now
@@ -1901,6 +1940,51 @@ compile_module = record {
               0x41, result-bits, 0x0B
             ] ≡ accepted (i32-if-return-then-return-code
               condition-bits then-bits else-bits result-bits))))
+    × ((first second : _)
+    → length now.args.definitions.now ≡ 2
+    → get_elem? now.args.definitions.now 0 ≡ Some first
+    → get_elem? now.args.definitions.now 1 ≡ Some second
+    → first.id ≢ second.id
+    → first.export_name ≡ None
+    → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+    → first.function.now.generics.parameter_count ≡ 0
+    → first.function.now.generics.terms ≡ []
+    → first.function.now.result ≡ Ty_.Int IntTy_.I32
+    → first.function.now.entry ≡ Entry_variants_.Start
+    → first.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+    → first.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → first.function.now.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 0))
+        first.function.now.body.bytes []
+    → second.function.now.generics.parameter_count ≡ 0
+    → second.function.now.generics.terms ≡ []
+    → second.function.now.result ≡ Ty_.Int IntTy_.I32
+    → second.function.now.entry ≡ Entry_variants_.Start
+    → second.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+    → second.function.now.body.count ≡ 2
+    → (id : ℕ) → id ≡ first.id
+    → (call-rest : Bytes)
+    → Reads Grammar.statement
+        (Statement_.Call 1 (FunctionRef_variants.Function id [])
+          [ Operand_.Copy 0 ])
+        second.function.now.body.bytes call-rest
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Copy 1))
+        call-rest []
+    → ((now.definition-iterator.left ≡ [ first, second ]
+          × now.definition-iterator.right ≡ [ (1, 1, 2), (1, 1, 2) ]
+          × now.function_bodies ≡ [])
+      ⊎ ((now.definition-iterator.left ≡ [ second ]
+            × now.definition-iterator.right ≡ [ (1, 1, 2) ]
+            × now.function_bodies ≡ [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ] ])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+              [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ],
+            ]))));
 }
 
 abbrev pub impl-Writer-push_u32 {𝓁} : impl-Writer-push_u32-given {𝓁, _}
@@ -1974,15 +2058,6 @@ emit_function_body = record {
         × ((now.args.variable_count ≡ 1 × now.args.function.now.parameters ≡ [])
           → (now.parameters ≡ [] × now.parameter_index ≡ 0 × now.code ≡ [ 1, 1, 0x7F ]))
         × ((now.args.variable_count ≡ 1
-          × now.args.local_count ≡ 2
-          × now.args.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ])
-          → ((now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
-                × now.parameter_index ≡ 0
-                × now.code ≡ [ 1, 1, 0x7F ])
-            ⊎ (now.parameters ≡ []
-                × now.parameter_index ≡ 1
-                × now.code ≡ [ 1, 1, 0x7F ])))
-        × ((now.args.variable_count ≡ 1
           × now.args.local_count ≡ 3
           × now.args.function.now.parameters ≡ [
               Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
@@ -1998,6 +2073,15 @@ emit_function_body = record {
             ⊎ (now.parameters ≡ []
               × now.parameter_index ≡ 2
               × now.code ≡ [ 1, 1, 0x7F ])))
+        × ((now.args.variable_count ≡ 1
+          × now.args.local_count ≡ 2
+          × now.args.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ])
+          → ((now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+                × now.parameter_index ≡ 0
+                × now.code ≡ [ 1, 1, 0x7F ])
+            ⊎ (now.parameters ≡ []
+                × now.parameter_index ≡ 1
+                × now.code ≡ [ 1, 1, 0x7F ])))
       );
   loop-statements = λ now.
       ((now.args.variable_count ≡ 1
@@ -2054,36 +2138,6 @@ emit_function_body = record {
                 [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0 ]
             × Reads Grammar.statement
                 (Statement_.Return (Operand_.Copy 0)) now.statements.bytes [])))
-      × ((now.args.variable_count ≡ 1
-        × now.args.local_count ≡ 2
-        × now.args.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
-        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
-        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
-        × now.args.function.now.body.count ≡ 2
-        × length now.args.definitions.now < 128
-        × (id : ℕ)
-        × (call-rest : Bytes)
-        × Reads Grammar.statement
-            (Statement_.Call 1 (FunctionRef_variants.Function id [])
-              [ Operand_.Copy 0 ])
-            now.args.function.now.body.bytes call-rest
-        × Reads Grammar.statement
-            (Statement_.Return (Operand_.Copy 1))
-            call-rest []
-        × (definition : _)
-        × get_elem? now.args.definitions.now 0 ≡ Some definition
-        × definition.id ≡ id
-        × definition.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
-        × definition.function.now.result ≡ Ty_.Int IntTy_.I32)
-        → ((now.statements.count ≡ 2
-            × now.code ≡ [ 1, 1, 0x7F ]
-            × now.statements ≡ now.args.function.now.body)
-          ⊎ (now.statements.count ≡ 1
-            × now.code ≡ [
-                1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1
-              ]
-            × Reads Grammar.statement
-                (Statement_.Return (Operand_.Copy 1)) now.statements.bytes [])))
       × ((now.args.variable_count ≡ 1
         × now.args.local_count ≡ 3
         × now.args.function.now.parameters ≡ [
@@ -2300,6 +2354,48 @@ emit_function_body = record {
                 (Statement_.Return
                   (Operand_.Constant (Ty_.Int IntTy_.I32) result-bits))
                 now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 2
+        × now.args.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2
+        × length now.args.definitions.now < 128
+        × (id : ℕ)
+        × (call-rest : Bytes)
+        × Reads Grammar.statement
+            (Statement_.Call 1 (FunctionRef_variants.Function id [])
+              [ Operand_.Copy 0 ])
+            now.args.function.now.body.bytes call-rest
+        × Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 1))
+            call-rest []
+        × (definition : _)
+        × get_elem? now.args.definitions.now 0 ≡ Some definition
+        × definition.id ≡ id
+        × definition.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        × definition.function.now.result ≡ Ty_.Int IntTy_.I32)
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 1, 1, 0x7F ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [
+                1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1
+              ]
+            × Reads Grammar.statement
+                (Statement_.Return (Operand_.Copy 1)) now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 2
+        × now.args.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 1)
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            now.args.function.now.body.bytes []
+        → now.statements.count ≡ 1
+          × now.code ≡ [ 1, 1, 0x7F ]
+          × now.statements ≡ now.args.function.now.body)
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}
@@ -2340,7 +2436,14 @@ local_type = record {
         ⊎ (now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
             × now.index + 1 ≡ now.args.index)
         ⊎ (now.parameters ≡ []
-            × now.index + 2 ≡ now.args.index)));
+            × now.index + 2 ≡ now.args.index)))
+    × ((now.args.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → now.args.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → now.args.index < 2
+        → ((now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+              × now.index ≡ now.args.index)
+          ⊎ (now.parameters ≡ []
+              × now.index + 1 ≡ now.args.index))));
   loop-variables = λ now.
     (now.args.parameters ≡ []
       → now.args.variables ≡ [ Ty_.Int IntTy_.I32 ]
@@ -2349,5 +2452,9 @@ local_type = record {
     × (now.args.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
       → now.args.variables ≡ [ Ty_.Int IntTy_.I32 ]
       → now.args.index ≡ 2
+      → now.variables ≡ [ Ty_.Int IntTy_.I32 ] × now.index ≡ 0)
+    × (now.args.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+      → now.args.variables ≡ [ Ty_.Int IntTy_.I32 ]
+      → now.index-initial ≡ 0
       → now.variables ≡ [ Ty_.Int IntTy_.I32 ] × now.index ≡ 0);
 }

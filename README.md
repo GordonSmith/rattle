@@ -40,7 +40,104 @@ Rattle has fully defined formal semantics on its MIR, the compiler's intermediat
 
 The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootstrapping). See [the threat model](rattle/docs/THREAT_MODEL.md) for more details.
 
-An experimental [Wasm backend](rattle/compiler/backend/wasm/README.md) also lowers a scalar MIR subset to WebAssembly. Checked contracts and scoped proofs connect emitted bytes to the [Wasm model](wasm-model/README.md), but general MIR-to-Wasm semantic preservation remains unproved.
+The experimental [Wasm backend](rattle/compiler/backend/wasm/README.md) aims
+to compile Rattle MIR to WebAssembly Core 3.0 and progressively prove that its
+emitted modules preserve source behavior. Its current implementation and model
+cover a limited integer/boolean subset; this does not amount to implementation
+or verification of the full WebAssembly 3.0 specification.
+
+### Wasm backend checklist
+
+- [x] The compiler backend builds as a proof-checked Rattle library, with its
+  crate-wide `never_panics` guarantee and allocation-only effect allowance.
+- [x] Writer contracts specify the exact module header and byte/slice append
+  behavior.
+- [x] Unsigned `u32` LEB128 output is proved byte-for-byte for one through five
+  bytes, including `u32::MAX`.
+- [x] Signed `i32` LEB128 output is proved byte-for-byte across the complete
+  signed i32 range and all five encoding widths.
+- [x] Section writing is proved byte-for-byte for payload lengths through
+  `u32::MAX`; the model proves decoding of the encoded section lengths.
+- [x] The model decoder reads back the supported LEB128 encodings and section
+  bytes as the values and payloads written.
+- [x] General `module_bytes` serialization is connected to its shared byte
+  specification; the general compiler contract carries that serialization
+  result through for successful outputs.
+- [x] The AnTT model defines executable integer, local, structured-control,
+  module-validation, and direct-call semantics for its current profile.
+- [x] Selected compiler body outputs have exact-byte and decoder proofs,
+  including full-i32 constant returns, local-copy sequences, selected
+  arithmetic bodies, a constant conditional, and fixed direct-call bodies.
+- [x] A copy-only body theorem covers arbitrary finite copy sequences under
+  explicit index/type premises, including source-to-control execution
+  preservation.
+- [x] Fixed two-i32-parameter wrapping add, subtract, and multiply shapes have
+  compiler-output decode/validation results and model execution proofs for
+  arbitrary inputs; their source/body/control compositions retain explicit
+  read, typing, local-relation, and write premises.
+- [x] A fixed constant-return compiler shape is connected to source execution,
+  model validation, and model execution for every i32 bit pattern.
+- [x] A fixed constant-conditional shape is connected to source/model
+  execution for both valid Bool encodings (zero and one).
+- [x] Direct-call fixtures have checked byte decoding, module validation, and
+  model execution results. Narrow source-call theorems connect selected
+  call-continuation and Wasm call-frame steps when the result relation is
+  supplied as a premise.
+- [x] An argument-bearing call fixture has checked one-argument emission/body
+  decoding and model execution for any i32 argument. This is not yet a
+  compiler-output-to-source-preservation theorem for that module.
+- [x] The emitter implements a documented integer/boolean MIR subset with
+  direct calls and structured control; unsupported cases are rejected
+  explicitly. This implementation status is not a preservation proof.
+- [x] The Wasm model's selected official/reference test runs and runtime tests
+  pass for their stated coverage. Tests are not proof certificates.
+- [x] (partial) Body decoding is proved for selected shapes, including
+  constant returns, copy sequences, selected arithmetic, conditionals, and
+  calls. The compositional theorem for **every** supported
+  `emit_function_body` result remains to be proved.
+- [x] (partial) General `compile_module` output is connected to its serialized
+  byte specification, and fixed outputs are decoded and validated. The
+  general decode result still assumes `bodies_decode`.
+- [x] (partial) Source-to-Wasm value/local relations and preservation are
+  proved for selected compiler shapes under explicit premises, including
+  represented inputs, defined reads, typing, and writes.
+- [x] (partial) Call proofs connect selected source-call continuations to
+  module dispatch and caller-frame steps when function-index and result
+  relations are supplied.
+- [x] (partial) The AnTT model implements and checks an integer/boolean
+  WebAssembly subset. This is progress toward, not completion of, full Core
+  3.0 coverage.
+- [x] (partial) Selected official/reference tests compare model behavior with
+  external tools. These tests do not formally establish conformance to the
+  normative specification.
+- [ ] Prove compositionally that every supported emitted body decodes as its
+  intended model code, removing `bodies_decode` from the general
+  `compile_module` theorem.
+- [ ] Prove that arbitrary successful `compile_module` output decodes to the
+  intended module and that the module validates.
+- [ ] Derive input/value relations for arbitrary well-typed supported calls,
+  rather than requiring represented inputs as premises.
+- [ ] Prove general source/MIR-to-Wasm preservation for supported assignments,
+  arithmetic, conditionals, switches, blocks, loops, exits, returns, and their
+  combinations, including the agreed behavior for faults and divergence.
+- [ ] Derive source-callee to Wasm-function mapping and prove that each emitted
+  callee body implements its source callee.
+- [ ] Relate source `Call` effects and `reserve for_frame` behavior to Wasm
+  argument setup, module dispatch, `CallFrame`s, result return, and caller
+  continuation without assuming the result relation.
+- [ ] Complete WebAssembly Core 3.0 (Wasm 3.0) feature coverage: specification,
+  implementation, validation and execution model, binary handling, conformance
+  suite, and proofs. This includes features beyond the current scalar profile,
+  such as floating point, memory, tables/references, SIMD, threads/atomics, and
+  other Core 3.0 capabilities.
+- [ ] Formally connect the chosen normative Core 3.0 revision and its
+  conformance cases to the model's semantics; selected reference-test results
+  alone do not establish full-spec conformance.
+
+See the [detailed backend proof status](rattle/compiler/backend/wasm/README.md),
+the [Wasm model and test coverage](wasm-model/README.md), and the
+[backend plan](WASM_BACKEND_PLAN.md). Full Core 3.0 coverage is broader than
+the initial integer/boolean implementation milestone.
 
 ## Demos
 

@@ -35,6 +35,10 @@ ghost {
         Code, all-bytes as all_bytes, decode-module as decode_module,
         decode-code as decode_code,
         one-i32-local-code as one_i32_local_code,
+        i32-parameter-return-code as i32_parameter_return_code,
+        decodes-i32-parameter-return-code as decodes_i32_parameter_return_code,
+        decodes-i32-argument-call-assignment-return-code
+            as decodes_i32_argument_call_assignment_return_code,
         i32-if-return-code as i32_if_return_code,
         decodes-i32-if-return-code as decodes_i32_if_return_code,
         i32-if-return-then-return-code as i32_if_return_then_return_code,
@@ -94,7 +98,10 @@ ghost {
             as decodes_wrapping_i32_sub_assignment_return_code
 };
 ghost {
-    from WasmModel.Control use basic, call-assignment-return-code as call_assignment_return_code
+    from WasmModel.Control use
+        basic, call-assignment-return-code as call_assignment_return_code,
+        i32-argument-call-assignment-return-code
+            as i32_argument_call_assignment_return_code
 };
 ghost { use WasmModel.Machine };
 ghost {
@@ -143,6 +150,7 @@ ghost {
         wrapping-add-assignment-return-module as wrapping_add_assignment_return_module,
         wrapping-add-two-parameters-module as wrapping_add_two_parameters_module,
         wrapping-mul-two-parameters-module as wrapping_mul_two_parameters_module,
+        , i32-argument-call-module as i32_argument_call_module,
         wrapping-sub-two-parameters-module as wrapping_sub_two_parameters_module
 };
 ghost {
@@ -643,6 +651,53 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
                 emitted_direct_call_start_state
               ≡ Module.execution-finished
                 [ Machine.i32-val (normalize w32 bits) ])
+    }
+    ensures i32_argument_call_decodes {
+        (first second : _)
+        → length definitions.now ≡ 2
+        → get_elem? definitions.now 0 ≡ Some first
+        → get_elem? definitions.now 1 ≡ Some second
+        → first.id ≢ second.id
+        → first.export_name ≡ None
+        → second.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → first.function.now.generics.parameter_count ≡ 0
+        → first.function.now.generics.terms ≡ []
+        → first.function.now.result ≡ Ty_.Int IntTy_.I32
+        → first.function.now.entry ≡ Entry_variants_.Start
+        → first.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → first.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → first.function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            first.function.now.body.bytes []
+        → second.function.now.generics.parameter_count ≡ 0
+        → second.function.now.generics.terms ≡ []
+        → second.function.now.result ≡ Ty_.Int IntTy_.I32
+        → second.function.now.entry ≡ Entry_variants_.Start
+        → second.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → second.function.now.body.count ≡ 2
+        → (id : ℕ)
+        → id ≡ first.id
+        → (call_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 1 (FunctionRef_variants.Function id [])
+                [ Operand_.Copy 0 ])
+            second.function.now.body.bytes call_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 1))
+            call_rest []
+        → (value : ℕ)
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (decode_module bytes ≡ accepted i32_argument_call_module)
+          × (validate_module i32_argument_call_module
+              ≡ accepted i32_argument_call_module)
+          × (run_export 7 i32_argument_call_module [ 109, 97, 105, 110 ]
+                [ Machine.i32-val (normalize w32 value) ]
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 value) ]))
     }
     ensures direct_call_one_byte_negative_decodes {
         (byte : ℕ)
@@ -2632,6 +2687,30 @@ fn emit_function_body(
             1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B
           ]
     }
+    ensures direct_i32_call_decodes {
+        result ≡ Ok [
+            1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B
+        ]
+        → decode_code [
+            1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B
+          ] ≡ accepted
+            (one_i32_local_code i32_argument_call_assignment_return_code)
+    }
+    ensures i32_parameter_return_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 2
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 1
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            function.now.body.bytes []
+        → (bytes ≡ [ 1, 1, 0x7F, 0x20, 0, 0x0B ])
+          × (decode_code bytes ≡ accepted i32_parameter_return_code)
+    }
     ensures constant_i32_conditional_return_decodes {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -3069,6 +3148,21 @@ fn emit_call(
         → definition.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
         → definition.function.now.result ≡ Ty_.Int IntTy_.I32
         → code.new ≡ code.old ++ [ 0x20, 0, 0x10, 0, 0x21, 1 ]
+    }
+    ensures first_i32_copy_argument_success {
+        operands ≡ [ Operand_.Copy 0 ]
+        → local ≡ 1
+        → local_count ≡ 2
+        → function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → (id : ℕ)
+        → callee ≡ FunctionRef_variants.Function id []
+        → (definition : _)
+        → get_elem? definitions.now 0 ≡ Some definition
+        → definition.id ≡ id
+        → definition.function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → result ≡ Ok tt
     }
 {
     let (id, generic_arguments) = match callee {
@@ -3956,6 +4050,12 @@ fn local_type(
         → index ≡ 0
         → result ≡ Some (Ty_.Int IntTy_.I32)
     }
+    ensures one_i32_parameter_and_variable {
+        parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → index < 2
+        → result ≡ Some (Ty_.Int IntTy_.I32)
+    }
 {
     while let Some(ty) = parameters.next() {
         if index == 0 {
@@ -4253,6 +4353,15 @@ fn emit_operand(
         → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
         → expected_ty ≡ Ty_.Int IntTy_.I32
         → operand ≡ Operand_.Copy 0
+        → result ≡ Ok tt
+    }
+    ensures one_i32_parameter_local_copy {
+        function.now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → (local : ℕ)
+        → local < 2
+        → operand ≡ Operand_.Copy local
         → result ≡ Ok tt
     }
     ensures two_i32_parameter_local_copy {

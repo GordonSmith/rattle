@@ -50,7 +50,10 @@ from WasmModel.Decode use
   decodes-i32-constant-return-three-byte-negative-code,
   decodes-i32-constant-return-four-byte-negative-code,
   decodes-i32-constant-return-five-byte-negative-code,
-  decodes-i32-constant-return-code, i32-constant-return-code
+  decodes-i32-constant-return-code, i32-constant-return-code,
+  decodes-i32-argument-call-assignment-return-code,
+  decodes-i32-parameter-return-code
+from WasmModel.Control use i32-argument-call-assignment-return-code
 from WasmModel.Machine use accepted, i32-val
 from WasmModel.Module use
   copy-code-module as copy_code_module, copy-code-module-validates,
@@ -148,6 +151,8 @@ from Rattle.wasm.crate.needs use
   emit_conditional-returns-clause-constant_i32_return_branches-goal,
   emit_conditional-returns-clause-constant_i32_return_branches_decode-goal,
   emit_function_body-returns-clause-direct_call_decodes-goal,
+  emit_function_body-returns-clause-direct_i32_call_decodes-goal,
+  emit_function_body-returns-clause-i32_parameter_return_decodes-goal,
   emit_function_body-returns-clause-constant_decodes-goal,
   emit_function_body-returns-clause-constant_i32_conditional_return_decodes-goal,
   emit_function_body-returns-clause-constant_one_byte_negative_decodes-goal,
@@ -1497,6 +1502,9 @@ emit_function_body-loop-statements-preserved known =
             absurd (cc (return-statement, other.statement-is))
         ]
       ]
+    , grind,
+    λ function-shape reads-return.
+      grind (function-shape, reads-return)
   )
 
 pub emit_statements-loop-statements-preserved {𝓁} :
@@ -2395,6 +2403,49 @@ emit_function_body-returns-clause-direct_call_decodes
       definition-at-zero definition-id callee-parameters callee-result in
   (bytes-exact, rw bytes-exact decodes-call-assignment-return-code)
 
+pub emit_function_body-returns-clause-direct_i32_call_decodes {𝓁} :
+  emit_function_body-returns-clause-direct_i32_call_decodes-goal {𝓁}
+emit_function_body-returns-clause-direct_i32_call_decodes _ _ =
+  decodes-i32-argument-call-assignment-return-code
+
+pub emit_function_body-returns-clause-i32_parameter_return_decodes {𝓁} :
+    emit_function_body-returns-clause-i32_parameter_return_decodes-goal {𝓁}
+emit_function_body-returns-clause-i32_parameter_return_decodes
+    known output-bytes is-success variable-count-one local-count-two parameters-i32
+    variables-i32 result-i32 body-count-one reads-return =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let function-state =
+        known.loop-statements.invariant.13
+          (variable-count-one, local-count-two, parameters-i32, variables-i32,
+            result-i32, body-count-one) reads-return in
+    let current-read : Reads Grammar.statement way.in-Some-next.field-0
+        known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+      (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+    let current-and-initial-bytes :
+        known.loop-statements.statements.bytes ≡ known.args.function.now.body.bytes =
+      ap (λ body. body.bytes) function-state.2 in
+    let expected-read = rw (sym current-and-initial-bytes) at reads-return in
+    let operand-is : way.in-Return.field-0 ≡ Operand_.Copy 0 =
+      let same = Reads-deterministic Grammar.statement
+          way.in-Some-next.field-0
+          (Statement_.Return (Operand_.Copy 0))
+          known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+          current-read expected-read in
+      grind (same.0, way.in-Return.is) in
+    let operand-bytes =
+        way.emit_operand.ensures.copy_decodes way.in_ok-emit_operand.is
+          0 operand-is omega [] (decode-sequence 0) in
+    let emitted-code : way.borrow-emit_operand.new ≡
+        [ 1, 1, 0x7F, 0x20, 0 ] =
+      grind (function-state.1, operand-bytes.0, way.code-is, append_assoc) in
+    let bytes-exact : output-bytes ≡ [ 1, 1, 0x7F, 0x20, 0, 0x0B ] =
+      grind (emitted-code, known.push_byte-2.ensures.value,
+        known.finish.ensures.value, append_assoc, is-success) in
+    (bytes-exact, rw bytes-exact decodes-i32-parameter-return-code)
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
 pub emit_function_body-returns-clause-wrapping_i32_add_assignment {𝓁} :
   emit_function_body-returns-clause-wrapping_i32_add_assignment-goal {𝓁}
 unfolding emit_function_body Rattle.mir.specs.Bodies.body_of
@@ -3011,7 +3062,41 @@ compile_module-loop-definition-preserved known =
           second-body-count id id-first call-rest call-read return-read in
       grind (before, known.next.ensures.value.lower, known.push.ensures.value,
         known.validate_function.ensures.nullary_i32,
-        known.validate_function.ensures.one_i32_local))
+        known.validate_function.ensures.one_i32_local)),
+    (λ first second definitions-length first-at second-at distinct first-export second-export
+        first-generics-count first-generics-terms first-result first-entry first-parameters
+        first-variables first-body-count first-body-read second-generics-count
+        second-generics-terms second-result second-entry second-parameters second-variables
+        second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.14 first second definitions-length
+          first-at second-at distinct first-export second-export first-generics-count
+          first-generics-terms first-result first-entry first-parameters first-variables
+          first-body-count first-body-read second-generics-count second-generics-terms
+          second-result second-entry second-parameters second-variables second-body-count
+          id id-first call-rest call-read return-read in
+      let step = rw known.in-Some.is at known.next.ensures.value in
+      let layout = known.in_ok-validate_function.field-0 in
+      let counts = known.validate_function.ensures.counts layout.0 layout.1 layout.2
+          known.in_ok-validate_function.is in
+      let layout-is : known.in_ok-validate_function.field-0 ≡ (1, 1, 2) =
+          grind (counts, layout) in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some.field-0.now ≡ first =
+              grind (initial.0, step.lower) in
+          inr (inl (
+            grind (initial.0, step.lower, is-first),
+            grind (initial.1, known.push.ensures.value, layout-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some.field-0.now ≡ second =
+                grind (after-first.0, step.lower) in
+            inr (inr (
+              grind (after-first.0, step.lower, is-second),
+              grind (after-first.1, known.push.ensures.value, layout-is)))
+          | inr finished ↦ absurd (grind (finished.0, step.lower))
+        ]
+      ])
     )
 
 pub compile_module-returns-in_err-emit_function_body-clause-direct_call {𝓁} :
@@ -4515,6 +4600,73 @@ compile_module-loop-definition-2-preserved known =
             code-is)
         | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
       ])
+    ,
+    (λ first second definitions-length first-at second-at distinct first-export second-export
+        first-generics-count first-generics-terms first-result first-entry first-parameters
+        first-variables first-body-count first-body-read second-generics-count
+        second-generics-terms second-result second-entry second-parameters second-variables
+        second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition-2.invariant.27 first second definitions-length
+          first-at second-at distinct first-export second-export first-generics-count
+          first-generics-terms first-result first-entry first-parameters first-variables
+          first-body-count first-body-read second-generics-count second-generics-terms
+          second-result second-entry second-parameters second-variables second-body-count
+          id id-first call-rest call-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl initial ↦
+          let is-first : known.in-Some-next.field-0.0.now ≡ first =
+            grind (initial.0, zip-step.0.lower) in
+          let is-first-layout : known.in-Some-next.field-0.1.now ≡ (1, 1, 2) =
+            grind (initial.1, zip-step.1.lower) in
+          let emitted = known.emit_function_body.ensures.i32_parameter_return_decodes
+              known.in_ok-emit_function_body.field-0
+              known.in_ok-emit_function_body.is
+              (grind is-first-layout)
+              (grind is-first-layout)
+              (grind (is-first, first-parameters))
+              (grind (is-first, first-variables))
+              (grind (is-first, first-result))
+              (grind (is-first, first-body-count))
+              (grind (is-first, first-body-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [ 1, 1, 0x7F, 0x20, 0, 0x0B ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (inl (
+            grind (initial.0, zip-step.0.lower, is-first),
+            grind (initial.1, zip-step.1.lower, is-first-layout),
+            grind (initial.2, known.push-2.ensures.value, body-is)))
+        | inr rest ↦ elim rest [
+          | inl after-first ↦
+            let is-second : known.in-Some-next.field-0.0.now ≡ second =
+              grind (after-first.0, zip-step.0.lower) in
+            let is-second-layout : known.in-Some-next.field-0.1.now ≡ (1, 1, 2) =
+              grind (after-first.1, zip-step.1.lower) in
+            let success = known.emit_function_body.ensures.direct_i32_call_success
+                (grind is-second-layout)
+                (grind is-second-layout)
+                (grind (is-second, second-parameters))
+                (grind (is-second, second-variables))
+                (grind (is-second, second-result))
+                (grind (is-second, second-body-count))
+                (omega definitions-length)
+                id call-rest
+                (grind (is-second, call-read))
+                (grind (is-second, return-read))
+                first first-at
+                (grind (id-first, is-second, first))
+                first-parameters first-result in
+            let body-is :
+                known.in_ok-emit_function_body.field-0 ≡
+                  [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] =
+              grind (known.in_ok-emit_function_body.is, success) in
+            inr (inr (
+              grind (after-first.0, zip-step.0.lower, is-second),
+              grind (after-first.1, zip-step.1.lower, is-second-layout),
+              grind (after-first.2, known.push-2.ensures.value, body-is)))
+          | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+        ]
+      ])
     )
 
 pub compile_module-loop-definition-2-init {𝓁} :
@@ -5066,6 +5218,36 @@ compile_module-loop-definition-2-init known =
       let left : known.zip.result.left ≡ [ only ] =
         grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
       let right : known.zip.result.right ≡ [ (0, 0, 0) ] =
+        grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value))
+    ,
+    (λ first second definitions-length first-at second-at distinct first-export second-export
+        first-generics-count first-generics-terms first-result first-entry first-parameters
+        first-variables first-body-count first-body-read second-generics-count
+        second-generics-terms second-result second-entry second-parameters second-variables
+        second-body-count id id-first call-rest call-read return-read.
+      let before = known.loop-definition.invariant.14 first second definitions-length
+          first-at second-at distinct first-export second-export first-generics-count
+          first-generics-terms first-result first-entry first-parameters first-variables
+          first-body-count first-body-read second-generics-count second-generics-terms
+          second-result second-entry second-parameters second-variables second-body-count
+          id id-first call-rest call-read return-read in
+      let iterator-empty : known.loop-definition.definition-iterator ≡ [] =
+        grind (known.in-None.is, known.next.ensures.value) in
+      let layouts :
+          known.loop-definition.layouts ≡ [ (1, 1, 2), (1, 1, 2) ] =
+        elim before [
+          | inl initial ↦ absurd (grind (initial.0, iterator-empty))
+          | inr rest ↦ elim rest [
+            | inl after-first ↦ absurd (grind (after-first.0, iterator-empty))
+            | inr finished ↦ finished.1
+          ]
+        ] in
+      let left : known.zip.result.left ≡ [ first, second ] =
+        grind (definitions-length, first-at, second-at, known.iter.ensures.value,
+          known.zip.ensures.left) in
+      let right : known.zip.result.right ≡ [ (1, 1, 2), (1, 1, 2) ] =
         grind (layouts, known.deref.ensures.value, known.iter-2.ensures.value,
           known.zip.ensures.right) in
       inl (left, right, known.new-function_bodies.ensures.value))

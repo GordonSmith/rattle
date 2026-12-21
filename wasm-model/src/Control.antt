@@ -91,6 +91,13 @@ call-assignment-return-code =
       (sequence-cons (basic (local-set 0))
         (sequence-cons (basic (local-get 0)) sequence-end))
 
+abbrev pub i32-argument-call-assignment-return-code : ControlSequence
+i32-argument-call-assignment-return-code =
+    sequence-cons (basic (local-get 0))
+      (sequence-cons (call-function 0)
+        (sequence-cons (basic (local-set 1))
+          (sequence-cons (basic (local-get 1)) sequence-end)))
+
 pub data ControlFrame : Type 0 where
   block-frame : Stack → ControlSequence → ControlFrame
   loop-frame : Stack → ControlSequence → ControlSequence → ControlFrame

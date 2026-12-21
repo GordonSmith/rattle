@@ -111,9 +111,21 @@ nonnegative and negative one-byte i32 constant returns also have checked body
 decoder results. These narrow body-decoding results do not discharge the
 general premise.
 `emit_call` additionally proves exact bytes for the one-i32-argument copied
-local case: `local.get 0`, `call 0`, and `local.set 0`. This extends
-argument-bearing call emission, but does not yet prove that this call body or
-arbitrary call operands decode as part of a complete emitted function body.
+local case: `local.get 0`, `call 0`, and `local.set 1`. A one-parameter
+function body now proves the corresponding complete bytes,
+`[1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B]`, and the model
+decodes them as local read, direct call, result write, local read, and function
+end. This remains a fixed one-argument copied-local shape, not a general
+call-operand or function-body decoder theorem. The model validates a
+corresponding two-function module and proves that its exported caller
+executes with any i32 argument, enters the callee, stores the result, and
+returns it. The model decoder also proves the one-local identity callee's
+body bytes decode to its modeled local read, and `emit_function_body` proves
+that a parameterized identity callee with one i32 local emits those bytes.
+`WasmModel.Writer` now also proves that the model writer's complete two-body
+argument-call module bytes decode to that module, validate, and return any
+supplied i32 argument. This is not a compiler-output decoding theorem for the
+whole module or a source-call preservation theorem.
 For a constant Bool condition with one constant-i32 return in each arm,
 followed by a top-level constant-i32 return, `emit_function_body` proves the
 exact complete function-body bytes and that the model decodes them as its

@@ -197,7 +197,12 @@ implemented, not that the full compiler-correctness goal is proved.
    contract proves that the decoder reads its output as the module of its
    definitions' types and export names and the codes that its bodies decode
    as. No theorem yet says that those bodies decode, as code that does what
-   their MIR does. TODO 4 now has a proved arbitrary-list slice for copy
+   their MIR does. The model's two-function i32 argument-call fixture now has
+   a whole-module writer theorem: the serialized bytes decode to the modeled
+   module, which is validated and proved to return any supplied i32 argument.
+   This is the model writer's fixed fixture, not a theorem about
+   `compile_module` output or source MIR call preservation. TODO 4 now has a
+   proved arbitrary-list slice for copy
    assignments followed by a local return: the emitter's exact bytes, complete
    function-body decoding as model code, the parsed MIR body's source meaning,
    and its conditional local-state simulation are composed under explicit
@@ -644,10 +649,19 @@ implemented, not that the full compiler-correctness goal is proved.
    function shape. A separate `direct_call_decodes` contract proves that the
    narrow direct-call emitter output decodes as the corresponding model code.
    `emit_call` now also proves exact bytes for a one-i32-argument copied-local
-   call (`local.get 0`, `call 0`, `local.set 0`). This only extends the
-   argument-emission slice: it does not yet prove decoding of the complete
-   argument-bearing function body or establish a general body-decoding
-   invariant.
+   call (`local.get 0`, `call 0`, `local.set 1`). A one-parameter caller body
+   proves its complete encoded bytes and decoding to the matching model
+   sequence. The model now validates a matching two-function module, proves
+   the exported call starts with the supplied argument in the caller's
+   parameter local, and executes the call through callee entry, result-local
+   assignment, and return for any i32 argument. A separate decoder theorem
+   covers the identity callee's body with one extra i32 local, and
+   `emit_function_body` now proves that an identity callee with a parameter and
+   one i32 local emits exactly those bytes and decodes to the modeled local
+   read. This is still a fixed argument-bearing fixture: `compile_module` is
+   not shown to emit the matching module, and source-call preservation is not
+   established. General
+   argument-list and body-decoding invariants remain open.
    `compiled-constant-return-preserves` now composes a compiled-byte decoding
    premise with the source constant-return run, model validation and execution,
    and derives the `ValueRelated` result for every i32 bit pattern from the
@@ -670,10 +684,10 @@ implemented, not that the full compiler-correctness goal is proved.
    `//compiler/backend/wasm:wasm` build, `//compiler/backend/wasm/model:model`
    proof build, and uncached `//compiler/backend/wasm:wasm_run` test all pass
    with this result. The latest uncached `./antt/target/release/antt check
-   --no-cache wasm-model/src` run admits all 741 Wasm-model declarations with
-   zero rejected declarations or holes, and the proof-gated backend build and
-   uncached runtime test pass after adding the five-byte-negative compiler
-   clause. This is a fixed-value extension only: the general formal
+   --no-cache wasm-model/src` run admits all 799 Wasm-model declarations with
+   zero rejected declarations or holes. The proof-gated backend and model
+   builds pass, as do uncached `wasm_run` and `model_test`. This is a
+   fixed-value extension only: the general formal
    compiler-output theorem for negative immediates still covers only the
    one-byte range. The source compiler rebuild also now completes through
    Stage 5: bootstrap dependency discovery was corrected to read only BUILD

@@ -6,11 +6,13 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from WasmModel.Control use
-    basic, call-assignment-return-code, call-function, copy-code, i32-result, sequence-cons,
-    sequence-end
+    basic, call-assignment-return-code, call-function, copy-code, i32-argument-call-assignment-return-code,
+    i32-result, sequence-cons, sequence-end
 from WasmModel.Decode use
     Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
     decodes-call-assignment-return-code, i32-constant-return-code, one-i32-local-code,
+    i32-parameter-return-code, decodes-i32-parameter-return-code,
+    decodes-i32-argument-call-assignment-return-code,
     decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
     read-code, read-export, read-function-type, read-index, read-items, read-unsigned,
     read-signed, read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32,
@@ -28,10 +30,12 @@ from WasmModel.Machine use
     Check, accepted, i32-binary, i32-ty, i32-val, local-get, local-set, push-i32
 from WasmModel.Module use
     Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
-    copy-code-module, function-declaration, function-export, function-type, wasm-module,
+    i32-argument-call-module, copy-code-module, function-declaration, function-export,
+    function-type, wasm-module,
     constant-return-module, emitted-direct-call-module-validates,
     emitted-direct-call-executes-to-constant, emitted-direct-call-start-state,
-    execution-finished, run-execution-steps, validate-module,
+    execution-finished, i32-argument-call-module-validates,
+    i32-argument-call-export-executes, run-export, run-execution-steps, validate-module,
     wrapping-add-assignment-return-module, wrapping-add-two-parameters-module,
     wrapping-mul-two-parameters-module, wrapping-sub-two-parameters-module
 from WasmModel.Scalar use add-op, mul-op, normalize, sub-op, w32
@@ -157,6 +161,21 @@ bodies-decode [] [] = Unit
 bodies-decode (body ∷ bodies) (code ∷ codes) =
     (length body < 4294967296) × (decode-code body ≡ accepted code) × bodies-decode bodies codes
 bodies-decode _ _ = ⊥
+
+abbrev pub i32-argument-call-codes : List Code
+i32-argument-call-codes =
+    [ i32-parameter-return-code,
+      one-i32-local-code i32-argument-call-assignment-return-code ]
+
+pub i32-argument-call-bodies-decode :
+    bodies-decode
+      [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+        [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ]
+      i32-argument-call-codes
+unfolding bodies-decode
+i32-argument-call-bodies-decode =
+  (omega, decodes-i32-parameter-return-code,
+    (omega, decodes-i32-argument-call-assignment-return-code, tt))
 
 pub bodies-decode-append :
     (left : List (List ℕ)) (left-codes : List Code)
@@ -437,6 +456,15 @@ abbrev pub written-module : List ℕ → List (Option (List ℕ)) → List Code 
 written-module parameters names codes =
     wasm-module (function-types parameters) (declared-from 0 codes) (exports-from 0 names)
 
+pub i32-argument-call-written-module :
+    written-module [ 1, 1 ] [ none, some [ 109, 97, 105, 110 ] ]
+      i32-argument-call-codes
+    ≡ i32-argument-call-module
+unfolding written-module function-types declared-from exports-from
+    i32-argument-call-codes i32-argument-call-module replicate
+    i32-argument-call-assignment-return-code
+i32-argument-call-written-module = refl
+
 abbrev pub written-single-module : Code → WasmModule
 written-single-module (function-code locals body) =
     wasm-module [ function-type [] i32-result ]
@@ -584,6 +612,65 @@ direct-call-codes bits =
 pub direct-call-names-fit : names-fit [ none, some [ 109, 97, 105, 110 ] ]
 unfolding decode-module
 direct-call-names-fit = (grind, refl, tt)
+
+pub direct-call-names-utf8 : names-utf8 [ none, some [ 109, 97, 105, 110 ] ]
+unfolding decode-module
+direct-call-names-utf8 = (refl, tt)
+
+pub decodes-i32-argument-call-module-bytes :
+    decode-module
+      (module-bytes 2 [ 1, 1 ] [ none, some [ 109, 97, 105, 110 ] ]
+        [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+          [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ])
+    ≡ accepted i32-argument-call-module
+unfolding module-bytes type-payload function-payload export-payload code-payload
+    type-entries index-entries export-count export-entries code-entries u32-bytes
+    section-bytes replicate
+decodes-i32-argument-call-module-bytes =
+    rw (sym i32-argument-call-written-module)
+      (decodes-written-module 2 [ 1, 1 ] [ none, some [ 109, 97, 105, 110 ] ]
+        [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+          [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ]
+        i32-argument-call-codes
+        refl refl refl
+        direct-call-names-utf8
+        i32-argument-call-bodies-decode
+        grind grind grind grind
+        (module-in-range 2 [ 1, 1 ] [ none, some [ 109, 97, 105, 110 ] ]
+          [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+            [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ]
+          (grind (length-append (u32-bytes 2) (type-entries [ 1, 1 ]),
+            length-replicate {A = ℕ} 1 127))
+          (grind (length-append (u32-bytes 2) (index-entries 0 2)))
+          (grind (length-append (u32-bytes 1)
+            (export-entries 0 [ none, some [ 109, 97, 105, 110 ] ])))
+          (grind (length-append (u32-bytes 2)
+            (code-entries
+              [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+                [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ])))
+          (all-bytes-of-items (type-payload 2 [ 1, 1 ]) (λ index item at. grind))
+          (all-bytes-of-items (function-payload 2) (λ index item at. grind))
+          (all-bytes-of-items (export-payload [ none, some [ 109, 97, 105, 110 ] ])
+            (λ index item at. grind))
+          (all-bytes-of-items
+            (code-payload 2
+              [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+                [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ])
+            (λ index item at. grind))))
+
+pub i32-argument-call-written-bytes-execute : (value : ℕ)
+    → decode-module
+        (module-bytes 2 [ 1, 1 ] [ none, some [ 109, 97, 105, 110 ] ]
+          [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+            [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ])
+        ≡ accepted i32-argument-call-module
+    × validate-module i32-argument-call-module ≡ accepted i32-argument-call-module
+    × run-export 7 i32-argument-call-module [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 value) ]
+      ≡ accepted (execution-finished [ i32-val (normalize w32 value) ])
+i32-argument-call-written-bytes-execute value =
+    (decodes-i32-argument-call-module-bytes, i32-argument-call-module-validates,
+      i32-argument-call-export-executes value)
 
 pub direct-call-bodies-decode : (bits : ℕ)
     → bits < 64
