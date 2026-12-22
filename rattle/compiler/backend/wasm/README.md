@@ -91,7 +91,19 @@ their parameter counts and export names, and some bodies, as many as the
 definitions. With the model's `decodes-written-module`, it also proves that
 `decode-module` reads those bytes as `written-module` of the definitions'
 parameter counts and export names and the bodies' codes, if each body decodes
-as its code. `emit_function_body` now proves one assignment-then-return body
+as its code. For a one-i32-local function that assigns a constant and returns
+that local, `emit_function_body` and `compile_module` now prove complete body
+and module decoding, validation, and execution for all nonnegative constants
+through the five-byte signed-LEB range and negative constants through the
+three-byte range. The parsed-body composition relates these decoded modules to
+the source assignment and return under explicit read and typing premises.
+The model also decodes the four- and five-byte negative assignment-return
+encodings, and the source-body simulation covers those ranges; runtime tests
+check their emitted module bytes. The compiler's body/module proof does not
+yet cover those wider negative ranges.
+This remains a fixed body shape and does not discharge the general
+`bodies_decode` premise. `emit_function_body` also proves one
+assignment-then-return body
 shape: for no parameters, one i32 local, and wrapping addition of two copied
 locals with indices below 128, it emits exactly
 `[1, 1, 0x7F, 0x20, left, 0x20, right, 0x6A, 0x21, 0, 0x20, 0, 0x0B]`.
@@ -124,8 +136,24 @@ body bytes decode to its modeled local read, and `emit_function_body` proves
 that a parameterized identity callee with one i32 local emits those bytes.
 `WasmModel.Writer` now also proves that the model writer's complete two-body
 argument-call module bytes decode to that module, validate, and return any
-supplied i32 argument. This is not a compiler-output decoding theorem for the
-whole module or a source-call preservation theorem.
+supplied i32 argument. The checked
+`compile_module.i32_argument_call_decodes` clause now proves the actual
+compiler output for the matching two-function MIR fixture decodes to that
+module, validates, and returns any supplied i32 argument. Its compiler loop
+invariant tracks the two `(1, 1, 2)` layouts and both emitted bodies; this is
+still a fixed fixture, not a general body-decoding theorem.
+The emitter also proves the fixed body
+`[1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B]` for a
+two-i32-parameter caller that passes both copied parameters and returns the
+call destination; the model decoder reads it as two local gets, a direct call,
+a local set, a local get, and function end. A separate two-parameter model
+module is proved to decode, validate, and return the first supplied i32 after
+the caller stores the result. For the matching fixed MIR shape,
+`compile_module` also proves both function layouts and exact emitted body
+sequences; its `two_i32_argument_call_decodes` clause proves the complete
+output decodes to that module, validates, and returns the first input for both
+supplied i32 arguments. This remains a fixed-shape case and does not generalize
+body decoding.
 For a constant Bool condition with one constant-i32 return in each arm,
 followed by a top-level constant-i32 return, `emit_function_body` proves the
 exact complete function-body bytes and that the model decodes them as its
@@ -187,8 +215,13 @@ proves that a successfully prepared module call enters the selected callee.
 `execution-step-enters-i32-function` derives that entry from explicit
 function-index and function-type lookup facts, and now generalizes the
 argument-stack extraction and typed-argument premises for i32-returning
-callees. `source-call-and-module-dispatch-preserve` composes the dispatch with
-the source call effect and caller continuation for related parameter lists.
+callees. `WasmModel.Writer.written-module-indexed-lookups` proves that at any
+selected list position, `declared-from` preserves the corresponding function
+body and type index, while `function-types` preserves the parameter count.
+These are model-side ordering facts; they do not yet derive compiler
+definition order or source-function-ID mapping.
+`source-call-and-module-dispatch-preserve` composes the dispatch with the
+source call effect and caller continuation for related parameter lists.
 It assumes the source callee ID equals the module function index, no generic
 arguments, and successful lookup/extraction premises. It does not derive that
 mapping from compiler output, nor prove that the selected module body
@@ -232,6 +265,30 @@ that entry into the caller continuation yields the reservation node with the
 source value supplied to the continuation. This is still only the fixed
 constant-return fixture, not a general source-call/module execution
 simulation.
+For the argument-call fixture, `Composition.antt` additionally derives the
+identity callee's source function from its parsed MIR body and proves
+`run_function` returns its parameter. Its `Program.enter` theorem exposes the
+frame reservation and parameter result. The fixed caller composition proves
+the source `Call` operation, its call-then-return continuation, the Wasm
+callee-entry step, the two-step caller-frame result write, and the model's
+seven-step exported result for any related i32 input. It still assumes source
+call resolution, the `Program.functions` index-0 lookup, runnability and
+result-checking, related argument/local states, and successful writes; it does
+not derive the MIR-to-module function-index mapping or relate
+`reserve for_frame` to Wasm call-frame setup. The compiler-output decoding
+clause and this source/module simulation remain separate proofs. The caller's
+two parsed MIR statements are now shown to mean exactly a call to function 0
+with local 0, followed by a return of local 1, and the dispatch composition
+includes the `run_body` equation for that parsed body. It also retains the full
+post-call continuation: two model steps resume the caller and write the callee
+result to local 2, leaving the caller's `local.get 2` pending; two further
+steps read that local and finish the caller with the same i32 value. The source
+write premise determines the Wasm locals used by this final return. This is
+still a fixed fixture. It derives the invocation identity from the callee's ID
+and empty generic arguments, then binds the proved `Program.enter` reservation
+into the source caller continuation. The relation between that reservation
+and Wasm call-frame setup is not derived, nor is the compiler's general
+function-index correspondence.
 General supported-body decoding and module-aware source-call preservation
 therefore remain unproved.
 The same checked output-to-model bridge now covers wrapping subtraction:

@@ -1,4 +1,4 @@
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
 from native.Bool use eqb, leb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true
@@ -7,6 +7,7 @@ from std.Path use refl, subst, ◌∙◌, ◌≡◌
 from WasmModel.Control use
     ControlInstruction, ControlSequence, ResultType, basic, block, branch, branch-if,
     call-assignment-return-code, call-function, i32-argument-call-assignment-return-code,
+    two-i32-argument-call-assignment-return-code,
     i32-result, i64-result, if-control, loop, no-result, return-control, sequence-cons,
     sequence-end, unreachable-control
 from WasmModel.Machine use
@@ -755,6 +756,36 @@ unfolding decode-step then-read prepend-instruction
 decode-step-local-set recur index rest body ending after index-small body-decoded =
     rw (decodes-one-byte-local-set recur index rest index-small, body-decoded) refl
 
+pub decode-step-i32-constant :
+    (recur : SequenceDecoder) (bits : ℕ) (rest : List ℕ)
+    (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
+    → read-signed (2 ^ 32) 32 ([ bits ] ++ rest)
+        ≡ accepted (decoded bits rest)
+    → recur false rest ≡ accepted (decoded-sequence body ending after)
+    → decode-step recur false (65 ∷ bits ∷ rest)
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (push-i32 (normalize w32 bits))) body)
+              ending after)
+unfolding decode-step decode-instruction then-read normalize prepend-instruction
+decode-step-i32-constant recur bits rest body ending after read-is body-is =
+    rw (read-is, body-is) refl
+
+pub decode-step-i32-constant-bytes :
+    (recur : SequenceDecoder) (encoded : List ℕ) (bits : ℕ) (rest : List ℕ)
+    (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
+    → read-signed (2 ^ 32) 32 (encoded ++ rest)
+        ≡ accepted (decoded bits rest)
+    → recur false rest ≡ accepted (decoded-sequence body ending after)
+    → decode-step recur false (65 ∷ (encoded ++ rest))
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (push-i32 (normalize w32 bits))) body)
+              ending after)
+unfolding decode-step decode-instruction then-read normalize prepend-instruction
+decode-step-i32-constant-bytes recur encoded bits rest body ending after read-is body-is =
+    rw (read-is, body-is) refl
+
 pub decode-step-call : (recur : SequenceDecoder) (index : ℕ) (rest : List ℕ)
     (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
     → index < 128
@@ -859,6 +890,78 @@ decodes-i32-argument-call-assignment-return-code =
     i32-argument-call-assignment-return-code
     (rw (decode-sequence-step 9 false
       [ 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ]) argument-call)
+
+pub decodes-two-i32-argument-call-assignment-return-code :
+    decode-code [
+      1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B
+    ] ≡ accepted (one-i32-local-code two-i32-argument-call-assignment-return-code)
+unfolding decode-sequence decode-step then-read decode-instruction decode-indexed
+    read-index read-unsigned prepend-instruction byte-count
+    two-i32-argument-call-assignment-return-code
+decodes-two-i32-argument-call-assignment-return-code =
+  let return-local :
+      decode-sequence 6 false [ 0x20, 2, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (basic (local-get 2)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 5) 2 [ 0x0B ]
+      sequence-end end-byte [] omega (decodes-end-byte-with-fuel 4)) refl in
+  let set-local :
+      decode-sequence 7 false [ 0x21, 2, 0x20, 2, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (basic (local-set 2))
+              (sequence-cons (basic (local-get 2)) sequence-end))
+            end-byte []) =
+    rw (decode-step-local-set (decode-sequence 6) 2 [ 0x20, 2, 0x0B ]
+      (sequence-cons (basic (local-get 2)) sequence-end)
+      end-byte [] omega return-local) refl in
+  let call-local :
+      decode-sequence 9 false [ 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (call-function 0)
+              (sequence-cons (basic (local-set 2))
+                (sequence-cons (basic (local-get 2)) sequence-end)))
+            end-byte []) =
+    rw (decode-step-call (decode-sequence 7) 0 [ 0x21, 2, 0x20, 2, 0x0B ]
+      (sequence-cons (basic (local-set 2))
+        (sequence-cons (basic (local-get 2)) sequence-end))
+      end-byte [] omega set-local) refl in
+  let second-argument :
+      decode-sequence 11 false
+          [ 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (basic (local-get 1))
+              (sequence-cons (call-function 0)
+                (sequence-cons (basic (local-set 2))
+                  (sequence-cons (basic (local-get 2)) sequence-end))))
+            end-byte []) =
+    rw (decode-step-local-get (decode-sequence 9) 1
+      [ 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]
+      (sequence-cons (call-function 0)
+        (sequence-cons (basic (local-set 2))
+          (sequence-cons (basic (local-get 2)) sequence-end)))
+      end-byte [] omega call-local) refl in
+  let arguments :
+      decode-sequence 12 false
+          [ 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (basic (local-get 0))
+              (sequence-cons (basic (local-get 1))
+                (sequence-cons (call-function 0)
+                  (sequence-cons (basic (local-set 2))
+                    (sequence-cons (basic (local-get 2)) sequence-end)))))
+            end-byte []) =
+    rw (decode-step-local-get (decode-sequence 11) 0
+      [ 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]
+      (sequence-cons (basic (local-get 1))
+        (sequence-cons (call-function 0)
+          (sequence-cons (basic (local-set 2))
+            (sequence-cons (basic (local-get 2)) sequence-end))))
+      end-byte [] omega second-argument) refl in
+  decodes-code-one-i32-local
+    [ 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]
+    two-i32-argument-call-assignment-return-code
+    (rw (decode-sequence-step 11 false
+      [ 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]) arguments)
 
 pub decode-step-i32-add : (recur : SequenceDecoder) (rest : List ℕ)
     (body : ControlSequence) (ending : SequenceEnd) (after : List ℕ)
@@ -1246,6 +1349,13 @@ i32-constant-return-code bits =
     function-code []
       (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end)
 
+abbrev pub i32-constant-assignment-return-code : ℕ → Code
+i32-constant-assignment-return-code bits =
+    one-i32-local-code
+      (sequence-cons (basic (push-i32 (normalize w32 bits)))
+        (sequence-cons (basic (local-set 0))
+          (sequence-cons (basic (local-get 0)) sequence-end)))
+
 pub reads-two-byte-u32 : (value : ℕ) (rest : List ℕ)
     → value < 16384
     → read-unsigned 32 ([ value % 128 + 128, value / 128 ] ++ rest) ≡ accepted (decoded value rest)
@@ -1282,6 +1392,117 @@ pub reads-one-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
     → read-signed (2 ^ 32) 32 ([ encoded ] ++ rest) ≡ accepted (decoded encoded rest)
 unfolding read-signed continue-signed
 reads-one-byte-positive-s32 encoded rest below = grind_qf
+
+pub decodes-i32-constant-assignment-return-code : (bits : ℕ)
+    → bits < 64
+    → decode-code
+        [ 1, 1, 0x7F, 0x41, bits, 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted (i32-constant-assignment-return-code bits)
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-code bits small =
+  let end-decoded :
+      decode-sequence 6 false [ 0x0B ]
+        ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 5 in
+  let get-decoded :
+      decode-sequence 7 false [ 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 6) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+      decode-sequence 8 false [ 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end))
+              end-byte []) =
+    rw (decode-step-local-set (decode-sequence 7) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+      decode-sequence 8 false [ 0x41, bits, 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (push-i32 (normalize w32 bits)))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              end-byte []) =
+    rw (decode-step-i32-constant (decode-sequence 7) bits
+      [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte [] (reads-one-byte-positive-s32 bits
+        [ 0x21, 0, 0x20, 0, 0x0B ] small) set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, bits, 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons (basic (push-i32 (normalize w32 bits)))
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
+
+pub reads-two-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
+    → encoded < 8192
+    → read-signed (2 ^ 32) 32 ([ encoded % 128 + 128, encoded / 128 ] ++ rest)
+      ≡ accepted (decoded encoded rest)
+unfolding read-signed continue-signed
+reads-two-byte-positive-s32 encoded rest below = grind_qf
+
+pub decodes-i32-constant-assignment-return-two-byte-positive-code : (bits : ℕ)
+    → 64 ≤ bits
+    → bits < 8192
+    → decode-code
+      [ 1, 1, 0x7F, 0x41, bits % 128 + 128, bits / 128, 0x21, 0, 0x20, 0, 0x0B ]
+    ≡ accepted (i32-constant-assignment-return-code bits)
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-two-byte-positive-code bits at-least below =
+  let end-decoded :
+    decode-sequence 7 false [ 0x0B ]
+      ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 6 in
+  let get-decoded :
+    decode-sequence 8 false [ 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 7) 0 [ 0x0B ]
+    sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+    decode-sequence 9 false [ 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            end-byte []) =
+    rw (decode-step-local-set (decode-sequence 8) 0 [ 0x20, 0, 0x0B ]
+    (sequence-cons (basic (local-get 0)) sequence-end)
+    end-byte [] omega get-decoded) refl in
+  let body-decoded :
+    decode-sequence 9 false
+      [ 0x41, bits % 128 + 128, bits / 128, 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (push-i32 (normalize w32 bits)))
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end)))
+            end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 8)
+    [ bits % 128 + 128, bits / 128 ] bits
+    [ 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons (basic (local-set 0))
+      (sequence-cons (basic (local-get 0)) sequence-end))
+    end-byte []
+    (reads-two-byte-positive-s32 bits [ 0x21, 0, 0x20, 0, 0x0B ] below)
+    set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, bits % 128 + 128, bits / 128, 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons (basic (push-i32 (normalize w32 bits)))
+    (sequence-cons (basic (local-set 0))
+      (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
 
 pub decodes-i32-constant-return-code : (bits : ℕ)
     → bits < 64
@@ -1369,13 +1590,6 @@ decodes-i32-if-return-then-return-code condition then-value else-value result-va
       reads-one-byte-positive-s32 result-value [ 0x0B ] result-small
     ) refl
 
-pub reads-two-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
-    → encoded < 8192
-    → read-signed (2 ^ 32) 32 ([ encoded % 128 + 128, encoded / 128 ] ++ rest)
-      ≡ accepted (decoded encoded rest)
-unfolding read-signed continue-signed
-reads-two-byte-positive-s32 encoded rest below = grind_qf
-
 pub decodes-i32-constant-return-two-byte-positive-code : (bits : ℕ)
     → bits < 8192
     → decode-code [ 0, 0x41, bits % 128 + 128, bits / 128, 0x0B ]
@@ -1393,6 +1607,64 @@ pub reads-three-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
       ≡ accepted (decoded encoded rest)
 unfolding read-signed continue-signed
 reads-three-byte-positive-s32 encoded rest below = grind_qf
+
+pub decodes-i32-constant-assignment-return-three-byte-positive-code : (bits : ℕ)
+    → 8192 ≤ bits
+    → bits < 1048576
+    → decode-code
+      [ 1, 1, 0x7F, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+        bits / 16384, 0x21, 0, 0x20, 0, 0x0B ]
+    ≡ accepted (i32-constant-assignment-return-code bits)
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-three-byte-positive-code bits
+    at-least below =
+  let end-decoded :
+    decode-sequence 8 false [ 0x0B ]
+      ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 7 in
+  let get-decoded :
+    decode-sequence 9 false [ 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 8) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+    decode-sequence 10 false [ 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            end-byte []) =
+    rw (decode-step-local-set (decode-sequence 9) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+    decode-sequence 10 false
+      [ 0x41, bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384,
+        0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (push-i32 (normalize w32 bits)))
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end)))
+            end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 9)
+      [ bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384 ] bits
+      [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte []
+      (reads-three-byte-positive-s32 bits [ 0x21, 0, 0x20, 0, 0x0B ] below)
+      set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384,
+      0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons (basic (push-i32 (normalize w32 bits)))
+    (sequence-cons (basic (local-set 0))
+      (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
 
 pub decodes-i32-constant-return-three-byte-positive-code : (bits : ℕ)
     → bits < 1048576
@@ -1413,6 +1685,66 @@ pub reads-four-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
       ≡ accepted (decoded encoded rest)
 unfolding read-signed continue-signed
 reads-four-byte-positive-s32 encoded rest below = grind_qf
+
+pub decodes-i32-constant-assignment-return-four-byte-positive-code : (bits : ℕ)
+    → 1048576 ≤ bits
+    → bits < 134217728
+    → decode-code
+      [ 1, 1, 0x7F, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+        bits / 16384 % 128 + 128, bits / 2097152, 0x21, 0, 0x20, 0, 0x0B ]
+    ≡ accepted (i32-constant-assignment-return-code bits)
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-four-byte-positive-code bits
+    at-least below =
+  let end-decoded :
+    decode-sequence 9 false [ 0x0B ]
+      ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 8 in
+  let get-decoded :
+    decode-sequence 10 false [ 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 9) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+    decode-sequence 11 false [ 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            end-byte []) =
+    rw (decode-step-local-set (decode-sequence 10) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+    decode-sequence 11 false
+      [ 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+        bits / 16384 % 128 + 128, bits / 2097152,
+        0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (push-i32 (normalize w32 bits)))
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end)))
+            end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 10)
+      [ bits % 128 + 128, bits / 128 % 128 + 128,
+        bits / 16384 % 128 + 128, bits / 2097152 ] bits
+      [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte []
+      (reads-four-byte-positive-s32 bits [ 0x21, 0, 0x20, 0, 0x0B ] below)
+      set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+      bits / 16384 % 128 + 128, bits / 2097152, 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons (basic (push-i32 (normalize w32 bits)))
+    (sequence-cons (basic (local-set 0))
+      (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
 
 pub decodes-i32-constant-return-four-byte-positive-code : (bits : ℕ)
     → bits < 134217728
@@ -1435,6 +1767,69 @@ pub reads-five-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
 unfolding read-signed continue-signed
 reads-five-byte-positive-s32 encoded rest below = grind_qf
 
+pub decodes-i32-constant-assignment-return-five-byte-positive-code : (bits : ℕ)
+    → 134217728 ≤ bits
+    → bits < 2147483648
+    → decode-code
+      [ 1, 1, 0x7F, 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+        bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+        bits / 268435456, 0x21, 0, 0x20, 0, 0x0B ]
+    ≡ accepted (i32-constant-assignment-return-code bits)
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-five-byte-positive-code bits
+    at-least below =
+  let end-decoded :
+    decode-sequence 10 false [ 0x0B ]
+      ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 9 in
+  let get-decoded :
+    decode-sequence 11 false [ 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 10) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+    decode-sequence 12 false [ 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            end-byte []) =
+    rw (decode-step-local-set (decode-sequence 11) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+    decode-sequence 12 false
+      [ 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+        bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+        bits / 268435456, 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted
+          (decoded-sequence
+            (sequence-cons (basic (push-i32 (normalize w32 bits)))
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end)))
+            end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 11)
+      [ bits % 128 + 128, bits / 128 % 128 + 128,
+        bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+        bits / 268435456 ] bits
+      [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte []
+      (reads-five-byte-positive-s32 bits [ 0x21, 0, 0x20, 0, 0x0B ] below)
+      set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, bits % 128 + 128, bits / 128 % 128 + 128,
+      bits / 16384 % 128 + 128, bits / 2097152 % 128 + 128,
+      bits / 268435456, 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons (basic (push-i32 (normalize w32 bits)))
+    (sequence-cons (basic (local-set 0))
+      (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
+
 pub decodes-i32-constant-return-five-byte-positive-code : (bits : ℕ)
     → bits < 2147483648
     → decode-code
@@ -1455,6 +1850,59 @@ pub reads-one-byte-negative-s32 : (n : ℕ) (rest : List ℕ)
 unfolding read-signed continue-signed
 reads-one-byte-negative-s32 n rest below = grind_qf
 
+pub decodes-i32-constant-assignment-return-one-byte-negative-code : (n : ℕ)
+    → n < 64
+    → decode-code
+        [ 1, 1, 0x7F, 0x41, 128 - suc (n % 128), 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted (i32-constant-assignment-return-code (4294967295 - n))
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-one-byte-negative-code n small =
+  let end-decoded :
+      decode-sequence 6 false [ 0x0B ]
+        ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 5 in
+  let get-decoded :
+      decode-sequence 7 false [ 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 6) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+      decode-sequence 8 false [ 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end))
+              end-byte []) =
+    rw (decode-step-local-set (decode-sequence 7) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+      decode-sequence 8 false
+        [ 0x41, 128 - suc (n % 128), 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons
+                (basic (push-i32 (normalize w32 (4294967295 - n))))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 7)
+      [ 128 - suc (n % 128) ] (4294967295 - n) [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte [] (reads-one-byte-negative-s32 n
+        [ 0x21, 0, 0x20, 0, 0x0B ] small) set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, 128 - suc (n % 128), 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons
+      (basic (push-i32 (normalize w32 (4294967295 - n))))
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
+
 pub decodes-i32-constant-return-negative-code : (n : ℕ)
     → n < 64
     → decode-code [ 0, 0x41, 128 - suc (n % 128), 0x0B ]
@@ -1471,6 +1919,64 @@ pub reads-two-byte-negative-s32 : (n : ℕ) (rest : List ℕ)
       ≡ accepted (decoded (4294967295 - n) rest)
 unfolding read-signed continue-signed
 reads-two-byte-negative-s32 n rest below = grind_qf
+
+pub decodes-i32-constant-assignment-return-two-byte-negative-code : (n : ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → decode-code
+        [ 1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted (i32-constant-assignment-return-code (4294967295 - n))
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-two-byte-negative-code n lower upper =
+  let end-decoded :
+      decode-sequence 7 false [ 0x0B ]
+        ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 6 in
+  let get-decoded :
+      decode-sequence 8 false [ 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 7) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+      decode-sequence 9 false [ 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end))
+              end-byte []) =
+    rw (decode-step-local-set (decode-sequence 8) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+      decode-sequence 9 false
+        [ 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons
+                (basic (push-i32 (normalize w32 (4294967295 - n))))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 8)
+      [ 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128) ]
+      (4294967295 - n) [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte [] (reads-two-byte-negative-s32 n
+        [ 0x21, 0, 0x20, 0, 0x0B ] upper) set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, 128 - suc (n % 128) + 128,
+      128 - suc (n / 128 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons
+      (basic (push-i32 (normalize w32 (4294967295 - n))))
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
 
 pub reads-three-byte-negative-s32 : (n : ℕ) (rest : List ℕ)
     → n < 1048576
@@ -1499,6 +2005,207 @@ pub reads-five-byte-negative-s32 : (n : ℕ) (rest : List ℕ)
       ≡ accepted (decoded (4294967295 - n) rest)
 unfolding read-signed continue-signed
 reads-five-byte-negative-s32 n rest below = grind_qf
+
+pub decodes-i32-constant-assignment-return-three-byte-negative-code : (n : ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → decode-code
+        [ 1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted (i32-constant-assignment-return-code (4294967295 - n))
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-three-byte-negative-code n lower upper =
+  let end-decoded :
+      decode-sequence 8 false [ 0x0B ]
+        ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 7 in
+  let get-decoded :
+      decode-sequence 9 false [ 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 8) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+      decode-sequence 10 false [ 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end))
+              end-byte []) =
+    rw (decode-step-local-set (decode-sequence 9) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+      decode-sequence 10 false
+        [ 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons
+                (basic (push-i32 (normalize w32 (4294967295 - n))))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 9)
+      [ 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) ]
+      (4294967295 - n) [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte [] (reads-three-byte-negative-s32 n
+        [ 0x21, 0, 0x20, 0, 0x0B ] upper) set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, 128 - suc (n % 128) + 128,
+      128 - suc (n / 128 % 128) + 128,
+      128 - suc (n / 16384 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons
+      (basic (push-i32 (normalize w32 (4294967295 - n))))
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
+
+pub decodes-i32-constant-assignment-return-four-byte-negative-code : (n : ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → decode-code
+        [ 1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted (i32-constant-assignment-return-code (4294967295 - n))
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-four-byte-negative-code n lower upper =
+  let end-decoded :
+      decode-sequence 9 false [ 0x0B ]
+        ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 8 in
+  let get-decoded :
+      decode-sequence 10 false [ 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 9) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+      decode-sequence 11 false [ 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end))
+              end-byte []) =
+    rw (decode-step-local-set (decode-sequence 10) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+      decode-sequence 11 false
+        [ 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons
+                (basic (push-i32 (normalize w32 (4294967295 - n))))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 10)
+      [ 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128,
+        128 - suc (n / 2097152 % 128) ]
+      (4294967295 - n) [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte [] (reads-four-byte-negative-s32 n
+        [ 0x21, 0, 0x20, 0, 0x0B ] upper) set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, 128 - suc (n % 128) + 128,
+      128 - suc (n / 128 % 128) + 128,
+      128 - suc (n / 16384 % 128) + 128,
+      128 - suc (n / 2097152 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons
+      (basic (push-i32 (normalize w32 (4294967295 - n))))
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
+
+pub decodes-i32-constant-assignment-return-five-byte-negative-code : (n : ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → decode-code
+        [ 1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128) + 128,
+          128 - suc (n / 268435456 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+      ≡ accepted (i32-constant-assignment-return-code (4294967295 - n))
+unfolding decode-sequence decode-step decode-instruction prepend-instruction
+    then-read decode-indexed read-index read-unsigned byte-count
+decodes-i32-constant-assignment-return-five-byte-negative-code n lower upper =
+  let end-decoded :
+      decode-sequence 10 false [ 0x0B ]
+        ≡ accepted (decoded-sequence sequence-end end-byte []) =
+    decodes-end-byte-with-fuel 9 in
+  let get-decoded :
+      decode-sequence 11 false [ 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 10) 0 [ 0x0B ]
+      sequence-end end-byte [] omega end-decoded) refl in
+  let set-decoded :
+      decode-sequence 12 false [ 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end))
+              end-byte []) =
+    rw (decode-step-local-set (decode-sequence 11) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega get-decoded) refl in
+  let body-decoded :
+      decode-sequence 12 false
+        [ 0x41, 128 - suc (n % 128) + 128,
+          128 - suc (n / 128 % 128) + 128,
+          128 - suc (n / 16384 % 128) + 128,
+          128 - suc (n / 2097152 % 128) + 128,
+          128 - suc (n / 268435456 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (decoded-sequence
+              (sequence-cons
+                (basic (push-i32 (normalize w32 (4294967295 - n))))
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              end-byte []) =
+    rw (decode-step-i32-constant-bytes (decode-sequence 11)
+      [ 128 - suc (n % 128) + 128,
+        128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128,
+        128 - suc (n / 2097152 % 128) + 128,
+        128 - suc (n / 268435456 % 128) ]
+      (4294967295 - n) [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte [] (reads-five-byte-negative-s32 n
+        [ 0x21, 0, 0x20, 0, 0x0B ] upper) set-decoded) refl in
+  decodes-code-one-i32-local
+    [ 0x41, 128 - suc (n % 128) + 128,
+      128 - suc (n / 128 % 128) + 128,
+      128 - suc (n / 16384 % 128) + 128,
+      128 - suc (n / 2097152 % 128) + 128,
+      128 - suc (n / 268435456 % 128), 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons
+      (basic (push-i32 (normalize w32 (4294967295 - n))))
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end)))
+    body-decoded
 
 pub decodes-i32-constant-return-two-byte-negative-code : (n : ℕ)
     → n < 8192

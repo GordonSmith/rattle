@@ -197,13 +197,33 @@ implemented, not that the full compiler-correctness goal is proved.
    contract proves that the decoder reads its output as the module of its
    definitions' types and export names and the codes that its bodies decode
    as. No theorem yet says that those bodies decode, as code that does what
-   their MIR does. The model's two-function i32 argument-call fixture now has
-   a whole-module writer theorem: the serialized bytes decode to the modeled
-   module, which is validated and proved to return any supplied i32 argument.
-   This is the model writer's fixed fixture, not a theorem about
-   `compile_module` output or source MIR call preservation. TODO 4 now has a
-   proved arbitrary-list slice for copy
-   assignments followed by a local return: the emitter's exact bytes, complete
+   their MIR does. The model's two-function i32 argument-call fixture has a
+   whole-module writer theorem, and a new `compile_module.i32_argument_call_decodes`
+   clause proves that the matching two-function MIR fixture emits bytes which
+   decode to the model module, validate, and return any supplied i32 argument.
+   `Composition.antt` also derives the identity callee's source behavior from
+   its parsed MIR body and connects a fixed caller's call/return continuation,
+   `Program.enter`, Wasm callee entry, and caller-frame result write under
+   explicit lookup, typing, representation, and write premises. These remain
+   fixture-specific: compiler ordering is not yet derived from source program
+   lookup, and the source frame reservation is not related to Wasm frame
+   setup. The fixed call theorem now retains the caller's full post-call
+   continuation: two model steps resume the caller and write the callee result
+   to local 2, leaving `local.get 2` pending; two more steps read that local
+   and finish the caller with the same i32 result. The source write premise
+   determines the caller's Wasm locals for this final result. It also binds the
+   proved `Program.enter` reservation into the parsed caller continuation, after
+   deriving the invocation identity from the callee ID and generic arguments;
+   this still does not identify that source reservation with Wasm frame setup.
+   `WasmModel.Writer.written-module-indexed-lookups` now proves for arbitrary
+   list positions that declared function bodies and function types are looked
+   up at the corresponding indices in `declared-from` and `function-types`.
+   This establishes the model-side list-order facts needed for a general index
+   argument, but does not yet derive compiler definition order or
+   source-function-ID mapping.
+   The proof-gated backend build and uncached `wasm_run` test pass.
+   Separately, TODO 4 has the proved arbitrary-list slice for copy assignments
+   followed by a local return: the emitter's exact bytes, complete
    function-body decoding as model code, the parsed MIR body's source meaning,
    and its conditional local-state simulation are composed under explicit
    bounds and source-definedness premises. The `compile_module` contract also
@@ -1125,6 +1145,87 @@ implemented, not that the full compiler-correctness goal is proved.
   decoding to the same `written-module` used by the condition-zero/one source
   simulation; it does not prove generated-module validity for arbitrary
   supported bodies.
+  **Argument-call continuation:** `compile_module.i32_argument_call_decodes`
+  now proves that actual compiler output for a one-i32-parameter identity
+  callee and one-argument caller decodes to the two-function argument-call
+  model, validates, and returns every supplied i32 value. The body-loop
+  invariant tracks both emitted bodies and their layouts. `Composition.antt`
+  derives the identity callee's body and function from parsed MIR, proves its
+  `run_function` result and `Program.enter` reservation, and packages the
+  caller's call operation and local-return answer with the concrete Wasm
+  callee-entry step, two-step caller-frame result write, and seven-step
+  exported execution. The caller's two-statement MIR body is now parsed as a
+  call to function 0 with copied local 0, followed by a return of local 1; the
+  source-call/module composition also gives the resulting `run_body` equation
+  for that parsed body. The source composition still requires explicit source
+  call resolution, program function lookup, runnability/result-checking,
+  related argument/local states, and successful writes; it does not derive
+  MIR-to-module function-index order or interpret `reserve for_frame`.
+  The emitter now proves and decodes the caller body for a fixed two-i32
+  argument call followed by a return of its destination local. The model also
+  proves a corresponding two-parameter module's complete body decoding,
+  validation, callee entry, caller result write, and export result for both
+  supplied i32 values. The `compile_module` layout and body-emission loops now
+  also prove the exact two-body output for this fixed two-parameter MIR
+  fixture. Its new `compile_module.two_i32_argument_call_decodes` theorem
+  connects those emitted bodies to the complete module bytes, proving that
+  the output decodes to the two-parameter module, validates, and returns the
+  first input for both supplied i32 arguments. This remains a fixed-shape
+  case, not general body preservation.
+  The constant-assignment slice now has helper-level emission contracts:
+  `emit_rvalue` emits `[0x41, bits]` and `emit_assignment` emits
+  `[0x41, bits, 0x21, 0]` for `bits < 64`. `emit_function_body` composes those
+  facts with local-return emission to prove that a one-i32-local body containing
+  this assignment followed by `return (copy 0)` emits exactly
+  `[1, 1, 0x7F, 0x41, bits, 0x21, 0, 0x20, 0, 0x0B]`. Its model decoder theorem
+  proves those bytes decode to the matching constant-assignment/local-return
+  code. A corresponding one-function model module validates and returns the
+  normalized i32 value. A parser theorem identifies the two-statement MIR body
+  with the source assignment-then-return expression, and the parsed-body
+  preservation theorem connects its model decoding and module execution to
+  source behavior under explicit operand-read, local-type, and value-typing
+  premises. A checked `compile_module.constant_i32_assignment_return_decodes`
+  clause now carries that fixed shape through the layout and body-emission
+  loops and proves the exact module bytes decode, validate, and return the
+  normalized i32 value. The proof-gated
+  `//compiler/backend/wasm:wasm` build and uncached
+  `//compiler/backend/wasm:wasm_run` test pass with this addition. This remains
+  a fixed body shape, not the general supported-body preservation result.
+  `compiled-constant-i32-assignment-return-preserves` now lifts the parsed
+  source-body simulation to the decoded one-function module, returning the
+  source body result, model validation and export execution, and the source /
+  Wasm value relation. Its explicit module-decoding premise is established for
+  this shape by the `compile_module` clause above; source operand-read and
+  local-typing premises remain explicit.
+  The same helper-emission, function-body, model-decoding, module-execution,
+  compiler-output, and parsed-source composition is now proved for positive
+  two-byte signed-LEB constants (`64 ≤ bits < 8192`). Uncached
+  `//compiler/backend/wasm:wasm_run` passes with exact-byte boundary checks at
+  64 and 8191, and the proof-gated `//compiler/backend/wasm:wasm` build passes.
+  This remains a fixed body shape, not a general decoder/refinement result.
+  The assignment-body proof now extends through the positive three-byte range
+  (`8192 ≤ bits < 1048576`), including exact emission, complete model body
+  decoding, module validation and execution, compiler-output decoding, and the
+  parsed-source preservation composition. Uncached `wasm_run` also checks the
+  exact module bytes at 8192 and 1,048,575; the proof-gated model and backend
+  builds and the uncached backend runtime test pass. The assignment-body
+  composition now covers all positive i32 bit patterns
+  (`0 ≤ bits < 2147483648`), with exact module-byte tests at 1,048,576,
+  134,217,727, 134,217,728, and 2,147,483,647. The proof-gated backend build
+  and uncached `wasm_run` pass after this five-byte extension. Negative
+  assignment constants now also have compiler body/module decoding,
+  validation, execution, and parsed-source body preservation through the
+  three-byte signed-LEB range (`4294967295 - n`, `n < 1048576`). Exact-byte
+  checks cover -64, -1, -65, -8192, -8193, and -1048576. The model decoder
+  and parsed-source simulation extend through the four- and five-byte
+  negative ranges; runtime tests check exact compiler output at -1048577,
+  -134217728, -134217729, and -2147483648. The compiler's assignment-body
+  decoder/module proof does not yet cover those last two ranges. The
+  proof-gated backend build and uncached `wasm_run` pass. The general
+  supported-body decoder theorem and source-to-module call simulation remain
+  open TODO 4 obligations.
+  General supported-body decoding and source-to-module call simulation remain
+  open TODO 4 obligations.
 
 ## Problem and agreed approach
 

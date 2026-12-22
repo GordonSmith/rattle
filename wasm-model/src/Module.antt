@@ -3,7 +3,7 @@ from native.Bool use eqb, ltb
 from native.Bridge use le_prop
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Path use refl, sym, ◌≡◌
+from std.Path use refl, subst, sym, ◌≡◌
 from std.HLevel use Σ_prop_path
 from WasmModel.Control use
     CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult,
@@ -11,6 +11,7 @@ from WasmModel.Control use
     apply-control-branch, basic, block, branch, branch-if, branch-if-result, if-control,
     call-assignment-return-code, call-function, call-signature, choose-if-body,
     i32-argument-call-assignment-return-code,
+    two-i32-argument-call-assignment-return-code,
     control-finished, control-next, control-returned, copy-code,
     copy-code-validates, control-state, control-step, control-stuck, control-trap, i32-result,
     i64-result, lift-control-step, no-result, resolve-control-branch, return-control,
@@ -20,7 +21,9 @@ from WasmModel.Machine use
     Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, eval-state-step, eval-step,
     has-type, i32-binary, i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get,
     local-get-reads-first-local, local-get-reads-second-local,
+    local-get-reads-third-local,
     local-read-step, local-set, local-set-updates-first-local, local-set-updates-second-local,
+    local-set-updates-third-local,
     local-write-step, local-value,
     locals-updated, push-i32, push-i32-evaluates, push-i64, read-local, rebuild-local, rejected,
     result-i32, result-i64, state-stepped,
@@ -67,11 +70,36 @@ function-type-at zero [] = missing-function-type
 function-type-at (suc index) (_ ∷ rest) = function-type-at index rest
 function-type-at (suc _) [] = missing-function-type
 
+pub function-type-at-zero-cons :
+    (signature : FunctionType) (rest : List FunctionType)
+    → function-type-at zero (signature ∷ rest) ≡ found-function-type signature
+unfolding function-type-at
+function-type-at-zero-cons _ _ = refl
+
+pub function-type-at-suc-cons :
+    (index : ℕ) (signature : FunctionType) (rest : List FunctionType)
+    → function-type-at (suc index) (signature ∷ rest)
+        ≡ function-type-at index rest
+unfolding function-type-at
+function-type-at-suc-cons _ _ _ = refl
+
 pub function-at : ℕ → List Function → FunctionLookup
 function-at zero (function ∷ _) = found-function function
 function-at zero [] = missing-function
 function-at (suc index) (_ ∷ rest) = function-at index rest
 function-at (suc _) [] = missing-function
+
+pub function-at-zero-cons :
+    (function : Function) (rest : List Function)
+    → function-at zero (function ∷ rest) ≡ found-function function
+unfolding function-at
+function-at-zero-cons _ _ = refl
+
+pub function-at-suc-cons :
+    (index : ℕ) (function : Function) (rest : List Function)
+    → function-at (suc index) (function ∷ rest) ≡ function-at index rest
+unfolding function-at
+function-at-suc-cons _ _ _ = refl
 
 pub export-name-equal : List ℕ → List ℕ → Bool
 export-name-equal [] [] = true
@@ -239,6 +267,21 @@ extract-call-arguments (i32-ty ∷ parameters) (i32-val value ∷ stack) argumen
 extract-call-arguments (i64-ty ∷ parameters) (i64-val value ∷ stack) arguments =
     extract-call-arguments parameters stack (i64-val value ∷ arguments)
 extract-call-arguments _ _ _ = arguments-invalid
+
+pub two-i32-call-arguments-extracted :
+    (first second : Word w32)
+    → extract-call-arguments [ i32-ty, i32-ty ]
+        [ i32-val second, i32-val first ] []
+      ≡ arguments-found [ i32-val first, i32-val second ] []
+unfolding extract-call-arguments
+two-i32-call-arguments-extracted _ _ = refl
+
+pub two-i32-call-values-match-types :
+    (first second : Word w32)
+    → values-match-types [ i32-ty, i32-ty ]
+        [ i32-val first, i32-val second ] ≡ true
+unfolding values-match-types
+two-i32-call-values-match-types _ _ = refl
 
 pub data CallSetup : Type 0 where
   call-setup-ready : ControlState → ResultType → Stack → CallSetup
@@ -662,11 +705,30 @@ i32-argument-call-module =
           i32-argument-call-assignment-return-code ]
       [ function-export [ 109, 97, 105, 110 ] 1 ]
 
+unfoldable pub two-i32-argument-call-module : WasmModule
+two-i32-argument-call-module =
+    wasm-module [ function-type [ i32-ty, i32-ty ] i32-result,
+        function-type [ i32-ty, i32-ty ] i32-result ]
+      [ function-declaration 0 [ i32-ty ]
+          (sequence-cons (basic (local-get 0)) sequence-end),
+        function-declaration 1 [ i32-ty ]
+          two-i32-argument-call-assignment-return-code ]
+      [ function-export [ 109, 97, 105, 110 ] 1 ]
+
 unfoldable pub constant-return-module : ℕ → WasmModule
 constant-return-module bits =
     wasm-module [ function-type [] i32-result ]
       [ function-declaration 0 []
           (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end) ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+unfoldable pub constant-i32-assignment-return-module : ℕ → WasmModule
+constant-i32-assignment-return-module bits =
+    wasm-module [ function-type [] i32-result ]
+      [ function-declaration 0 [ i32-ty ]
+          (sequence-cons (basic (push-i32 (normalize w32 bits)))
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))) ]
       [ function-export [ 109, 97, 105, 110 ] 0 ]
 
 unfoldable pub constant-if-return-module : ℕ → ℕ → ℕ → ℕ → WasmModule
@@ -695,6 +757,17 @@ unfolding validate-module finish-module-validation validate-module-functions val
     function-call-signatures resolve-call-signature
 constant-return-module-validates bits = refl
 
+pub constant-i32-assignment-return-module-validates : (bits : ℕ)
+    → validate-module (constant-i32-assignment-return-module bits)
+      ≡ accepted (constant-i32-assignment-return-module bits)
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    validate-functions bind-check validate-function-with-calls validate-resolved-function
+    function-type-at validate-control-function-with-calls constant-i32-assignment-return-module
+    validate-module-exports function-exports-valid has-function function-at
+    valid-export-name-bytes export-name-absent validate-step normalize
+    function-call-signatures resolve-call-signature
+constant-i32-assignment-return-module-validates bits = refl
+
 pub constant-if-return-module-validates :
     (condition then-value else-value result-value : ℕ)
     → validate-module (constant-if-return-module
@@ -721,6 +794,20 @@ unfolding run-export constant-return-module normalize
     execution-step control-step lift-control-result lift-control-step eval-state-step
     eval-step
 constant-return-module-executes bits = refl
+
+pub constant-i32-assignment-return-module-executes : (bits : ℕ)
+    → run-export 4 (constant-i32-assignment-return-module bits)
+        [ 109, 97, 105, 110 ] []
+      ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+unfolding run-export constant-i32-assignment-return-module normalize
+    start-exported-execution start-export-lookup export-index-by-name
+    export-name-equal start-execution finish-start-execution prepare-entry
+    prepare-call-from-arguments function-at lookup-entry-function-type
+    function-type-at finish-call-setup values-match-types default-locals
+    default-value reverse-types-into run-execution-steps continue-execution
+    execution-step control-step lift-control-result lift-control-step eval-state-step
+    eval-step
+constant-i32-assignment-return-module-executes bits = refl
 
 pub read-zero-i32-three :
     (index : ℕ) → index < 3
@@ -862,6 +949,17 @@ unfolding validate-module finish-module-validation validate-module-functions val
     function-exports-valid has-function function-at valid-export-name-bytes export-name-absent
     validate-step type-at validate-local-set validate-local-get
 i32-argument-call-module-validates = refl
+
+pub two-i32-argument-call-module-validates :
+    validate-module two-i32-argument-call-module
+      ≡ accepted two-i32-argument-call-module
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at
+    validate-control-function-with-calls two-i32-argument-call-module validate-module-exports
+    function-exports-valid has-function function-at valid-export-name-bytes export-name-absent
+    validate-step type-at validate-local-set validate-local-get
+two-i32-argument-call-module-validates = refl
 
 pub module-validates-direct-call : validate-module direct-call-module ≡ accepted direct-call-module
 unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
@@ -1341,6 +1439,174 @@ unfolding run-export
 i32-argument-call-export-executes value =
   rw (i32-argument-call-export-starts-at-caller value,
       i32-argument-call-executes value) refl
+
+pub two-i32-argument-call-start-state : ℕ → ℕ → ExecutionState
+two-i32-argument-call-start-state first second =
+    execution-state
+      (control-state
+        two-i32-argument-call-assignment-return-code
+        [] [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+             i32-val (normalize w32 0) ] [])
+      i32-result []
+
+pub two-i32-argument-call-export-starts-at-caller : (first second : ℕ)
+    → start-exported-execution two-i32-argument-call-module [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second) ]
+      ≡ accepted (two-i32-argument-call-start-state first second)
+unfolding start-exported-execution start-export-lookup export-index-by-name export-name-equal
+    start-execution finish-start-execution prepare-entry prepare-call-from-arguments function-at
+    lookup-entry-function-type function-type-at finish-call-setup values-match-types default-locals
+    default-value reverse-types-into two-i32-argument-call-module
+    two-i32-argument-call-start-state start-from-call-setup normalize
+two-i32-argument-call-export-starts-at-caller first second =
+    rw two-i32-argument-call-module-validates refl
+
+pub two-i32-argument-call-enters-callee : (first second : ℕ)
+    → execution-step two-i32-argument-call-module (
+        execution-state
+          (control-state
+            (sequence-cons (call-function 0)
+              (sequence-cons (basic (local-set 2))
+                (sequence-cons (basic (local-get 2)) sequence-end)))
+            []
+            [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+                i32-val (normalize w32 0) ]
+              [ i32-val (normalize w32 second), i32-val (normalize w32 first) ])
+          i32-result [])
+      ≡ execution-advanced (
+          execution-state
+            (control-state
+              (sequence-cons (basic (local-get 0)) sequence-end)
+              []
+              [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+                i32-val (normalize w32 0) ] [])
+            i32-result
+            [ caller-frame
+                (control-state
+                  (sequence-cons (basic (local-set 2))
+                    (sequence-cons (basic (local-get 2)) sequence-end))
+                  []
+                  [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+                    i32-val (normalize w32 0) ]
+                  [])
+                i32-result ])
+unfolding execution-step prepare-runtime-call prepare-runtime-call-function function-at
+    prepare-runtime-call-type function-type-at finish-extracted-call extract-call-arguments
+    finish-call-setup values-match-types default-locals default-value reverse-types-into
+    two-i32-argument-call-module continue-call-setup
+two-i32-argument-call-enters-callee first second =
+  let types = [
+        function-type [ i32-ty, i32-ty ] i32-result,
+        function-type [ i32-ty, i32-ty ] i32-result
+      ] in
+  let callee-body =
+      sequence-cons (basic (local-get 0)) sequence-end in
+  let caller-rest =
+      sequence-cons (basic (local-set 2))
+        (sequence-cons (basic (local-get 2)) sequence-end) in
+  let functions = [
+        function-declaration 0 [ i32-ty ] callee-body,
+        function-declaration 1 [ i32-ty ]
+          two-i32-argument-call-assignment-return-code
+      ] in
+  let module-is :
+      two-i32-argument-call-module
+        ≡ wasm-module types functions [ function-export [ 109, 97, 105, 110 ] 1 ] = refl in
+  let prepared :
+      prepare-runtime-call types functions 0
+          [ i32-val (normalize w32 second), i32-val (normalize w32 first) ]
+        ≡ call-setup-ready
+            (control-state callee-body []
+              [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+                i32-val (normalize w32 0) ] [])
+            i32-result [] = refl in
+  subst (λ wasm. execution-step wasm (
+      execution-state (control-state
+        (sequence-cons (call-function 0) caller-rest) [] [
+          i32-val (normalize w32 first), i32-val (normalize w32 second),
+          i32-val (normalize w32 0)
+        ] [ i32-val (normalize w32 second), i32-val (normalize w32 first) ])
+      i32-result [])
+      ≡ execution-advanced (
+        execution-state
+          (control-state callee-body []
+            [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+              i32-val (normalize w32 0) ] [])
+          i32-result
+          [ caller-frame
+              (control-state caller-rest [] [
+                i32-val (normalize w32 first), i32-val (normalize w32 second),
+                i32-val (normalize w32 0)
+              ] [])
+              i32-result ]))
+    (sym module-is)
+    (execution-step-enters-prepared-call types functions
+      [ function-export [ 109, 97, 105, 110 ] 1 ]
+      0 caller-rest [] [
+        i32-val (normalize w32 first), i32-val (normalize w32 second),
+        i32-val (normalize w32 0)
+      ] [ i32-val (normalize w32 second), i32-val (normalize w32 first) ] []
+      i32-result i32-result []
+      (control-state callee-body []
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+          i32-val (normalize w32 0) ] [])
+      prepared)
+
+pub two-i32-argument-call-caller-finishes : (first second : ℕ)
+    → run-execution-steps 2 two-i32-argument-call-module
+        (execution-state
+          (control-state
+            (sequence-cons (basic (local-get 2)) sequence-end)
+            []
+            [ i32-val (normalize w32 first), i32-val (normalize w32 second),
+                i32-val (normalize w32 first) ]
+            [])
+          i32-result [])
+      ≡ execution-finished [ i32-val (normalize w32 first) ]
+unfolding run-execution-steps continue-execution execution-step control-step lift-control-result
+    lift-control-step finish-top-level two-i32-argument-call-module normalize resume-caller
+    extract-result-values
+two-i32-argument-call-caller-finishes first second =
+  rw (local-get-reads-third-local
+        (i32-val (normalize w32 first)) (i32-val (normalize w32 second))
+        (i32-val (normalize w32 first)) [] [])
+    refl
+
+pub two-i32-argument-call-executes : (first second : ℕ)
+    → run-execution-steps 8 two-i32-argument-call-module
+        (two-i32-argument-call-start-state first second)
+      ≡ execution-finished [ i32-val (normalize w32 first) ]
+unfolding run-execution-steps continue-execution execution-step control-step lift-control-result
+    lift-control-step resume-caller extract-result-values finish-top-level resume-caller-with-values
+    two-i32-argument-call-start-state two-i32-argument-call-module normalize
+two-i32-argument-call-executes first second =
+    rw (local-get-reads-first-local
+          (i32-val (normalize w32 first))
+          [ i32-val (normalize w32 second), i32-val (normalize w32 0) ] [],
+        local-get-reads-second-local
+          (i32-val (normalize w32 first)) (i32-val (normalize w32 second))
+          [ i32-val (normalize w32 0) ] [ i32-val (normalize w32 first) ],
+        two-i32-argument-call-enters-callee first second,
+        local-get-reads-first-local
+          (i32-val (normalize w32 first))
+          [ i32-val (normalize w32 second), i32-val (normalize w32 0) ] [],
+        local-set-updates-third-local
+          (i32-val (normalize w32 first)) (i32-val (normalize w32 second))
+          (i32-val (normalize w32 0)) (i32-val (normalize w32 first)) [] [],
+        local-get-reads-third-local
+          (i32-val (normalize w32 first)) (i32-val (normalize w32 second))
+          (i32-val (normalize w32 first)) [] [])
+      refl
+
+pub two-i32-argument-call-export-executes :
+    (first second : ℕ)
+    → run-export 8 two-i32-argument-call-module [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second) ]
+      ≡ accepted (execution-finished [ i32-val (normalize w32 first) ])
+unfolding run-export
+two-i32-argument-call-export-executes first second =
+  rw (two-i32-argument-call-export-starts-at-caller first second,
+      two-i32-argument-call-executes first second) refl
 
 pub exported-start-rejects-unknown-name :
     start-exported-execution direct-call-module [ 98 ] [] ≡ rejected

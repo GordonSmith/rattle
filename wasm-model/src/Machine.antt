@@ -362,6 +362,13 @@ pub local-get-reads-second-local :
 unfolding eval-state-step local-read-step read-local
 local-get-reads-second-local first second locals stack = refl
 
+pub local-get-reads-third-local :
+    (first second third : Value) (locals : List Value) (stack : Stack)
+    → eval-state-step (local-get 2) (first ∷ second ∷ third ∷ locals) stack
+      ≡ state-stepped (first ∷ second ∷ third ∷ locals) (third ∷ stack)
+unfolding eval-state-step local-read-step read-local
+local-get-reads-third-local first second third locals stack = refl
+
 pub local-set-updates-first-local : (old new : Value) (locals : List Value) (stack : Stack)
     → eval-state-step (local-set 0) (old ∷ locals) (new ∷ stack)
       ≡ state-stepped (new ∷ locals) stack
@@ -374,6 +381,13 @@ pub local-set-updates-second-local :
       ≡ state-stepped (first ∷ new ∷ locals) stack
 unfolding eval-state-step local-write-step write-local rebuild-local
 local-set-updates-second-local first old new locals stack = refl
+
+pub local-set-updates-third-local :
+    (first second old new : Value) (locals : List Value) (stack : Stack)
+    → eval-state-step (local-set 2) (first ∷ second ∷ old ∷ locals) (new ∷ stack)
+      ≡ state-stepped (first ∷ second ∷ new ∷ locals) stack
+unfolding eval-state-step local-write-step write-local rebuild-local
+local-set-updates-third-local first second old new locals stack = refl
 
 pub local-get-out-of-range-is-stuck :
     eval-state-step (local-get 2) [ i32-val (normalize w32 3) ] [] ≡ state-stuck

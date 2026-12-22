@@ -6,13 +6,15 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from WasmModel.Control use
-    basic, call-assignment-return-code, call-function, copy-code, i32-argument-call-assignment-return-code,
-    i32-result, sequence-cons, sequence-end
+    ControlSequence, basic, call-assignment-return-code, call-function,
+    copy-code, i32-argument-call-assignment-return-code,
+    two-i32-argument-call-assignment-return-code, i32-result, sequence-cons, sequence-end
 from WasmModel.Decode use
     Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
     decodes-call-assignment-return-code, i32-constant-return-code, one-i32-local-code,
     i32-parameter-return-code, decodes-i32-parameter-return-code,
     decodes-i32-argument-call-assignment-return-code,
+    decodes-two-i32-argument-call-assignment-return-code,
     decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
     read-code, read-export, read-function-type, read-index, read-items, read-unsigned,
     read-signed, read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32,
@@ -27,17 +29,22 @@ from WasmModel.Decode use
     reads-one-byte-negative-s32, reads-one-byte-u32,
     reads-three-byte-u32, reads-two-byte-u32, splits-off-prefix, wasm-header
 from WasmModel.Machine use
-    Check, accepted, i32-binary, i32-ty, i32-val, local-get, local-set, push-i32
+    Check, TypeStack, accepted, i32-binary, i32-ty, i32-val, local-get, local-set, push-i32
 from WasmModel.Module use
     Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
     i32-argument-call-module, copy-code-module, function-declaration, function-export,
+    two-i32-argument-call-module,
     function-type, wasm-module,
+    found-function, found-function-type, function-at, function-type-at,
     constant-return-module, emitted-direct-call-module-validates,
     emitted-direct-call-executes-to-constant, emitted-direct-call-start-state,
     execution-finished, i32-argument-call-module-validates,
     i32-argument-call-export-executes, run-export, run-execution-steps, validate-module,
+    two-i32-argument-call-module-validates, two-i32-argument-call-export-executes,
     wrapping-add-assignment-return-module, wrapping-add-two-parameters-module,
-    wrapping-mul-two-parameters-module, wrapping-sub-two-parameters-module
+    wrapping-mul-two-parameters-module, wrapping-sub-two-parameters-module,
+    function-at-zero-cons, function-at-suc-cons,
+    function-type-at-zero-cons, function-type-at-suc-cons
 from WasmModel.Scalar use add-op, mul-op, normalize, sub-op, w32
 from backend.DirectCallBytes use direct-call-bytes, direct-call-prefix, direct-call-suffix
 from backend.ModuleBytes use
@@ -177,6 +184,21 @@ i32-argument-call-bodies-decode =
   (omega, decodes-i32-parameter-return-code,
     (omega, decodes-i32-argument-call-assignment-return-code, tt))
 
+abbrev pub two-i32-argument-call-codes : List Code
+two-i32-argument-call-codes =
+    [ i32-parameter-return-code,
+      one-i32-local-code two-i32-argument-call-assignment-return-code ]
+
+pub two-i32-argument-call-bodies-decode :
+    bodies-decode
+      [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+        [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ] ]
+      two-i32-argument-call-codes
+unfolding bodies-decode
+two-i32-argument-call-bodies-decode =
+  (omega, decodes-i32-parameter-return-code,
+    (omega, decodes-two-i32-argument-call-assignment-return-code, tt))
+
 pub bodies-decode-append :
     (left : List (List ℕ)) (left-codes : List Code)
     (right : List (List ℕ)) (right-codes : List Code)
@@ -212,6 +234,101 @@ pub declared-from : ℕ → List Code → List Function
 declared-from _ [] = []
 declared-from index (function-code locals body ∷ rest) =
     function-declaration index locals body ∷ declared-from (suc index) rest
+
+pub advance-type-index : ℕ → ℕ → ℕ
+advance-type-index index zero = index
+advance-type-index index (suc position) =
+    advance-type-index (suc index) position
+
+pub advance-type-index-successor :
+    (index position : ℕ)
+    → advance-type-index (suc index) position
+        ≡ suc (advance-type-index index position)
+unfolding advance-type-index
+advance-type-index-successor _ zero = refl
+advance-type-index-successor index (suc position) =
+    advance-type-index-successor (suc index) position
+
+pub advance-type-index-from-zero :
+    (position : ℕ) → advance-type-index zero position ≡ position
+unfolding advance-type-index
+advance-type-index-from-zero zero = refl
+advance-type-index-from-zero (suc position) =
+    advance-type-index-successor zero position
+    ∙ ap suc (advance-type-index-from-zero position)
+
+pub declared-from-at :
+    (start-index position : ℕ) (codes : List Code)
+    (locals : TypeStack) (body : ControlSequence)
+    → get_elem? codes position ≡ some (function-code locals body)
+    → function-at position (declared-from start-index codes)
+        ≡ found-function
+            (function-declaration (advance-type-index start-index position) locals body)
+unfolding get_elem? declared-from advance-type-index
+declared-from-at _ _ [] _ _ found = absurd (grind_qf only found)
+declared-from-at start zero (function-code head-locals head-body ∷ rest) locals body found =
+    let function-is :
+        function-declaration start head-locals head-body
+          ≡ function-declaration start locals body =
+      cc found in
+    function-at-zero-cons (function-declaration start head-locals head-body)
+      (declared-from (suc start) rest)
+    ∙ ap found-function function-is
+declared-from-at start (suc position) (function-code head-locals head-body ∷ rest)
+    locals body found =
+    function-at-suc-cons position
+      (function-declaration start head-locals head-body)
+      (declared-from (suc start) rest)
+    ∙ declared-from-at (suc start) position rest locals body found
+
+pub function-types-at :
+    (parameters : List ℕ) (position count : ℕ)
+    → get_elem? parameters position ≡ some count
+    → function-type-at position (function-types parameters)
+        ≡ found-function-type
+            (function-type (replicate count i32-ty) i32-result)
+unfolding get_elem? function-types
+function-types-at [] _ _ found = absurd (grind_qf only found)
+function-types-at (head-count ∷ rest) zero count found =
+    let count-is : head-count ≡ count = cc found in
+    let signature-is :
+        function-type (replicate head-count i32-ty) i32-result
+          ≡ function-type (replicate count i32-ty) i32-result =
+      ap (λ parameter-count.
+          function-type (replicate parameter-count i32-ty) i32-result) count-is in
+    function-type-at-zero-cons
+      (function-type (replicate head-count i32-ty) i32-result)
+      (function-types rest)
+    ∙ ap found-function-type signature-is
+function-types-at (head-count ∷ rest) (suc position) count found =
+    function-type-at-suc-cons position
+      (function-type (replicate head-count i32-ty) i32-result)
+      (function-types rest)
+    ∙ function-types-at rest position count found
+
+pub written-module-indexed-lookups :
+    (parameters : List ℕ) (codes : List Code) (position count : ℕ)
+    (locals : TypeStack) (body : ControlSequence)
+    → get_elem? parameters position ≡ some count
+    → get_elem? codes position ≡ some (function-code locals body)
+    → (function-type-at position (function-types parameters)
+        ≡ found-function-type
+            (function-type (replicate count i32-ty) i32-result))
+      × (function-at position (declared-from zero codes)
+        ≡ found-function (function-declaration position locals body))
+written-module-indexed-lookups parameters codes position count locals body
+    parameters-read code-read =
+    let type-found = function-types-at parameters position count parameters-read in
+    let body-found =
+      declared-from-at zero position codes locals body code-read in
+    let type-index-is :
+        advance-type-index zero position ≡ position =
+      advance-type-index-from-zero position in
+    (type-found,
+      body-found
+        ∙ ap (λ type-index.
+            found-function (function-declaration type-index locals body))
+          type-index-is)
 
 pub declares-from : (index : ℕ) (codes : List Code)
     → declare-functions (count-from index (length codes)) codes
@@ -465,6 +582,15 @@ unfolding written-module function-types declared-from exports-from
     i32-argument-call-assignment-return-code
 i32-argument-call-written-module = refl
 
+pub two-i32-argument-call-written-module :
+    written-module [ 2, 2 ] [ none, some [ 109, 97, 105, 110 ] ]
+      two-i32-argument-call-codes
+    ≡ two-i32-argument-call-module
+unfolding written-module function-types declared-from exports-from
+    two-i32-argument-call-codes two-i32-argument-call-module replicate
+    two-i32-argument-call-assignment-return-code
+two-i32-argument-call-written-module = refl
+
 abbrev pub written-single-module : Code → WasmModule
 written-single-module (function-code locals body) =
     wasm-module [ function-type [] i32-result ]
@@ -658,6 +784,47 @@ decodes-i32-argument-call-module-bytes =
                 [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ] ])
             (λ index item at. grind))))
 
+pub decodes-two-i32-argument-call-module-bytes :
+    decode-module
+      (module-bytes 2 [ 2, 2 ] [ none, some [ 109, 97, 105, 110 ] ]
+        [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+          [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ] ])
+    ≡ accepted two-i32-argument-call-module
+unfolding module-bytes type-payload function-payload export-payload code-payload
+    type-entries index-entries export-count export-entries code-entries u32-bytes
+    section-bytes replicate
+decodes-two-i32-argument-call-module-bytes =
+    rw (sym two-i32-argument-call-written-module)
+      (decodes-written-module 2 [ 2, 2 ] [ none, some [ 109, 97, 105, 110 ] ]
+        [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+          [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ] ]
+        two-i32-argument-call-codes
+        refl refl refl
+        direct-call-names-utf8
+        two-i32-argument-call-bodies-decode
+        grind grind grind grind
+        (module-in-range 2 [ 2, 2 ] [ none, some [ 109, 97, 105, 110 ] ]
+          [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+            [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ] ]
+          (grind (length-append (u32-bytes 2) (type-entries [ 2, 2 ]),
+            length-replicate {A = ℕ} 2 127))
+          (grind (length-append (u32-bytes 2) (index-entries 0 2)))
+          (grind (length-append (u32-bytes 1)
+            (export-entries 0 [ none, some [ 109, 97, 105, 110 ] ])))
+          (grind (length-append (u32-bytes 2)
+            (code-entries
+              [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+                [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ] ])))
+          (all-bytes-of-items (type-payload 2 [ 2, 2 ]) (λ index item at. grind))
+          (all-bytes-of-items (function-payload 2) (λ index item at. grind))
+          (all-bytes-of-items (export-payload [ none, some [ 109, 97, 105, 110 ] ])
+            (λ index item at. grind))
+          (all-bytes-of-items
+            (code-payload 2
+              [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+                [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ] ])
+            (λ index item at. grind))))
+
 pub i32-argument-call-written-bytes-execute : (value : ℕ)
     → decode-module
         (module-bytes 2 [ 1, 1 ] [ none, some [ 109, 97, 105, 110 ] ]
@@ -671,6 +838,23 @@ pub i32-argument-call-written-bytes-execute : (value : ℕ)
 i32-argument-call-written-bytes-execute value =
     (decodes-i32-argument-call-module-bytes, i32-argument-call-module-validates,
       i32-argument-call-export-executes value)
+
+pub two-i32-argument-call-written-bytes-execute : (first second : ℕ)
+    → decode-module
+        (module-bytes 2 [ 2, 2 ] [ none, some [ 109, 97, 105, 110 ] ]
+          [ [ 1, 1, 0x7F, 0x20, 0, 0x0B ],
+            [ 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ] ])
+        ≡ accepted two-i32-argument-call-module
+    × validate-module two-i32-argument-call-module
+        ≡ accepted two-i32-argument-call-module
+    × run-export 8 two-i32-argument-call-module [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second) ]
+      ≡ accepted
+          (execution-finished [ i32-val (normalize w32 first) ])
+two-i32-argument-call-written-bytes-execute first second =
+    (decodes-two-i32-argument-call-module-bytes,
+      two-i32-argument-call-module-validates,
+      two-i32-argument-call-export-executes first second)
 
 pub direct-call-bodies-decode : (bits : ℕ)
     → bits < 64
