@@ -27,15 +27,21 @@ from RattleTrees.Tree use Tree, node, pure, ◌>>=◌, ◌⊕◌
 from RattleTrees.Proofs.Tree use node-bind, pure-bind
 from RattleLanguage.Options use bind, find, is_some, traverse
 from RattleLanguage.Types use Concrete, Declarations, add_terms, part_of
-from Rattle.wasm.crate.proofs.Representation use
+from Rattle.wasm.specs.Representation use
     LocalsRelated, ParameterValuesRelated, ValueRelated, initial-parameters-related,
+    initial-parameters-with-locals-related,
     signed-i32, unsigned-i32, boolean,
-    set-local-preserves-relation, value-index-below,
+    set-local-preserves-relation, value-index-below, write-related-local,
+    constant-i32-assignment-return-local-simulates,
     wrapping-i32-add-assignment-then-return-simulates,
     wrapping-i32-add-preserves-related,
     wrapping-i32-mul-preserves-related, wrapping-i32-sub-preserves-related,
     wrapping-i32-sub-assignment-then-return-simulates,
     wrapping-i32-mul-assignment-then-return-simulates
+pub from Rattle.wasm.specs.Calls use
+    source-function-after-frame, source-function-enter-reserves-frame
+pub from Rattle.wasm.specs.Lowering use
+    constant-i32-read-is-typed, constant-i32-read-bits-below-modulus, constant-i32-read-is-related
 from RattleLanguage.Value use Callee, Value as SourceValue, bool as source_bool, int
 from RattleLanguage.Value use from_bits, to_bits, width as integer-width
 from RattleLanguage.Proofs.Value use to_bits-from_bits
@@ -52,6 +58,7 @@ from WasmModel.Control use
     reverse-types-into, sequence-cons, sequence-end, validate-control-function, CopyLocalTypes,
     i32-argument-call-assignment-return-code,
     two-i32-argument-call-assignment-return-code
+pub from WasmModel.Control use ControlRuns, last, next
 from WasmModel.Machine use
     TypeStack, Value, accepted, eval-state-step, has-type, i32-binary, i32-ty,
     eval-step, local-get, local-read-step, local-set, push-i32,
@@ -74,6 +81,12 @@ from WasmModel.Module use
     constant-i32-assignment-return-module as model-constant-i32-assignment-return-module,
     constant-i32-assignment-return-module-validates as model-constant-i32-assignment-return-module-validates,
     constant-i32-assignment-return-module-executes as model-constant-i32-assignment-return-module-executes,
+    two-i32-parameter-constant-assignment-return-local-module
+      as model-two-i32-parameter-constant-assignment-return-local-module,
+    two-i32-parameter-constant-assignment-return-local-module-validates
+      as model-two-i32-parameter-constant-assignment-return-local-module-validates,
+    two-i32-parameter-constant-assignment-return-local-module-executes
+      as model-two-i32-parameter-constant-assignment-return-local-module-executes,
     wrapping-add-two-parameters-module,
     wrapping-add-two-parameters-module-executes,
     wrapping-sub-two-parameters-module,
@@ -93,7 +106,8 @@ from WasmModel.Module use
     two-i32-argument-call-export-executes, two-i32-argument-call-caller-finishes
 from WasmModel.Control use call-function
 from WasmModel.Module use
-    default-locals, found-function, found-function-type, function-at,
+    default-locals, default-locals-length, values-match-types-length,
+    found-function, found-function-type, function-at,
     function-declaration,
     arguments-found, extract-call-arguments, function-type, function-type-at,
     function-at-zero-cons, function-type-at-zero-cons,
@@ -127,6 +141,8 @@ from WasmModel.Decode use
     wrapping-add-local-assignment-return-code, wrapping-mul-assignment-return-code,
     wrapping-sub-assignment-return-code, i32-constant-return-code,
     i32-constant-assignment-return-code,
+    decodes-i32-constant-assignment-return-local-code,
+    i32-constant-assignment-return-local-code,
     function-code, i32-if-return-then-return-code
 from WasmModel.Scalar use
     Word, add as wasm-add, add-op, bool-to-i32, mul as wasm_mul, mul-op,
@@ -439,34 +455,6 @@ pub normalize-word-bits : (word : Word w32) → normalize w32 word.0 ≡ word
 unfolding normalize modulus
 normalize-word-bits word =
     Σ_prop_path (λ _. le_prop) (mod-eq_of_lt word.1)
-
-pub constant-i32-read-is-typed :
-    (context : Context) (locals : Locals) (bits : ℕ) (value : SourceValue)
-    → read context locals (constant (int_ty i32) bits) ≡ some value
-    → has_type context value (int_ty i32) ≡ true
-unfolding read scalar_value
-constant-i32-read-is-typed context locals bits value reads = grind_qf only reads
-
-pub constant-i32-read-bits-below-modulus :
-    (context : Context) (locals : Locals) (bits : ℕ) (value : SourceValue)
-    → read context locals (constant (int_ty i32) bits) ≡ some value
-    → bits < modulus w32
-unfolding read scalar_value constant_value modulus integer-width
-constant-i32-read-bits-below-modulus context locals bits value reads =
-  grind only reads
-
-pub constant-i32-read-is-related :
-    (context : Context) (locals : Locals) (bits : ℕ) (value : SourceValue)
-    → read context locals (constant (int_ty i32) bits) ≡ some value
-    → ValueRelated value (i32-val (normalize w32 bits))
-unfolding read scalar_value constant_value normalize modulus
-constant-i32-read-is-related context locals bits value reads =
-  let bits-small = constant-i32-read-bits-below-modulus context locals bits value reads in
-  let value-is : value ≡ int i32 (from_bits i32 bits) = grind_qf only reads in
-  rw value-is (
-    signed-i32 (from_bits i32 bits) (normalize w32 bits)
-      (to_bits-from_bits i32 bits bits-small
-        ∙ sym (mod-eq_of_lt bits-small)))
 
 pub i32-related-target-unique :
     (number : ℤ) (actual expected : Word w32)
@@ -1051,31 +1039,6 @@ constant-return-source-function-runs context bits value reads =
     constant-return-source-run context [] (λ _. none) bits value reads,
     pure-bind)
 
-abbrev pub source-function-after-frame :
-    Declarations → SourceFunction → List Concrete → List SourceValue → Concrete
-    → Tree (Op ⊕ Call) SourceValue
-source-function-after-frame declarations function generic-arguments arguments result = do
-  context ← or_fault (context_of declarations function generic-arguments)
-  cond (goes_on context function arguments result)
-    (or_fault (check_result context function result)
-      >>= λ _. run_function context function arguments)
-    (aborting type_overflow)
-
-pub source-function-enter-reserves-frame :
-    (program : Program) (callee : Callee) (arguments : List SourceValue)
-    (result : Concrete) (function : SourceFunction)
-    → program.functions callee.id ≡ some function
-    → enter program (invoke callee arguments result)
-        ≡ node (op (inl (reserve for_frame))
-            λ _. reserving (builds_tables function) for_tables
-              (source-function-after-frame program.declarations function
-                callee.generic_args arguments result))
-unfolding enter tree_for denotation prologue reserving builds_tables
-    source-function-after-frame
-source-function-enter-reserves-frame program callee arguments result function
-    function-found =
-  rw function-found refl
-
 pub constant-return-callee-denotation :
     (declarations : Declarations) (bits : ℕ)
     (expected : Concrete) (value : SourceValue)
@@ -1430,13 +1393,6 @@ indexed-wrapping-mul-body-result-is-module-result destination left-index right-i
           (indexed-wrapping-mul-input right-index input-left input-right))) selected-left ∙
         ap (λ value. i32-val (wasm_mul {w = w32} left-word value)) selected-right ∙ same-result in
   rw output-is-body-word at execution
-
-pub data ControlRuns : ℕ → ControlState → ControlStepResult → Type 0 where
-  last : (state : ControlState) (result : ControlStepResult)
-      → control-step state ≡ result → ControlRuns 1 state result
-  next : (steps : ℕ) (state middle : ControlState) (result : ControlStepResult)
-      → control-step state ≡ control-next middle
-      → ControlRuns steps middle result → ControlRuns (suc steps) state result
 
 -- Each pair is (destination, source); the return reads the chosen result local.
 abbrev pub copy-body : List (ℕ × ℕ) → ℕ → Body
@@ -2466,6 +2422,65 @@ source-call-and-module-dispatch-preserve program source-function context source-
     call-followed-by-body-exposes-invocation context source-types source target name operands
       callee values result source-caller-body no-late callee-safe callee-read arguments-read
       result-typed)
+
+pub source-call-and-module-dispatch-derives-writes :
+    (program : Program) (source-function : SourceFunction)
+    (context : Context) (source-types : List Ty) (source : Locals)
+    (before : List Value) (target : Local) (target-type : Ty)
+    (caller-rest : ControlSequence) (source-caller-body : Body)
+    (name : FunctionRef) (operands : List Operand) (callee : Callee)
+    (values : List SourceValue) (module-arguments module-stack : List Value)
+    (result : Concrete) (source-value : SourceValue) (returned : Word w32)
+    (module-types : List FunctionType) (functions : List Function)
+    (exports : List FunctionExport) (function-index module-type-index : ℕ)
+    (module-parameters module-locals : TypeStack)
+    (callee-body : ControlSequence) (callers : List CallFrame)
+    → callee_too_deep context source name ≡ false
+    → read_callee context source name ≡ some callee
+    → program.functions callee.id ≡ some source-function
+    → late_method (call target name operands) ≡ none
+    → traverse (read context source) operands ≡ some values
+    → bind (get_elem? source-types target) (concrete context) ≡ some result
+    → get_elem? source-types target ≡ some target-type
+    → has_type context source-value target-type ≡ true
+    → target < length before
+    → LocalsRelated source before
+    → ValueRelated source-value (i32-val returned)
+    → callee.generic_args ≡ []
+    → ParameterValuesRelated values module-arguments
+    → function-at function-index functions
+        ≡ found-function (function-declaration module-type-index module-locals callee-body)
+    → function-type-at module-type-index module-types
+        ≡ found-function-type (function-type module-parameters i32-result)
+    → extract-call-arguments (reverse-types-into module-parameters []) module-stack []
+        ≡ arguments-found module-arguments []
+    → values-match-types module-parameters module-arguments ≡ true
+    → (after : List Value)
+        × SourceCallModuleDispatchResult program source-function
+            context source-types source before after target caller-rest source-caller-body
+            name operands callee values module-arguments module-stack result source-value returned
+            module-types functions exports function-index module-type-index
+            module-parameters module-locals callee-body callers
+        × (length after ≡ length before)
+source-call-and-module-dispatch-derives-writes program source-function context source-types
+    source before target target-type caller-rest source-caller-body name operands callee
+    values module-arguments module-stack result source-value returned module-types functions
+    exports function-index module-type-index module-parameters module-locals callee-body callers
+    callee-safe callee-read source-function-found no-late arguments-read result-typed
+    target-typed value-typed capacity related value-related non-generic arguments-related
+    function-found type-found extracted arguments-match =
+  let (after, source-written, target-written, _, same-length) =
+      write-related-local context source-types source before target target-type source-value
+        (i32-val returned) target-typed value-typed capacity related value-related in
+  (after,
+    source-call-and-module-dispatch-preserve program source-function context source-types source
+      before after target caller-rest source-caller-body name operands callee values
+      module-arguments module-stack result source-value returned module-types functions exports
+      function-index module-type-index module-parameters module-locals callee-body callers
+      callee-safe callee-read source-function-found no-late arguments-read result-typed
+      related value-related source-written target-written non-generic arguments-related
+      function-found type-found extracted arguments-match,
+    same-length)
 
 pub source-call-and-module-dispatch-preserve-from-shared-index :
     (base-program : Program) (definitions : List FunctionDef) (id : FunctionId)
@@ -3627,6 +3642,269 @@ constant-i32-assignment-return-parsed-body-preserves bytes body assign-rest
       run_body context types (body_of body) locals ≡ pure (returning value) =
     ap (λ source-body. run_body context types source-body locals) meaning ∙ preserved.1 in
   (preserved.0, parsed-run, preserved.2, preserved.3, preserved.4)
+
+pub constant-i32-assignment-return-local-source-run :
+  (context : Context) (types : List Ty) (source : Locals)
+  (bits destination : ℕ) (value : SourceValue)
+  → read context source (constant (int_ty i32) bits) ≡ some value
+  → get_elem? types destination ≡ some (int_ty i32)
+  → has_type context value (int_ty i32) ≡ true
+  → run_body context types
+      (assign destination (operand (constant (int_ty i32) bits))
+        ⨾ (return (copy destination) ⨾ skip)) source
+    ≡ pure (returning value)
+unfolding run_body and_then
+constant-i32-assignment-return-local-source-run context types source bits
+    destination value reads typed fits =
+  let updated = update source destination value in
+  let assigned =
+      constant-i32-assignment-source context types source destination bits value
+        reads typed fits in
+  let reads-updated =
+      updated-local-is-readable context source destination value in
+  let return-body :
+      run_body context types (return (copy destination) ⨾ skip) updated
+        ≡ pure (returning value) =
+    local-copy-return-source-run context types updated destination value reads-updated in
+  rw assigned
+    (rw (pure-bind (normally updated)
+        (and_then (run_body context types (return (copy destination) ⨾ skip))))
+      return-body)
+
+pub constant-i32-assignment-return-local-body-meaning :
+  (body : Raw) (bits destination : ℕ) (assign-rest : Bytes)
+  → body.count ≡ 2
+  → Reads Grammar.statement
+      (Statement_.Assign destination
+        (Rvalue_.Operand (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+      body.bytes assign-rest
+  → Reads Grammar.statement (Statement_.Return (Operand_.Copy destination))
+      assign-rest []
+  → body_of body
+      ≡ assign destination (operand (constant (int_ty i32) bits))
+        ⨾ (return (copy destination) ⨾ skip)
+unfolding body_of Rattle.mir.specs.Internal.Nesting.nested
+    Rattle.mir.specs.Internal.Parser.items
+constant-i32-assignment-return-local-body-meaning body bits destination
+    assign-rest count reads-assignment reads-return =
+  grind (count, reads-assignment, reads-return)
+
+pub constant-i32-assignment-return-local-body-preserves :
+  (bytes : List ℕ) (context : Context) (types : List Ty) (locals : Locals)
+  (bits destination first second : ℕ) (value : SourceValue)
+  → destination < 3
+  → decode-code bytes
+      ≡ accepted (i32-constant-assignment-return-local-code bits destination)
+  → read context locals (constant (int_ty i32) bits) ≡ some value
+  → get_elem? types destination ≡ some (int_ty i32)
+  → has_type context value (int_ty i32) ≡ true
+  → decode-code bytes
+      ≡ accepted (i32-constant-assignment-return-local-code bits destination)
+    × run_body context types
+        (assign destination (operand (constant (int_ty i32) bits))
+          ⨾ (return (copy destination) ⨾ skip)) locals
+        ≡ pure (returning value)
+    × validate-module
+        (model-two-i32-parameter-constant-assignment-return-local-module
+          bits destination)
+        ≡ accepted
+          (model-two-i32-parameter-constant-assignment-return-local-module
+            bits destination)
+    × run-export 4
+        (model-two-i32-parameter-constant-assignment-return-local-module
+          bits destination)
+        [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second) ]
+        ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+    × ValueRelated value (i32-val (normalize w32 bits))
+constant-i32-assignment-return-local-body-preserves bytes context types locals
+    bits destination first second value destination-small decoded
+    reads typed fits =
+  (decoded,
+    constant-i32-assignment-return-local-source-run context types locals bits
+      destination value reads typed fits,
+    model-two-i32-parameter-constant-assignment-return-local-module-validates
+      bits destination destination-small,
+    model-two-i32-parameter-constant-assignment-return-local-module-executes
+      bits destination first second destination-small,
+    constant-i32-read-is-related context locals bits value reads)
+
+pub constant-i32-assignment-return-local-parsed-body-preserves :
+  (bytes : List ℕ) (body : Raw) (assign-rest : Bytes)
+  (context : Context) (types : List Ty) (locals : Locals)
+  (bits destination first second : ℕ) (value : SourceValue)
+  → body.count ≡ 2
+  → destination < 3
+  → Reads Grammar.statement
+      (Statement_.Assign destination
+        (Rvalue_.Operand (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+      body.bytes assign-rest
+  → Reads Grammar.statement (Statement_.Return (Operand_.Copy destination))
+      assign-rest []
+  → decode-code bytes
+      ≡ accepted (i32-constant-assignment-return-local-code bits destination)
+  → read context locals (constant (int_ty i32) bits) ≡ some value
+  → get_elem? types destination ≡ some (int_ty i32)
+  → has_type context value (int_ty i32) ≡ true
+  → decode-code bytes
+      ≡ accepted (i32-constant-assignment-return-local-code bits destination)
+    × run_body context types (body_of body) locals ≡ pure (returning value)
+    × validate-module
+        (model-two-i32-parameter-constant-assignment-return-local-module
+          bits destination)
+        ≡ accepted
+          (model-two-i32-parameter-constant-assignment-return-local-module
+            bits destination)
+    × run-export 4
+        (model-two-i32-parameter-constant-assignment-return-local-module
+          bits destination)
+        [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second) ]
+        ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+    × ValueRelated value (i32-val (normalize w32 bits))
+constant-i32-assignment-return-local-parsed-body-preserves bytes body
+    assign-rest context types locals bits destination first second value
+    body-count destination-small reads-assignment reads-return
+    decoded reads typed fits =
+  let meaning =
+      constant-i32-assignment-return-local-body-meaning body bits destination
+        assign-rest body-count reads-assignment reads-return in
+  let preserved =
+      constant-i32-assignment-return-local-body-preserves bytes context types
+        locals bits destination first second value destination-small
+        decoded reads typed fits in
+  let parsed-run :
+      run_body context types (body_of body) locals ≡ pure (returning value) =
+    ap (λ source-body. run_body context types source-body locals) meaning
+      ∙ preserved.1 in
+  (preserved.0, parsed-run, preserved.2, preserved.3, preserved.4)
+
+pub constant-i32-assignment-return-local-parsed-body-simulates :
+  (bytes : List ℕ) (body : Raw) (assign-rest : Bytes)
+  (context : Context) (types : List Ty) (source : Locals)
+  (before after : List Value) (bits destination : ℕ) (value : SourceValue)
+  → body.count ≡ 2
+  → destination < 128
+  → Reads Grammar.statement
+      (Statement_.Assign destination
+        (Rvalue_.Operand (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+      body.bytes assign-rest
+  → Reads Grammar.statement (Statement_.Return (Operand_.Copy destination))
+      assign-rest []
+  → decode-code bytes
+      ≡ accepted (i32-constant-assignment-return-local-code bits destination)
+  → LocalsRelated source before
+  → read context source (constant (int_ty i32) bits) ≡ some value
+  → ValueRelated value (i32-val (normalize w32 bits))
+  → get_elem? types destination ≡ some (int_ty i32)
+  → has_type context value (int_ty i32) ≡ true
+  → write-local destination (i32-val (normalize w32 bits)) before
+      ≡ locals-updated after
+  → (decode-code bytes
+      ≡ accepted (i32-constant-assignment-return-local-code bits destination))
+    × (body_of body
+        ≡ assign destination (operand (constant (int_ty i32) bits))
+          ⨾ (return (copy destination) ⨾ skip))
+    × (run_statement context types
+        (assign destination (operand (constant (int_ty i32) bits))) source
+        ≡ pure (normally (update source destination value)))
+    × (run_statement context types (return (copy destination))
+        (update source destination value) ≡ pure (returning value))
+    × ControlRuns 4
+        (control-state
+          (sequence-cons (basic (push-i32 (normalize w32 bits)))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end)))
+          [] before [])
+        (control-finished after [ i32-val (normalize w32 bits) ])
+    × LocalsRelated (update source destination value) after
+constant-i32-assignment-return-local-parsed-body-simulates bytes body
+    assign-rest context types source before after bits destination value
+    body-count destination-small reads-assignment reads-return decoded related
+    reads value-related typed well-typed written =
+  let meaning =
+      constant-i32-assignment-return-local-body-meaning body bits destination
+        assign-rest body-count reads-assignment reads-return in
+  let simulation =
+      constant-i32-assignment-return-local-simulates context types source
+        before after destination bits value related reads value-related typed
+        well-typed written in
+  let start =
+      control-state
+        (sequence-cons (basic (push-i32 (normalize w32 bits)))
+          (sequence-cons (basic (local-set destination))
+            (sequence-cons (basic (local-get destination)) sequence-end)))
+        [] before [] in
+  let after-push =
+      control-state
+        (sequence-cons (basic (local-set destination))
+          (sequence-cons (basic (local-get destination)) sequence-end))
+        [] before [ i32-val (normalize w32 bits) ] in
+  let after-set =
+      control-state
+        (sequence-cons (basic (local-get destination)) sequence-end)
+        [] after [] in
+  let after-get =
+      control-state sequence-end [] after [ i32-val (normalize w32 bits) ] in
+  let final = control-finished after [ i32-val (normalize w32 bits) ] in
+  let trace =
+      next 3 start after-push final simulation.2
+        (next 2 after-push after-set final simulation.3
+          (next 1 after-set after-get final simulation.4
+            (last after-get final simulation.5))) in
+  (decoded, meaning, simulation.0, simulation.1, trace, simulation.6)
+
+pub compiled-two-i32-parameter-constant-assignment-return-local-preserves :
+  (module-bytes : List ℕ) (body : Raw) (assign-rest : Bytes)
+  (context : Context) (types : List Ty) (locals : Locals)
+  (bits destination first second : ℕ) (value : SourceValue)
+  → body.count ≡ 2
+  → destination < 3
+  → Reads Grammar.statement
+      (Statement_.Assign destination
+        (Rvalue_.Operand (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+      body.bytes assign-rest
+  → Reads Grammar.statement (Statement_.Return (Operand_.Copy destination))
+      assign-rest []
+  → decode-module module-bytes
+      ≡ accepted
+          (model-two-i32-parameter-constant-assignment-return-local-module
+            bits destination)
+  → decode-code
+      [ 1, 1, 0x7F, 0x41, bits, 0x21, destination, 0x20, destination, 0x0B ]
+      ≡ accepted (i32-constant-assignment-return-local-code bits destination)
+  → read context locals (constant (int_ty i32) bits) ≡ some value
+  → get_elem? types destination ≡ some (int_ty i32)
+  → has_type context value (int_ty i32) ≡ true
+  → (decode-module module-bytes
+      ≡ accepted
+          (model-two-i32-parameter-constant-assignment-return-local-module
+            bits destination))
+    × run_body context types (body_of body) locals ≡ pure (returning value)
+    × validate-module
+        (model-two-i32-parameter-constant-assignment-return-local-module
+          bits destination)
+        ≡ accepted
+          (model-two-i32-parameter-constant-assignment-return-local-module
+            bits destination)
+    × run-export 4
+        (model-two-i32-parameter-constant-assignment-return-local-module
+          bits destination)
+        [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second) ]
+        ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+    × ValueRelated value (i32-val (normalize w32 bits))
+compiled-two-i32-parameter-constant-assignment-return-local-preserves
+    module-bytes body assign-rest context types locals bits destination first
+    second value body-count destination-small reads-assignment
+    reads-return decoded-module decoded-code reads typed fits =
+  let preserved =
+      constant-i32-assignment-return-local-parsed-body-preserves
+        [ 1, 1, 0x7F, 0x41, bits, 0x21, destination, 0x20, destination, 0x0B ]
+        body assign-rest context types locals bits destination first second value
+        body-count destination-small reads-assignment reads-return
+        decoded-code reads typed fits in
+  (decoded-module, preserved.1, preserved.2, preserved.3, preserved.4)
 
 pub compiled-constant-i32-assignment-return-preserves :
   (module-bytes : List ℕ) (body : Raw) (assign-rest : Bytes)

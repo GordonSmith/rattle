@@ -2,15 +2,16 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The arguments of `module_bytes` as the shared spec ModuleBytes names them.
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from native.List use get_elem?, length, length-append
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front
 from RattleOwnership.References use RefValue
 from Rattle.wasm.types use FunctionDef
+from WasmModel.Decode use Code, code-locals
 
 pub data EmittedBodyOrder {A B : Type 0} :
     List (A × B) → List A → List B → Type 0 where
@@ -123,6 +124,12 @@ parameter-counts [] = []
 parameter-counts (definition ∷ rest) =
     length definition.function.now.parameters ∷ parameter-counts rest
 
+pub parameter-counts-length :
+    (definitions : List FunctionDef) → length (parameter-counts definitions) ≡ length definitions
+unfolding parameter-counts length
+parameter-counts-length [] = refl
+parameter-counts-length (_ ∷ rest) = rw (parameter-counts-length rest) refl
+
 pub parameter-counts-at-index :
     (definitions : List FunctionDef) (index : ℕ) (definition : FunctionDef)
     → get_elem? definitions index ≡ some definition
@@ -141,6 +148,42 @@ parameter-counts-at-index (first ∷ rest) (suc index) definition found =
 abbrev pub layout-counts : List (ℕ × ℕ × ℕ) → List ℕ
 layout-counts [] = []
 layout-counts (layout ∷ rest) = layout.0 ∷ layout-counts rest
+
+abbrev pub layout-local-counts : List (ℕ × ℕ × ℕ) → List ℕ
+layout-local-counts = map (λ layout. layout.2)
+
+abbrev pub definition-local-counts : List FunctionDef → List ℕ
+definition-local-counts =
+  map (λ definition.
+    length definition.function.now.parameters + length definition.function.now.variables)
+
+abbrev pub layout-variable-counts : List (ℕ × ℕ × ℕ) → List ℕ
+layout-variable-counts = map (λ layout. layout.1)
+
+abbrev pub definition-variable-counts : List FunctionDef → List ℕ
+definition-variable-counts = map (λ definition. length definition.function.now.variables)
+
+abbrev pub code-local-counts : List Code → List ℕ
+code-local-counts = map (λ code. length (code-locals code))
+
+pub selected-code-local-count :
+    (definitions : List FunctionDef) (codes : List Code) (index : ℕ)
+    (definition : FunctionDef) (code : Code)
+    → code-local-counts codes ≡ definition-variable-counts definitions
+    → get_elem? definitions index ≡ some definition
+    → get_elem? codes index ≡ some code
+    → length (code-locals code) ≡ length definition.function.now.variables
+selected-code-local-count [] codes index definition code counts found decoded =
+  absurd (grind_qf only found)
+selected-code-local-count (first ∷ rest) [] index definition code counts found decoded =
+  absurd (grind_qf only decoded)
+selected-code-local-count (first ∷ rest) (head ∷ tail) zero
+    definition code counts found decoded =
+  grind only (counts, found, decoded)
+selected-code-local-count (first ∷ rest) (head ∷ tail) (suc index)
+    definition code counts found decoded =
+  selected-code-local-count rest tail index definition code
+    (grind only counts) found decoded
 
 abbrev pub name-bytes : Option (RefValue (List ℕ)) → Option (List ℕ)
 name-bytes none = none

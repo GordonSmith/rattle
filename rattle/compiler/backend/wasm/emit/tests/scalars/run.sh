@@ -11,7 +11,7 @@ CRATE={crate} CRATES={crates} PATHS={paths} LISTING={listing} EMIT={emit} NATIVE
 COMPILER={compiler}
 MODULE={module} ANTT=$PWD/{antt} LAY_OUT={lay_out} LAYOUT=({layout}) MODEL={model} TRANSLATE={translate}
 out=$TEST_TMPDIR
-for tool in wasm-interp wasm-validate wasm-objdump node; do
+for tool in wasm-interp wasm-validate wasm-objdump wat2wasm node; do
   command -v "$tool" > /dev/null || { echo "this test needs $tool on the PATH"; exit 1; }
 done
 
@@ -172,6 +172,43 @@ theorems=$(grep -c '^pub call-' "$out/tree/calls/src/Calls.antt")
 [[ $theorems == $(wc -l < "$out/calls") ]] || { echo "expected a theorem for each call, not $theorems"; exit 1; }
 grep -q '^pub emitted-decodes :' "$out/tree/calls/src/Calls.antt" || { echo "expected a decoding theorem"; exit 1; }
 (cd "$out/tree" && "$ANTT" check --no-cache calls/src) > "$out/antt" 2>&1 || { cat "$out/antt"; exit 1; }
+
+# The source fixtures do not generate MIR's wrapping signed division. Check its
+# select-based lowering through the translator, decoder, validator and executor.
+cat > "$out/select.wat" <<'END'
+(module
+  (func (export "choose") (param i32 i32 i32) (result i32)
+    local.get 0 local.get 1 local.get 2 select)
+  (func (export "divide") (param i32 i32) (result i32)
+    local.get 0
+    i32.const 1
+    local.get 1
+    local.get 0 i32.const -2147483648 i32.eq
+    local.get 1 i32.const -1 i32.eq
+    i32.and select i32.div_s))
+END
+wat2wasm "$out/select.wat" -o "$out/select.wasm"
+cat > "$out/select.calls" <<'END'
+choose 13 29 0
+choose 13 29 1
+choose 13 29 4294967295
+divide 2147483648 4294967295
+divide 4294967289 3
+divide 7 4294967293
+END
+node "$CALLS" "$out/select.wasm" < "$out/select.calls" > "$out/select.actual"
+diff -u - "$out/select.actual" <<'END'
+choose(i32:13, i32:29, i32:0) => i32:29
+choose(i32:13, i32:29, i32:1) => i32:13
+choose(i32:13, i32:29, i32:4294967295) => i32:13
+divide(i32:2147483648, i32:4294967295) => i32:2147483648
+divide(i32:4294967289, i32:3) => i32:4294967294
+divide(i32:7, i32:4294967293) => i32:4294967294
+END
+node "$TRANSLATE" "$out/select.wasm" "$out/tree/select_calls" 100 std=../antt/lib "WasmModel=../$MODEL" \
+  < "$out/select.actual"
+(cd "$out/tree" && "$ANTT" check --no-cache select_calls/src) > "$out/select.antt" 2>&1 \
+  || { cat "$out/select.antt"; exit 1; }
 
 # What the backend doesn't support fails the whole module, and says so.
 refuses() {

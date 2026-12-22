@@ -117,7 +117,7 @@ const compares = ["eq-op", "ne-op", "lt-s-op", "lt-u-op", "gt-s-op", "gt-u-op", 
 const binaries = ["add-op", "sub-op", "mul-op", "sdiv-op", "udiv-op", "srem-op", "urem-op", "and-op", "or-op",
   "xor-op", "shl-op", "shr-s-op", "shr-u-op", "rotl-op", "rotr-op"];
 const plain = {
-  0x01: "nop", 0x1a: "drop-value", 0x45: "i32-eqz", 0x50: "i64-eqz", 0x67: "i32-clz", 0x68: "i32-ctz",
+  0x01: "nop", 0x1a: "drop-value", 0x1b: "i32-select", 0x45: "i32-eqz", 0x50: "i64-eqz", 0x67: "i32-clz", 0x68: "i32-ctz",
   0x69: "i32-popcnt", 0x79: "i64-clz", 0x7a: "i64-ctz", 0x7b: "i64-popcnt", 0xa7: "i32-wrap-i64",
   0xac: "i64-extend-i32-s", 0xad: "i64-extend-i32-u", 0xc0: "i32-extend8-s", 0xc1: "i32-extend16-s",
   0xc2: "i64-extend8-s", 0xc3: "i64-extend16-s", 0xc4: "i64-extend32-s",

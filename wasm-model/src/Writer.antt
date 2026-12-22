@@ -1,22 +1,30 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
 from native.Bool use ltb
 from native.List use get_elem?, length, length-append, length-replicate, replicate
-from std.Bool use true
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from WasmModel.Control use
-    ControlSequence, basic, call-assignment-return-code, call-function,
+    CallSignature, ControlSequence, basic, branch, call-assignment-return-code, call-function, call-signature,
+    call-signature-at, found-call-signature,
     copy-code, i32-argument-call-assignment-return-code,
     two-i32-argument-call-assignment-return-code, i32-result, sequence-cons, sequence-end
 from WasmModel.Decode use
-    Code, Decoded, all-bytes, decode-code, decode-module, declare-functions, decoded,
-    decodes-call-assignment-return-code, i32-constant-return-code, one-i32-local-code,
+    Code, Decoded, SequenceDecoder, all-bytes, byte-count, byte-count-length, code-locals,
+    decode-code, decode-instruction, decode-module,
+    decode-sequence, decode-sequence-monotone, decoded-sequence, end-byte,
+    decodes-code-i32-locals, decodes-code-no-locals, repeat-type, repeat-type-length,
+    declare-functions, decoded, decodes-branch, decodes-branch-if, decodes-i32-immediate,
+    decodes-call-index, decodes-local-get-index, decodes-local-set-index,
+    decodes-call-assignment-return-code, i32-constant-return-code,
+    i32-constant-assignment-return-local-code, one-i32-local-code,
     i32-parameter-return-code, decodes-i32-parameter-return-code,
     decodes-i32-argument-call-assignment-return-code,
     decodes-two-i32-argument-call-assignment-return-code,
     decodes-after-header, decodes-four-sections, function-code, is-utf8, map-check, read-byte,
-    read-code, read-export, read-function-type, read-index, read-items, read-unsigned,
+    read-code, read-export, read-function-type, read-index, read-index-is-u32, read-items, read-unsigned,
     read-signed, read-value-type, read-vector, reads-five-byte-u32, reads-four-byte-u32,
     decodes-i32-constant-return-two-byte-positive-code,
     decodes-i32-constant-return-three-byte-positive-code,
@@ -27,14 +35,20 @@ from WasmModel.Decode use
     decodes-i32-constant-return-four-byte-negative-code,
     decodes-i32-constant-return-five-byte-negative-code,
     reads-one-byte-negative-s32, reads-one-byte-u32,
+    reads-one-byte-positive-s32, reads-two-byte-positive-s32, reads-three-byte-positive-s32,
+    reads-four-byte-positive-s32, reads-five-byte-positive-s32,
+    reads-two-byte-negative-s32, reads-three-byte-negative-s32,
+    reads-four-byte-negative-s32, reads-five-byte-negative-s32,
     reads-three-byte-u32, reads-two-byte-u32, splits-off-prefix, wasm-header
 from WasmModel.Machine use
     Check, TypeStack, accepted, i32-binary, i32-ty, i32-val, local-get, local-set, push-i32
+from WasmModel.Encoding use EncodedSequence, EmitsSequence, encoded-instruction, encoded-sequence-complete
 from WasmModel.Module use
     Function, FunctionExport, FunctionType, WasmModule, emitted-direct-call-module,
     i32-argument-call-module, copy-code-module, function-declaration, function-export,
     two-i32-argument-call-module,
-    function-type, wasm-module,
+    two-i32-parameter-constant-assignment-return-local-module,
+    function-type, function-call-signatures, wasm-module,
     found-function, found-function-type, function-at, function-type-at,
     constant-return-module, emitted-direct-call-module-validates,
     emitted-direct-call-executes-to-constant, emitted-direct-call-start-state,
@@ -45,11 +59,14 @@ from WasmModel.Module use
     wrapping-mul-two-parameters-module, wrapping-sub-two-parameters-module,
     function-at-zero-cons, function-at-suc-cons,
     function-type-at-zero-cons, function-type-at-suc-cons
+from WasmModel.Module.StructuredTyping use function-call-signatures-cons, function-call-signatures-empty
+from WasmModel.Control.StructuredTyping use mapped-call-signature-at
 from WasmModel.Scalar use add-op, mul-op, normalize, sub-op, w32
 from backend.DirectCallBytes use direct-call-bytes, direct-call-prefix, direct-call-suffix
 from backend.ModuleBytes use
     code-entries, code-payload, export-count, export-entries, export-payload, function-payload,
-    index-entries, module-bytes, section-bytes, type-entries, type-payload, u32-bytes
+    index-entries, module-bytes, section-bytes, type-entries, type-payload, u32-bytes, i32-bytes,
+    i32-locals-prefix
 
 -- What the backend's `module_bytes` writes, as backend.ModuleBytes states it, decodes as the
 -- module of its functions, whatever their number, parameter counts, export names and bodies:
@@ -64,6 +81,99 @@ reads-u32 value rest below =
     grind_qf (reads-one-byte-u32 value rest, reads-two-byte-u32 value rest,
       reads-three-byte-u32 value rest, reads-four-byte-u32 value rest,
       reads-five-byte-u32 value rest)
+
+pub decodes-written-code-prefix :
+    (count : ℕ) (code : List ℕ) → count < 4294967296
+    → EmitsSequence (i32-locals-prefix count) code
+    → (decoded-code : Code) × (decode-code (code ++ [ 0x0B ]) ≡ accepted decoded-code)
+        × (length (code-locals decoded-code) ≡ count)
+unfolding i32-locals-prefix
+decodes-written-code-prefix count code below emitted =
+  let bytes = emitted.0 in
+  let body = emitted.1 in
+  let rest = bytes ++ [ 0x0B ] in
+  let body-decoded =
+    decode-sequence-monotone (suc (length bytes)) (suc (byte-count rest))
+      (omega (byte-count-length rest, length-append bytes [ 0x0B ])) false rest body end-byte []
+      (encoded-sequence-complete bytes body emitted.3) in
+  let small : (count ≡ 0) ⊎ (1 ≤ count) = omega in
+  elim small [
+    | inl empty ↦
+      let written : code ++ [ 0x0B ] ≡ [ 0 ] ++ rest =
+        grind only (empty, emitted.2, append_assoc) in
+      (function-code [] body,
+        rw written (decodes-code-no-locals rest body body-decoded),
+        omega (empty))
+    | inr nonempty ↦
+      let written : code ++ [ 0x0B ] ≡ 1 ∷ (u32-bytes count ++ (127 ∷ rest)) =
+        grind only (nonempty, emitted.2, append_assoc) in
+      (function-code (repeat-type count i32-ty []) body,
+        rw written (decodes-code-i32-locals count (u32-bytes count) rest body below
+          (read-index-is-u32 (u32-bytes count ++ (127 ∷ rest))
+            ∙ reads-u32 count (127 ∷ rest) below)
+          body-decoded),
+        omega (repeat-type-length count i32-ty []))
+  ]
+
+pub reads-i32 : (bits : ℕ) (rest : List ℕ) → bits < 4294967296
+    → read-signed (2 ^ 32) 32 (i32-bytes bits ++ rest) ≡ accepted (decoded bits rest)
+unfolding i32-bytes
+reads-i32 bits rest below =
+  grind_qf only (below,
+    reads-one-byte-positive-s32 bits rest, reads-two-byte-positive-s32 bits rest,
+    reads-three-byte-positive-s32 bits rest, reads-four-byte-positive-s32 bits rest,
+    reads-five-byte-positive-s32 bits rest,
+    reads-one-byte-negative-s32 (4294967295 - bits) rest,
+    reads-two-byte-negative-s32 (4294967295 - bits) rest,
+    reads-three-byte-negative-s32 (4294967295 - bits) rest,
+    reads-four-byte-negative-s32 (4294967295 - bits) rest,
+    reads-five-byte-negative-s32 (4294967295 - bits) rest)
+
+pub encoded-written-i32 : (bits : ℕ) → bits < 4294967296
+    → EncodedSequence (0x41 ∷ i32-bytes bits)
+        (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end)
+encoded-written-i32 bits below =
+  encoded-instruction 0x41 (i32-bytes bits) (basic (push-i32 (normalize w32 bits))) refl refl
+    (λ rest recur. decodes-i32-immediate recur (i32-bytes bits ++ rest) rest bits
+      (reads-i32 bits rest below))
+
+pub decodes-written-branch :
+    (recur : SequenceDecoder) (depth : ℕ) (rest : List ℕ)
+    → depth < 4294967296
+    → decode-instruction recur 0x0C (u32-bytes depth ++ rest)
+        ≡ accepted (decoded (branch depth) rest)
+decodes-written-branch recur depth rest below =
+  decodes-branch recur (u32-bytes depth ++ rest) rest depth
+    (read-index-is-u32 (u32-bytes depth ++ rest) ∙ reads-u32 depth rest below)
+
+pub encoded-written-branch : (depth : ℕ) → depth < 4294967296
+    → EncodedSequence (0x0C ∷ u32-bytes depth) (sequence-cons (branch depth) sequence-end)
+encoded-written-branch depth below =
+  encoded-instruction 0x0C (u32-bytes depth) (branch depth) refl refl
+    (λ rest recur. decodes-written-branch recur depth rest below)
+
+pub encoded-written-local-get : (index : ℕ) → index < 4294967296
+    → EncodedSequence (0x20 ∷ u32-bytes index)
+        (sequence-cons (basic (local-get index)) sequence-end)
+encoded-written-local-get index below =
+  encoded-instruction 0x20 (u32-bytes index) (basic (local-get index)) refl refl
+    (λ rest recur. decodes-local-get-index recur (u32-bytes index ++ rest) rest index
+      (read-index-is-u32 (u32-bytes index ++ rest) ∙ reads-u32 index rest below))
+
+pub encoded-written-local-set : (index : ℕ) → index < 4294967296
+    → EncodedSequence (0x21 ∷ u32-bytes index)
+        (sequence-cons (basic (local-set index)) sequence-end)
+encoded-written-local-set index below =
+  encoded-instruction 0x21 (u32-bytes index) (basic (local-set index)) refl refl
+    (λ rest recur. decodes-local-set-index recur (u32-bytes index ++ rest) rest index
+      (read-index-is-u32 (u32-bytes index ++ rest) ∙ reads-u32 index rest below))
+
+pub encoded-written-call : (index : ℕ) → index < 4294967296
+    → EncodedSequence (0x10 ∷ u32-bytes index) (sequence-cons (call-function index) sequence-end)
+encoded-written-call index below =
+  encoded-instruction 0x10 (u32-bytes index) (call-function index) refl refl
+    (λ rest recur. decodes-call-index recur (u32-bytes index ++ rest) rest index
+      (read-index-is-u32 (u32-bytes index ++ rest) ∙ reads-u32 index rest below))
 
 abbrev pub all-below : ℕ → List ℕ → Type 0
 all-below _ [] = Unit
@@ -162,12 +272,40 @@ reads-export-entries index (some name ∷ names) rest bound fit =
         reads-u32 index after grind,
         reads-export-entries (suc index) names rest grind fit.2) refl
 
+abbrev pub decoded-bodies : List (List ℕ) → List Code → Type 0
+decoded-bodies [] [] = Unit
+decoded-bodies (body ∷ bodies) (code ∷ codes) =
+    (decode-code body ≡ accepted code) × decoded-bodies bodies codes
+decoded-bodies _ _ = ⊥
+
+pub decoded-bodies-snoc : (bodies : List (List ℕ)) (codes : List Code)
+    (body : List ℕ) (code : Code)
+    → decoded-bodies bodies codes → decode-code body ≡ accepted code
+    → decoded-bodies (bodies ++ [ body ]) (codes ++ [ code ])
+decoded-bodies-snoc [] [] body code before decoded-body = (decoded-body, tt)
+decoded-bodies-snoc [] (_ ∷ _) body code before decoded-body = absurd before
+decoded-bodies-snoc (_ ∷ _) [] body code before decoded-body = absurd before
+decoded-bodies-snoc (first ∷ bodies) (first-code ∷ codes) body code before decoded-body =
+    (before.0, decoded-bodies-snoc bodies codes body code before.1 decoded-body)
+
 -- Each body is shorter than 2^32 bytes and decodes as the code beside it.
 abbrev pub bodies-decode : List (List ℕ) → List Code → Type 0
 bodies-decode [] [] = Unit
 bodies-decode (body ∷ bodies) (code ∷ codes) =
     (length body < 4294967296) × (decode-code body ≡ accepted code) × bodies-decode bodies codes
 bodies-decode _ _ = ⊥
+
+pub decoded-bodies-bounded : (bodies : List (List ℕ)) (codes : List Code)
+    → decoded-bodies bodies codes → length (code-entries bodies) < 4294967296
+    → bodies-decode bodies codes
+unfolding code-entries
+decoded-bodies-bounded [] [] decoded-bodies short = tt
+decoded-bodies-bounded [] (_ ∷ _) decoded-bodies short = absurd decoded-bodies
+decoded-bodies-bounded (_ ∷ _) [] decoded-bodies short = absurd decoded-bodies
+decoded-bodies-bounded (body ∷ bodies) (code ∷ codes) decoded-bodies short =
+    (omega (length-append),
+      decoded-bodies.0,
+      decoded-bodies-bounded bodies codes decoded-bodies.1 (omega (length-append)))
 
 pub bodies-decode-at :
     (bodies : List (List ℕ)) (codes : List Code) (position : ℕ)
@@ -359,6 +497,56 @@ function-types-at (head-count ∷ rest) (suc position) count found =
       (function-type (replicate head-count i32-ty) i32-result)
       (function-types rest)
     ∙ function-types-at rest position count found
+
+abbrev pub i32-call-signatures : List ℕ → List CallSignature
+i32-call-signatures parameters =
+  map (λ count. call-signature (replicate count i32-ty) i32-result) parameters
+
+pub i32-call-signatures-at :
+    (parameters : List ℕ) (position count : ℕ)
+    → get_elem? parameters position ≡ some count
+    → call-signature-at position (i32-call-signatures parameters)
+        ≡ found-call-signature (call-signature (replicate count i32-ty) i32-result)
+i32-call-signatures-at parameters position count found =
+  mapped-call-signature-at (λ n. call-signature (replicate n i32-ty) i32-result)
+    parameters position count found
+
+pub declared-function-signatures-from :
+    (types : List FunctionType) (start : ℕ) (parameters : List ℕ) (codes : List Code)
+    → length parameters ≡ length codes
+    → ((position count : ℕ) → get_elem? parameters position ≡ some count
+        → function-type-at (start + position) types
+            ≡ found-function-type (function-type (replicate count i32-ty) i32-result))
+    → function-call-signatures types (declared-from start codes)
+        ≡ accepted (i32-call-signatures parameters)
+unfolding declared-from get_elem? length
+declared-function-signatures-from types start [] [] same selected =
+  function-call-signatures-empty types
+declared-function-signatures-from types start [] (_ ∷ _) same selected = absurd (omega same)
+declared-function-signatures-from types start (_ ∷ _) [] same selected = absurd (omega same)
+declared-function-signatures-from types start (count ∷ parameters)
+    (function-code locals body ∷ codes) same selected =
+  let first : function-type-at start types
+      ≡ found-function-type (function-type (replicate count i32-ty) i32-result) =
+    let aligned : start + 0 ≡ start = omega in
+    rw aligned at (selected zero count refl) in
+  let remaining = declared-function-signatures-from types (suc start) parameters codes
+      (omega same) (λ (position : ℕ) (next-count : ℕ) (found : get_elem? parameters position ≡ some next-count).
+        let aligned : start + suc position ≡ suc start + position = omega in
+        rw aligned at (selected (suc position) next-count found)) in
+  function-call-signatures-cons types start (replicate count i32-ty) locals i32-result
+    body (declared-from (suc start) codes) (i32-call-signatures parameters) first remaining
+
+pub declared-function-signatures :
+    (parameters : List ℕ) (codes : List Code)
+    → length parameters ≡ length codes
+    → function-call-signatures (function-types parameters) (declared-from zero codes)
+        ≡ accepted (i32-call-signatures parameters)
+declared-function-signatures parameters codes same =
+  declared-function-signatures-from (function-types parameters) zero parameters codes same
+    (λ (position count : ℕ) (found : get_elem? parameters position ≡ some count).
+      let aligned : 0 + position ≡ position = omega in
+      rw aligned (function-types-at parameters position count found))
 
 pub written-module-indexed-lookups :
     (parameters : List ℕ) (codes : List Code) (position count : ℕ)
@@ -687,6 +875,17 @@ unfolding written-module function-types declared-from exports-from
     two-i32-argument-call-codes two-i32-argument-call-module replicate
     two-i32-argument-call-assignment-return-code
 two-i32-argument-call-written-module = refl
+
+pub two-i32-parameter-constant-assignment-return-local-written-module :
+    (bits destination : ℕ)
+    → written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+      [ i32-constant-assignment-return-local-code bits destination ]
+    ≡ two-i32-parameter-constant-assignment-return-local-module bits destination
+unfolding written-module function-types declared-from exports-from
+    i32-constant-assignment-return-local-code
+    two-i32-parameter-constant-assignment-return-local-module replicate
+two-i32-parameter-constant-assignment-return-local-written-module bits destination =
+  refl
 
 pub two-i32-argument-call-written-module-components :
     (function-types [ 2, 2 ]

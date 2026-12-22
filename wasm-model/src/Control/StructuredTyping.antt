@@ -1,0 +1,314 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+from std.Option use some
+from WasmModel.Control use
+  BasicTyping, CallSignature, ControlFlow, ControlSequence, ResultType,
+  basic-typing-preserves-validation-mode, block, branch, call-function,
+  call-signature, call-signature-at, consume-call-arguments, finish-call-result,
+  finish-if-control, finish-return, finish-scoped-control, flow-from-stack-check,
+  flow-no-fallthrough, flow-stack, found-call-signature, if-control, loop,
+  merge-control-flow, merge-if-checks, missing-call-signature, pop-result, pop-type,
+  result-type-stack, return-control, reverse-types-into, sequence-cons, sequence-end,
+  validate-branch-depth, validate-call, validate-call-signature, validate-control-function-with-calls,
+  validate-control-instruction, validate-control-sequence, validate-return-stack,
+  finish-control-function, finish-dead-stack, no-result, i32-result, i64-result
+from WasmModel.Machine use
+  Check, LabelKind, TypeStack, accepted, block-label, i32-ty, i64-ty, loop-label
+
+abbrev pub StatementCheck : Check ControlFlow → Type 0
+StatementCheck checked =
+  (checked ≡ accepted (flow-stack [])) ⊎ (checked ≡ accepted flow-no-fallthrough)
+
+pub mapped-call-signature-at :
+    {A : Type 0} (signature : A → CallSignature) (items : List A) (position : ℕ) (item : A)
+    → get_elem? items position ≡ some item
+    → call-signature-at position (map signature items) ≡ found-call-signature (signature item)
+unfolding get_elem? call-signature-at
+mapped-call-signature-at signature [] zero item found = absurd (grind found)
+mapped-call-signature-at signature [] (suc position) item found = absurd (grind found)
+mapped-call-signature-at signature (_ ∷ _) zero item found = grind found
+mapped-call-signature-at signature (_ ∷ items) (suc position) item found =
+  mapped-call-signature-at signature items position item found
+
+pub consume-call-arguments-typed :
+    (parameters : TypeStack) (result : ResultType) (before after : TypeStack)
+    → consume-call-arguments false parameters result before ≡ accepted after
+    → (dead : Bool)
+    → consume-call-arguments dead parameters result before ≡ accepted after
+unfolding consume-call-arguments pop-type
+consume-call-arguments-typed [] result before after checked dead = checked
+consume-call-arguments-typed (_ ∷ _) result before after checked false = checked
+consume-call-arguments-typed (i32-ty ∷ parameters) result (i32-ty ∷ before) after checked true =
+  consume-call-arguments-typed parameters result before after checked true
+consume-call-arguments-typed (i64-ty ∷ parameters) result (i64-ty ∷ before) after checked true =
+  consume-call-arguments-typed parameters result before after checked true
+consume-call-arguments-typed (i32-ty ∷ _) _ [] _ checked true = absurd (grind checked)
+consume-call-arguments-typed (i64-ty ∷ _) _ [] _ checked true = absurd (grind checked)
+consume-call-arguments-typed (i32-ty ∷ _) _ (i64-ty ∷ _) _ checked true = absurd (grind checked)
+consume-call-arguments-typed (i64-ty ∷ _) _ (i32-ty ∷ _) _ checked true = absurd (grind checked)
+
+pub validate-call-typed :
+    (index : ℕ) (signatures : List CallSignature) (before after : TypeStack)
+    → validate-call false index signatures before ≡ accepted after
+    → (dead : Bool)
+    → validate-call dead index signatures before ≡ accepted after
+unfolding validate-call validate-call-signature
+validate-call-typed index signatures before after checked dead =
+  go (call-signature-at index signatures) refl
+  where
+    go : (selected : _)
+      → call-signature-at index signatures ≡ selected
+      → validate-call dead index signatures before ≡ accepted after
+    go (found-call-signature (call-signature parameters result)) selected =
+      rw selected
+        (consume-call-arguments-typed (reverse-types-into parameters []) result before after
+          (rw selected at checked) dead)
+    go missing-call-signature selected = absurd (grind (rw selected at checked))
+
+pub consume-call-arguments-stack :
+    (parameters : TypeStack) (result : ResultType) (stack : TypeStack) (dead : Bool)
+    → consume-call-arguments dead parameters result (parameters ++ stack)
+        ≡ accepted (finish-call-result result stack)
+unfolding consume-call-arguments pop-type
+consume-call-arguments-stack [] result stack dead = refl
+consume-call-arguments-stack (i32-ty ∷ parameters) result stack dead =
+  consume-call-arguments-stack parameters result stack dead
+consume-call-arguments-stack (i64-ty ∷ parameters) result stack dead =
+  consume-call-arguments-stack parameters result stack dead
+
+pub selected-call-validates :
+    (index : ℕ) (signatures : List CallSignature) (parameters : TypeStack)
+    (result : ResultType) (stack : TypeStack) (dead : Bool)
+    → call-signature-at index signatures ≡ found-call-signature (call-signature parameters result)
+    → validate-call dead index signatures (reverse-types-into parameters [] ++ stack)
+        ≡ accepted (finish-call-result result stack)
+unfolding validate-call validate-call-signature
+selected-call-validates index signatures parameters result stack dead selected =
+  rw selected (consume-call-arguments-stack (reverse-types-into parameters []) result stack dead)
+
+pub selected-i32-call-validates :
+    (index : ℕ) (signatures : List CallSignature) (parameters : TypeStack)
+    (stack : TypeStack) (dead : Bool)
+    → call-signature-at index signatures ≡ found-call-signature (call-signature parameters i32-result)
+    → validate-call dead index signatures (reverse-types-into parameters [] ++ stack)
+        ≡ accepted (i32-ty ∷ stack)
+unfolding finish-call-result
+selected-i32-call-validates index signatures parameters stack dead selected =
+  selected-call-validates index signatures parameters i32-result stack dead selected
+
+pub branch-within-labels-validates :
+    (labels : List LabelKind) (depth : ℕ) (result : ResultType) (dead : Bool) (stack : TypeStack)
+    → depth < length labels
+    → validate-branch-depth depth labels result dead stack ≡ accepted flow-no-fallthrough
+unfolding length validate-branch-depth
+branch-within-labels-validates [] depth result dead stack bound = absurd (omega bound)
+branch-within-labels-validates (_ ∷ labels) zero result dead stack bound = refl
+branch-within-labels-validates (_ ∷ labels) (suc depth) result dead stack bound =
+  branch-within-labels-validates labels depth result dead stack (omega bound)
+
+pub return-result-stack-validates :
+    (result : ResultType) (dead : Bool)
+    → validate-return-stack result dead (result-type-stack result) ≡ accepted flow-no-fallthrough
+unfolding validate-return-stack finish-return pop-result pop-type result-type-stack
+return-result-stack-validates no-result dead = refl
+return-result-stack-validates i32-result dead = refl
+return-result-stack-validates i64-result dead = refl
+
+pub statement-check-scoped :
+    (checked : Check ControlFlow) (stack : TypeStack)
+    → StatementCheck checked
+    → finish-scoped-control checked stack ≡ accepted (flow-stack stack)
+unfolding finish-scoped-control
+statement-check-scoped checked stack (inl normal) = rw normal refl
+statement-check-scoped checked stack (inr abrupt) = rw abrupt refl
+
+pub statement-check-arms :
+    (left right : Check ControlFlow)
+    → StatementCheck left → StatementCheck right
+    → merge-if-checks left right ≡ accepted (flow-stack [])
+unfolding merge-if-checks merge-control-flow
+statement-check-arms left right (inl l) (inl r) = rw (l, r) refl
+statement-check-arms left right (inl l) (inr r) = rw (l, r) refl
+statement-check-arms left right (inr l) (inl r) = rw (l, r) refl
+statement-check-arms left right (inr l) (inr r) = rw (l, r) refl
+
+abbrev pub statement-flow : Bool → ControlFlow
+statement-flow terminal = cond terminal flow-no-fallthrough (flow-stack [])
+
+pub statement-flow-checked : (terminal : Bool) → StatementCheck (accepted (statement-flow terminal))
+statement-flow-checked false = inl refl
+statement-flow-checked true = inr refl
+
+pub sequence-end-validates :
+    (locals : TypeStack) (signatures : List CallSignature) (labels : List LabelKind)
+    (result : ResultType) (dead : Bool)
+    → validate-control-sequence locals signatures labels result dead sequence-end []
+        ≡ accepted (statement-flow dead)
+unfolding validate-control-sequence finish-dead-stack
+sequence-end-validates locals signatures labels result false = refl
+sequence-end-validates locals signatures labels result true = refl
+
+pub terminal-or-right : (dead : Bool) → (dead || true) ≡ true
+terminal-or-right false = refl
+terminal-or-right true = refl
+
+pub data StructuredTyping (locals : TypeStack) (signatures : List CallSignature) (result : ResultType) :
+    List LabelKind → Bool → ControlSequence → ControlSequence → Type 0 where
+  structured-end : (labels : List LabelKind) (rest : ControlSequence)
+    → StructuredTyping locals signatures result labels false rest rest
+  structured-prefix : {labels : List LabelKind} {terminal : Bool} {code rest end : ControlSequence}
+    → BasicTyping locals code [] rest []
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels terminal code end
+  structured-return : {labels : List LabelKind} {terminal : Bool} {code rest end : ControlSequence}
+    → BasicTyping locals code [] (sequence-cons return-control rest) (result-type-stack result)
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels true code end
+  structured-branch : {labels : List LabelKind} {terminal : Bool} {rest end : ControlSequence}
+    → (depth : ℕ) → depth < length labels
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels true (sequence-cons (branch depth) rest) end
+  structured-block : {labels : List LabelKind} {inner-terminal terminal : Bool} {body rest end : ControlSequence}
+    → StructuredTyping locals signatures result (block-label ∷ labels) inner-terminal body sequence-end
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels terminal (sequence-cons (block body) rest) end
+  structured-loop : {labels : List LabelKind} {inner-terminal terminal : Bool} {body rest end : ControlSequence}
+    → StructuredTyping locals signatures result (loop-label ∷ labels) inner-terminal body sequence-end
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels terminal (sequence-cons (loop body) rest) end
+  structured-if : {labels : List LabelKind} {then-terminal else-terminal terminal : Bool}
+      {code then-body else-body rest end : ControlSequence}
+    → BasicTyping locals code [] (sequence-cons (if-control then-body else-body) rest) [ i32-ty ]
+    → StructuredTyping locals signatures result (block-label ∷ labels) then-terminal then-body sequence-end
+    → StructuredTyping locals signatures result (block-label ∷ labels) else-terminal else-body sequence-end
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels terminal code end
+  structured-call : {labels : List LabelKind} {terminal : Bool} {code middle rest end : ControlSequence}
+      {before after : TypeStack}
+    → (index : ℕ)
+    → BasicTyping locals code [] (sequence-cons (call-function index) middle) before
+    → validate-call false index signatures before ≡ accepted after
+    → BasicTyping locals middle after rest []
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels terminal code end
+
+pub structured-typing-preserves-validation :
+    (locals : TypeStack) (signatures : List CallSignature) (result : ResultType)
+    (labels : List LabelKind) (terminal : Bool) (code end : ControlSequence)
+    → StructuredTyping locals signatures result labels terminal code end
+    → (dead : Bool)
+    → validate-control-sequence locals signatures labels result dead code []
+        ≡ validate-control-sequence locals signatures labels result (dead || terminal) end []
+unfolding validate-control-sequence validate-control-instruction finish-dead-stack
+    finish-if-control pop-type flow-from-stack-check finish-scoped-control
+structured-typing-preserves-validation locals signatures result labels _ _ _ (structured-end _ _) false = refl
+structured-typing-preserves-validation locals signatures result labels _ _ _ (structured-end _ _) true = refl
+structured-typing-preserves-validation locals signatures result labels terminal code end
+    (structured-prefix {rest} prefix tail) dead =
+  rw (basic-typing-preserves-validation-mode locals code rest [] [] prefix signatures labels result dead)
+    (structured-typing-preserves-validation locals signatures result labels terminal rest end tail dead)
+structured-typing-preserves-validation locals signatures result labels _ code end
+    (structured-return {terminal} {rest} prefix tail) dead =
+  rw (basic-typing-preserves-validation-mode locals code (sequence-cons return-control rest)
+      [] (result-type-stack result) prefix signatures labels result dead,
+    return-result-stack-validates result dead, terminal-or-right dead)
+    (structured-typing-preserves-validation locals signatures result labels terminal rest end tail true)
+structured-typing-preserves-validation locals signatures result labels _ _ end
+    (structured-branch {terminal} {rest} depth bound tail) dead =
+  rw (branch-within-labels-validates labels depth result dead [] bound, terminal-or-right dead)
+    (structured-typing-preserves-validation locals signatures result labels terminal rest end tail true)
+structured-typing-preserves-validation locals signatures result labels terminal _ end
+    (structured-block {inner-terminal} {body} {rest} inner tail) dead =
+  rw (statement-check-scoped
+      (validate-control-sequence locals signatures (block-label ∷ labels) result false body []) []
+      (rw (structured-typing-preserves-validation locals signatures result (block-label ∷ labels)
+          inner-terminal body sequence-end inner false,
+          sequence-end-validates locals signatures (block-label ∷ labels) result inner-terminal)
+        (statement-flow-checked inner-terminal)))
+    (structured-typing-preserves-validation locals signatures result labels terminal rest end tail dead)
+structured-typing-preserves-validation locals signatures result labels terminal _ end
+    (structured-loop {inner-terminal} {body} {rest} inner tail) dead =
+  rw (statement-check-scoped
+      (validate-control-sequence locals signatures (loop-label ∷ labels) result false body []) []
+      (rw (structured-typing-preserves-validation locals signatures result (loop-label ∷ labels)
+          inner-terminal body sequence-end inner false,
+          sequence-end-validates locals signatures (loop-label ∷ labels) result inner-terminal)
+        (statement-flow-checked inner-terminal)))
+    (structured-typing-preserves-validation locals signatures result labels terminal rest end tail dead)
+structured-typing-preserves-validation locals signatures result labels terminal code end
+    (structured-if {then-terminal} {else-terminal} {then-body} {else-body} {rest}
+      prefix then-typed else-typed tail) dead =
+  rw (basic-typing-preserves-validation-mode locals code
+      (sequence-cons (if-control then-body else-body) rest) [] [ i32-ty ] prefix
+      signatures labels result dead,
+    statement-check-arms
+      (validate-control-sequence locals signatures (block-label ∷ labels) result false then-body [])
+      (validate-control-sequence locals signatures (block-label ∷ labels) result false else-body [])
+      (rw (structured-typing-preserves-validation locals signatures result (block-label ∷ labels)
+          then-terminal then-body sequence-end then-typed false,
+          sequence-end-validates locals signatures (block-label ∷ labels) result then-terminal)
+        (statement-flow-checked then-terminal))
+      (rw (structured-typing-preserves-validation locals signatures result (block-label ∷ labels)
+          else-terminal else-body sequence-end else-typed false,
+          sequence-end-validates locals signatures (block-label ∷ labels) result else-terminal)
+        (statement-flow-checked else-terminal)))
+    (structured-typing-preserves-validation locals signatures result labels terminal rest end tail dead)
+structured-typing-preserves-validation locals signatures result labels terminal code end
+    (structured-call {middle} {rest} {before} {after} index prefix checked suffix tail) dead =
+  rw (basic-typing-preserves-validation-mode locals code
+      (sequence-cons (call-function index) middle) [] before prefix signatures labels result dead,
+    validate-call-typed index signatures before after checked dead,
+    basic-typing-preserves-validation-mode locals middle rest after [] suffix signatures labels result dead)
+    (structured-typing-preserves-validation locals signatures result labels terminal rest end tail dead)
+
+pub structured-typing-validates :
+    (locals : TypeStack) (signatures : List CallSignature) (result : ResultType)
+    (labels : List LabelKind) (terminal : Bool) (code : ControlSequence)
+    → StructuredTyping locals signatures result labels terminal code sequence-end
+    → (dead : Bool)
+    → validate-control-sequence locals signatures labels result dead code []
+        ≡ accepted (statement-flow (dead || terminal))
+structured-typing-validates locals signatures result labels terminal code typed dead =
+  rw (structured-typing-preserves-validation locals signatures result labels terminal code sequence-end typed dead,
+    sequence-end-validates locals signatures labels result (dead || terminal)) refl
+
+pub structured-returning-function-validates :
+    (locals : TypeStack) (signatures : List CallSignature) (result : ResultType)
+    (code : ControlSequence)
+    → StructuredTyping locals signatures result [] true code sequence-end
+    → validate-control-function-with-calls signatures locals result code
+        ≡ accepted (result-type-stack result)
+unfolding validate-control-function-with-calls finish-control-function
+structured-returning-function-validates locals signatures result code typed =
+  rw (structured-typing-validates locals signatures result [] true code typed false) refl
+
+pub result-end-validates :
+    (locals : TypeStack) (signatures : List CallSignature) (result : ResultType) (dead : Bool)
+    → finish-control-function result
+        (validate-control-sequence locals signatures [] result dead sequence-end (result-type-stack result))
+        ≡ accepted (result-type-stack result)
+unfolding finish-control-function validate-control-sequence finish-dead-stack result-type-stack
+result-end-validates locals signatures no-result false = refl
+result-end-validates locals signatures no-result true = refl
+result-end-validates locals signatures i32-result false = refl
+result-end-validates locals signatures i32-result true = refl
+result-end-validates locals signatures i64-result false = refl
+result-end-validates locals signatures i64-result true = refl
+
+pub structured-function-validates :
+    (locals : TypeStack) (signatures : List CallSignature) (result : ResultType)
+    (terminal : Bool) (code final : ControlSequence)
+    → StructuredTyping locals signatures result [] terminal code final
+    → BasicTyping locals final [] sequence-end (result-type-stack result)
+    → validate-control-function-with-calls signatures locals result code
+        ≡ accepted (result-type-stack result)
+unfolding validate-control-function-with-calls
+structured-function-validates locals signatures result terminal code final prefix last =
+  rw (structured-typing-preserves-validation locals signatures result [] terminal code final prefix false,
+    basic-typing-preserves-validation-mode locals final sequence-end [] (result-type-stack result)
+      last signatures [] result terminal)
+    (result-end-validates locals signatures result terminal)

@@ -9,6 +9,7 @@ from Rattle.wasm.crate.given use emit_statements-given
 from Rattle.wasm.crate.given use local_type-given
 from Rattle.wasm.crate.given use all_wasm_i32-given
 from Rattle.wasm.crate.given use emit_call-given
+from Rattle.wasm.crate.given use emit_switch_arms-given
 from Rattle.wasm.crate.given use find_function_index-given
 from Rattle.mir.specs.Internal.Parser use Bytes, Reads
 from Rattle.mir.specs.Bodies use Body
@@ -20,22 +21,32 @@ from Rattle.mir.types use
     rvalue-FunctionRef as FunctionRef_variants, rvalue-Rvalue as Rvalue_,
     rvalue-Operand as Operand_, ty-IntTy as IntTy_, ty-Ty as Ty_
 from native.List use get_elem?, replicate
+from std.List use map
 from RattleLanguage.Target use address_space
 from RattleIntegers.Integer use floor_div, modulo, negsuc
 from backend.ModuleBytes use
-  code-entries, export-count, export-entries, index-entries, type-entries, u32-bytes
-from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-counts
+  code-entries, export-count, export-entries, index-entries, type-entries, u32-bytes,
+  i32-locals-prefix
+from Rattle.wasm.specs.Definitions use
+  export-names, layout-counts, parameter-counts, layout-local-counts, definition-local-counts,
+  layout-variable-counts, definition-variable-counts, code-local-counts
 from Rattle.wasm.specs.CopyBody use
   CopyIndicesBelow, CopyStatements, copy-instructions as copy_instructions
-from WasmModel.Writer use names-utf8
+from Rattle.wasm.specs.LocalPrefix use BodyWritesBelow, DefinitionsWriteBelow, DefinitionsStart
+from Rattle.wasm.specs.Lowering use ScalarTypes, EmitsArguments, ArgumentsLocalTypes
+from Rattle.mir.specs.Meaning use operand_of
+from Rattle.mir.specs.Bodies use body_of
+from WasmModel.Writer use names-utf8, decoded-bodies
 from WasmModel.Decode use
-  decode-code, i32-constant-return-code, i32-constant-assignment-return-code,
+  Code, decode-code, i32-constant-return-code, i32-constant-assignment-return-code,
+  i32-constant-assignment-return-local-code,
   decodes-i32-constant-assignment-return-three-byte-positive-code,
   decodes-i32-constant-assignment-return-four-byte-positive-code,
   decodes-i32-constant-assignment-return-five-byte-positive-code,
   decodes-i32-constant-assignment-return-one-byte-negative-code,
   i32-if-return-then-return-code
 from WasmModel.Machine use accepted
+from WasmModel.Encoding use EmitsSequence
 from Rattle.core.specs.Traits.Iterator use YieldsFirstRef
 
 from Rattle.wasm.crate.given use module_bytes-given
@@ -94,7 +105,16 @@ emit_statements = record {
               0x41, condition-bits, 0x04, 0x40,
               0x41, then-bits, 0x0F, 0x05,
               0x41, else-bits, 0x0F, 0x0B
-            ])));
+            ])))
+    × now.controls.old ≡ now.controls-initial.old
+    × EmitsSequence now.args.code.old now.code.old
+    × (BodyWritesBelow now.args.local_count (body_of now.statements)
+        → BodyWritesBelow now.args.local_count (body_of now.args.statements));
+}
+
+abbrev pub emit_switch_arms {𝓁} : emit_switch_arms-given {𝓁, _}
+emit_switch_arms = record {
+  loop-keys = λ now. EmitsSequence now.args.code.old now.code.old;
 }
 
 abbrev pub impl-Writer-push_i32 {𝓁} : impl-Writer-push_i32-given {𝓁, _}
@@ -458,7 +478,13 @@ compile_module = record {
   loop-definition = λ now.
     (layout-counts now.layouts ++ parameter-counts now.definition-iterator
         ≡ parameter-counts now.args.definitions.now
-      × length now.layouts + length now.definition-iterator ≡ length now.args.definitions.now)
+      × length now.layouts + length now.definition-iterator ≡ length now.args.definitions.now
+      × (layout-local-counts now.layouts ++ definition-local-counts now.definition-iterator
+          ≡ definition-local-counts now.args.definitions.now)
+      × ((completed : List FunctionDef) × DefinitionsStart completed
+          × (completed ++ now.definition-iterator ≡ now.args.definitions.now))
+      × (layout-variable-counts now.layouts ++ definition-variable-counts now.definition-iterator
+          ≡ definition-variable-counts now.args.definitions.now))
     × ((bits byte : ℕ)
     → (bits < 64 ⊎ (63 ≤ byte × byte < 128 × bits ≡ 4294967168 + byte))
     → (first second : _)
@@ -2481,8 +2507,54 @@ compile_module = record {
           × now.function_bodies ≡ [
                   [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6C, 0x21, destination,
                     0x20, destination, 0x0B ] ])))
+    × ((only : _)
+      → length now.args.definitions.now ≡ 1
+      → get_elem? now.args.definitions.now 0 ≡ Some only
+      → only.function.now.generics.parameter_count ≡ 0
+      → only.function.now.generics.terms ≡ []
+      → only.function.now.result ≡ Ty_.Int IntTy_.I32
+      → only.function.now.entry ≡ Entry_variants_.Start
+      → only.function.now.parameters ≡ [
+          Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+        ]
+      → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+      → only.function.now.body.count ≡ 2
+      → (destination bits : ℕ)
+      → destination < 3
+      → bits < 64
+      → (assign-rest : Bytes)
+      → Reads Grammar.statement
+          (Statement_.Assign destination
+            (Rvalue_.Operand
+              (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+          only.function.now.body.bytes assign-rest
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Copy destination))
+          assign-rest []
+      → ((now.definition-iterator.left ≡ [ only ]
+            × now.definition-iterator.right ≡ [ (2, 1, 3) ]
+            × now.function_bodies ≡ [])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+              [ 1, 1, 0x7F, 0x41, bits, 0x21, destination, 0x20, destination, 0x0B ]
+            ]
+          × decode-code
+              [ 1, 1, 0x7F, 0x41, bits, 0x21, destination, 0x20, destination, 0x0B ]
+            ≡ accepted
+              (i32-constant-assignment-return-local-code bits destination))))
     × EmittedBodyOrderState now.args.definitions.now now.function_bodies
         now.definition-iterator.left
+    × ((codes : List Code) × decoded-bodies now.function_bodies codes
+        × (code-local-counts codes ++ definition-variable-counts now.definition-iterator.left
+            ≡ definition-variable-counts now.args.definitions.now))
+    × ((layout-local-counts now.definition-iterator.right
+          ≡ definition-local-counts now.definition-iterator.left)
+        × (layout-variable-counts now.definition-iterator.right
+          ≡ definition-variable-counts now.definition-iterator.left))
+    × ((completed : List FunctionDef)
+        × DefinitionsWriteBelow completed
+        × (completed ++ now.definition-iterator.left ≡ now.args.definitions.now))
     ;
 }
 
@@ -2545,7 +2617,8 @@ all_wasm_i32 = record {
     × (now.args.types ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
       → (now.types ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
         ⊎ now.types ≡ [ Ty_.Int IntTy_.I32 ]
-        ⊎ now.types ≡ []));
+        ⊎ now.types ≡ []))
+    × (ScalarTypes now.types → ScalarTypes now.args.types);
 }
 
 abbrev pub emit_function_body {𝓁} : emit_function_body-given {𝓁, _}
@@ -2581,6 +2654,7 @@ emit_function_body = record {
             ⊎ (now.parameters ≡ []
                 × now.parameter_index ≡ 1
                 × now.code ≡ [ 1, 1, 0x7F ])))
+        × EmitsSequence (i32-locals-prefix now.args.variable_count) now.code
       );
   loop-statements = λ now.
       ((now.args.variable_count ≡ 1
@@ -3271,6 +3345,39 @@ emit_function_body = record {
             × Reads Grammar.statement
                 (Statement_.Return (Operand_.Copy 0))
                 now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 3
+        × now.args.function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2)
+        → (destination bits : ℕ)
+        → destination < 3
+        → bits < 64
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign destination
+                (Rvalue_.Operand
+                    (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+            now.args.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy destination))
+            assign_rest []
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 1, 1, 0x7F ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [
+                1, 1, 0x7F, 0x41, bits, 0x21, destination
+              ]
+            × Reads Grammar.statement
+                (Statement_.Return (Operand_.Copy destination))
+                now.statements.bytes [])))
+      × EmitsSequence (i32-locals-prefix now.args.variable_count) now.code
+      × (BodyWritesBelow now.args.local_count (body_of now.statements)
+          → BodyWritesBelow now.args.local_count (body_of now.args.function.now.body))
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}
@@ -3300,6 +3407,16 @@ emit_call = record {
           ⊎ (now.parameters ≡ []
               × now.operands ≡ []
               × now.code.old ≡ now.args.code.old ++ [ 0x20, 0, 0x20, 1 ]))))
+    × EmitsSequence now.args.code.old now.code.old
+    × ((processed : List Operand_)
+        × (processed ++ now.operands ≡ now.args.operands)
+        × EmitsArguments (map operand_of processed) now.args.code.old now.code.old
+        × ArgumentsLocalTypes
+            (replicate (length now.args.function.now.parameters + length now.args.function.now.variables)
+              WasmModel.Machine.i32-ty)
+            (map operand_of processed))
+    × (length now.parameters + length now.args.operands
+        ≡ length now.operands + length now.parameters-initial)
 }
 
 abbrev pub find_function_index {𝓁} : find_function_index-given {𝓁, _}
@@ -3329,7 +3446,9 @@ local_type = record {
         → ((now.parameters ≡ [ Ty_.Int IntTy_.I32 ]
               × now.index ≡ now.args.index)
           ⊎ (now.parameters ≡ []
-              × now.index + 1 ≡ now.args.index))));
+              × now.index + 1 ≡ now.args.index))))
+    × (get_elem? (now.parameters ++ now.args.variables) now.index
+        ≡ get_elem? (now.args.parameters ++ now.args.variables) now.args.index);
   loop-variables = λ now.
     (now.args.parameters ≡ []
       → now.args.variables ≡ [ Ty_.Int IntTy_.I32 ]
@@ -3342,5 +3461,7 @@ local_type = record {
     × (now.args.parameters ≡ [ Ty_.Int IntTy_.I32 ]
       → now.args.variables ≡ [ Ty_.Int IntTy_.I32 ]
       → now.index-initial ≡ 0
-      → now.variables ≡ [ Ty_.Int IntTy_.I32 ] × now.index ≡ 0);
+      → now.variables ≡ [ Ty_.Int IntTy_.I32 ] × now.index ≡ 0)
+    × (get_elem? now.variables now.index
+        ≡ get_elem? (now.args.parameters ++ now.args.variables) now.args.index);
 }

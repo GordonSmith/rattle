@@ -1,0 +1,181 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.wasm.types use FunctionDef
+from Rattle.mir.types use item-Entry as Entry_
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals
+from RattleDenotation.Denotation use can_enter, finish_with, run_body, run_statement, run_arms, write
+from RattleLanguage.Options use all
+from RattleLanguage.Value use Value as SourceValue
+from RattleLanguage.Syntax use
+  Arms, Body, FunctionRef, Local, Operand, Rvalue, Statement, Ty,
+  arm, assign, block, call, cond, exit, loop, otherwise, return, skip, switch, ◌⨾◌
+from native.List use get_elem?, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Bool use true
+from std.Path use fun_ext, refl, ◌≡◌
+
+mutual
+  pub data BodyWritesBelow (limit : ℕ) : Body → Type 0 where
+    writes-end : BodyWritesBelow limit skip
+    writes-next : {first : Statement} {rest : Body}
+      → StatementWritesBelow limit first → BodyWritesBelow limit rest
+      → BodyWritesBelow limit (first ⨾ rest)
+
+  pub data StatementWritesBelow (limit : ℕ) : Statement → Type 0 where
+    writes-assignment : (target : Local) (value : Rvalue)
+      → target < limit → StatementWritesBelow limit (assign target value)
+    writes-call : (target : Local) (callee : FunctionRef) (arguments : List Operand)
+      → target < limit → StatementWritesBelow limit (call target callee arguments)
+    writes-conditional : (condition : Operand) {on-true on-false : Body}
+      → BodyWritesBelow limit on-true → BodyWritesBelow limit on-false
+      → StatementWritesBelow limit (cond condition on-true on-false)
+    writes-switch : (operand : Operand) {arms : Arms}
+      → ArmsWriteBelow limit arms → StatementWritesBelow limit (switch operand arms)
+    writes-block : {body : Body} → BodyWritesBelow limit body
+      → StatementWritesBelow limit (block body)
+    writes-loop : {body : Body} → BodyWritesBelow limit body
+      → StatementWritesBelow limit (loop body)
+    writes-exit : (depth : ℕ) → StatementWritesBelow limit (exit depth)
+    writes-return : (operand : Operand) → StatementWritesBelow limit (return operand)
+
+  pub data ArmsWriteBelow (limit : ℕ) : Arms → Type 0 where
+    writes-arm : (keys : List ℕ) {body : Body} {rest : Arms}
+      → BodyWritesBelow limit body → ArmsWriteBelow limit rest
+      → ArmsWriteBelow limit (arm keys body rest)
+    writes-otherwise : {body : Body} → BodyWritesBelow limit body
+      → ArmsWriteBelow limit (otherwise body)
+
+pub can-enter-prefix : (context : Context) (prefix suffix : List Ty)
+    → can_enter context (prefix ++ suffix) ≡ true → can_enter context prefix ≡ true
+unfolding can_enter all
+can-enter-prefix context [] suffix allowed = grind only allowed
+can-enter-prefix context (ty ∷ rest) suffix allowed =
+  let rest-allowed : can_enter context (rest ++ suffix) ≡ true = grind only allowed in
+  grind only (allowed, can-enter-prefix context rest suffix rest-allowed)
+
+pub write-types-prefix :
+    (context : Context) (prefix suffix : List Ty) (locals : Locals)
+    (target : ℕ) (value : SourceValue) → target < length prefix
+    → write context (prefix ++ suffix) locals target value
+        ≡ write context prefix locals target value
+unfolding write
+write-types-prefix context prefix suffix locals target value bound =
+    rw (at_front prefix suffix target bound) refl
+
+pub finish-with-types-prefix :
+    (context : Context) (prefix suffix : List Ty) (locals : Locals)
+    (target : ℕ) → target < length prefix
+    → finish_with context (prefix ++ suffix) locals target
+        ≡ finish_with context prefix locals target
+unfolding finish_with
+finish-with-types-prefix context prefix suffix locals target bound =
+    fun_ext (λ value. rw (write-types-prefix context prefix suffix locals target value bound) refl)
+
+mutual
+  unfolding run_body run_statement run_arms
+  pub body-types-prefix :
+      (context : Context) (prefix suffix : List Ty) (body : Body) (locals : Locals)
+      → BodyWritesBelow (length prefix) body
+      → run_body context (prefix ++ suffix) body locals
+          ≡ run_body context prefix body locals
+  body-types-prefix context prefix suffix _ locals writes-end = refl
+  body-types-prefix context prefix suffix _ locals
+      (writes-next {first} {rest} first-bounded rest-bounded) =
+    let remaining : run_body context (prefix ++ suffix) rest
+        ≡ run_body context prefix rest =
+      fun_ext (λ changed. body-types-prefix context prefix suffix rest changed rest-bounded) in
+    rw (statement-types-prefix context prefix suffix first locals first-bounded, remaining) refl
+
+  pub statement-types-prefix :
+      (context : Context) (prefix suffix : List Ty) (statement : Statement) (locals : Locals)
+      → StatementWritesBelow (length prefix) statement
+      → run_statement context (prefix ++ suffix) statement locals
+          ≡ run_statement context prefix statement locals
+  statement-types-prefix context prefix suffix _ locals (writes-assignment target value bound) =
+    rw (finish-with-types-prefix context prefix suffix locals target bound) refl
+  statement-types-prefix context prefix suffix _ locals (writes-call target callee arguments bound) =
+    rw (at_front prefix suffix target bound) refl
+  statement-types-prefix context prefix suffix _ locals
+      (writes-conditional condition {on-true} {on-false} true-bounded false-bounded) =
+    rw (body-types-prefix context prefix suffix on-true locals true-bounded,
+      body-types-prefix context prefix suffix on-false locals false-bounded) refl
+  statement-types-prefix context prefix suffix _ locals (writes-switch source {arms} bounded) =
+    let arms-same : run_arms context (prefix ++ suffix) arms
+        ≡ run_arms context prefix arms =
+      fun_ext (λ bits. fun_ext (λ current.
+        arms-types-prefix context prefix suffix arms bits current bounded)) in
+    rw arms-same refl
+  statement-types-prefix context prefix suffix _ locals (writes-block {body} bounded) =
+    rw (body-types-prefix context prefix suffix body locals bounded) refl
+  statement-types-prefix context prefix suffix _ locals (writes-loop {body} bounded) =
+    let body-same : run_body context (prefix ++ suffix) body
+        ≡ run_body context prefix body =
+      fun_ext (λ current. body-types-prefix context prefix suffix body current bounded) in
+    rw body-same refl
+  statement-types-prefix context prefix suffix _ locals (writes-exit depth) = refl
+  statement-types-prefix context prefix suffix _ locals (writes-return value) = refl
+
+  pub arms-types-prefix :
+      (context : Context) (prefix suffix : List Ty) (arms : Arms) (bits : ℕ) (locals : Locals)
+      → ArmsWriteBelow (length prefix) arms
+      → run_arms context (prefix ++ suffix) arms bits locals
+          ≡ run_arms context prefix arms bits locals
+  arms-types-prefix context prefix suffix _ bits locals
+      (writes-arm keys {body} {rest} body-bounded rest-bounded) =
+    rw (body-types-prefix context prefix suffix body locals body-bounded,
+      arms-types-prefix context prefix suffix rest bits locals rest-bounded) refl
+  arms-types-prefix context prefix suffix _ bits locals (writes-otherwise {body} bounded) =
+    body-types-prefix context prefix suffix body locals bounded
+
+abbrev pub DefinitionWritesBelow : FunctionDef → Type 0
+DefinitionWritesBelow definition =
+  BodyWritesBelow
+    (length definition.function.now.parameters + length definition.function.now.variables)
+    (body_of definition.function.now.body)
+
+abbrev pub DefinitionsWriteBelow : List FunctionDef → Type 0
+DefinitionsWriteBelow [] = Unit
+DefinitionsWriteBelow (definition ∷ rest) =
+  DefinitionWritesBelow definition × DefinitionsWriteBelow rest
+
+pub definitions-write-below-snoc : (definitions : List FunctionDef) (definition : FunctionDef)
+    → DefinitionsWriteBelow definitions → DefinitionWritesBelow definition
+    → DefinitionsWriteBelow (definitions ++ [ definition ])
+definitions-write-below-snoc [] definition previous current = (current, tt)
+definitions-write-below-snoc (first ∷ rest) definition previous current =
+  (previous.0, definitions-write-below-snoc rest definition previous.1 current)
+
+pub definitions-write-below-at-index :
+    (definitions : List FunctionDef) (index : ℕ) (definition : FunctionDef)
+    → DefinitionsWriteBelow definitions → get_elem? definitions index ≡ some definition
+    → DefinitionWritesBelow definition
+definitions-write-below-at-index [] index definition scoped found = absurd (grind only found)
+definitions-write-below-at-index (first ∷ rest) zero definition scoped found =
+  grind only (scoped.0, found)
+definitions-write-below-at-index (first ∷ rest) (suc index) definition scoped found =
+  definitions-write-below-at-index rest index definition scoped.1 (grind only found)
+
+abbrev pub DefinitionsStart : List FunctionDef → Type 0
+DefinitionsStart [] = Unit
+DefinitionsStart (definition ∷ rest) =
+  (definition.function.now.entry ≡ Entry_.Start) × DefinitionsStart rest
+
+pub definitions-start-snoc : (definitions : List FunctionDef) (definition : FunctionDef)
+    → DefinitionsStart definitions → definition.function.now.entry ≡ Entry_.Start
+    → DefinitionsStart (definitions ++ [ definition ])
+definitions-start-snoc [] definition previous current = (current, tt)
+definitions-start-snoc (first ∷ rest) definition previous current =
+  (previous.0, definitions-start-snoc rest definition previous.1 current)
+
+pub definitions-start-at-index :
+    (definitions : List FunctionDef) (index : ℕ) (definition : FunctionDef)
+    → DefinitionsStart definitions → get_elem? definitions index ≡ some definition
+    → definition.function.now.entry ≡ Entry_.Start
+definitions-start-at-index [] index definition starts found = absurd (grind only found)
+definitions-start-at-index (first ∷ rest) zero definition starts found =
+  grind only (starts.0, found)
+definitions-start-at-index (first ∷ rest) (suc index) definition starts found =
+  definitions-start-at-index rest index definition starts.1 (grind only found)

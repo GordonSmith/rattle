@@ -4,4 +4,5 @@ pub mod Module
 pub mod Control
 pub mod Binary
 pub mod Decode
+pub mod Encoding
 pub mod Writer

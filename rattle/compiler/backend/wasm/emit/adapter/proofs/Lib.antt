@@ -1,1 +1,682 @@
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use ThisTarget, Ok, inl, inr, true, ℕ, ◌<◌, ◌≡◌, ◌≢◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌+◌
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Internal.Index use functions_of
+from Rattle.codegen.specs.Lemmas.Closed.Lookups use all_code_of
+from Rattle.codegen.specs.Program use code_of, function_entry, program_of
+from Rattle.codegen.types use unit-Named as Named
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front, has_some
+from Rattle.mir.specs.Items use function_of, written_function_of
+from Rattle.mir.specs.Bodies use body_of
+from Rattle.mir.specs.Meaning use function_ref_of, operand_of, ty_of
+from Rattle.mir.types use
+  ty-Ty as Ty_, ty-IntTy as IntTy_, item-Entry as Entry_,
+  rvalue-Operand as MirOperand
+from Rattle.mir.specs.Types.Rvalues.RvalueFunctionRef use FunctionRef as MirFunctionRef
+from Rattle.mir.specs.Types.Items.ItemFunction use Function
+from RattleGuarantees.Crates use with_id
+from RattleLanguage.Limits use CompilationConfig
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Proofs.Tests use eqb_of_eq, not-eqb_of_ne
+from Rattle.wasm_adapter.crate.needs use
+  collect_functions-returns-clause-source_selection-goal,
+  compile-loop-callee-preserved-goal, compile-loop-export-init-goal,
+  compile-loop-export-preserved-goal, compile-returns-clause-from_units-goal,
+  position-returns-clause-missing-goal
+from Rattle.wasm_adapter.specs use
+  ChosenFirst, CompiledFromUnits, DefinitionsFromUnits, chosen-empty, chosen-snoc, definitions_for,
+  function_ids, function_values, scalar_prefix, selected_values, trimmed_function
+from Rattle.wasm.specs.LocalPrefix use
+  BodyWritesBelow, body-types-prefix, can-enter-prefix, definitions-write-below-at-index,
+  definitions-start-at-index
+from Rattle.wasm.specs.Calls use
+  source-function-after-frame, source-function-enter-reserves-frame, lowered-arguments-enter-i32-function
+from Rattle.wasm.specs.Lowering use
+  EmitsCall, ArgumentsLocalTypes, emitted-call-encoded, emitted-call-structured-types
+from Rattle.wasm.specs.Representation use
+  LocalsRelated, ParameterValuesRelated, initial-parameters-with-locals-related
+from RattleDenotation.Context use Context
+from RattleDenotation.Expressions use Locals, read, read_callee
+from RattleDenotation.Operations use call as invoke, for_frame, for_tables, reserve
+from RattleDenotation.Program use enter
+from RattleDenotation.Tables use builds_tables
+from RattleDenotation.Denotation use
+  can_start, context_of, denotation, goes_on, prologue, reserving, run_body, run_function
+from RattleTrees.Node use op
+from RattleTrees.Tree use node
+from RattleTrees.Proofs.Tree use pure-bind
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Options use traverse
+from RattleLanguage.Syntax use local_types
+from RattleLanguage.Value use Callee, Value as SourceValue
+from Rattle.wasm.types use FunctionDef
+from Rattle.wasm.specs.Definitions use
+  EmittedBodyOrder, emitted-body-order-definition-index, export-names,
+  parameter-counts, parameter-counts-at-index, parameter-counts-length, selected-code-local-count
+from RattleOwnership.References use RefValue
+from WasmModel.Decode use
+  Code, code-components, code-instructions, code-locals, decode-code, decode-module, function-code
+from WasmModel.Control use
+  ControlFrame, ControlSequence, ResultType, basic, call-function, control-state, i32-result,
+  reverse-types-into, sequence-cons, sequence-end
+from WasmModel.Control.StructuredTyping use StructuredTyping
+from WasmModel.Encoding use EncodedSequence, append-sequence
+from WasmModel.Machine use
+  LabelKind, TypeStack, Value, accepted, has-type, i32-ty, i32-val, local-set, type-at
+from WasmModel.Scalar use Word, w32
+from WasmModel.Module use
+  found-function, found-function-type, function-at, function-declaration, function-type,
+  function-type-at, default-locals, default-locals-length,
+  values-match-types, values-match-types-length, CallFrame, arguments-found, caller-frame,
+  execution-advanced, execution-state, execution-step, execution-step-enters-i32-function,
+  extract-call-arguments, run-execution-steps
+from WasmModel.Module use function-call-signatures
+from WasmModel.Writer use
+  bodies-decode, bodies-decode-select-code, declared-from, function-types,
+  written-module, written-module-indexed-decoded-function, exports-from,
+  declared-function-signatures, i32-call-signatures, i32-call-signatures-at, same-length
+from native.List use elements, get_elem?, get_elem?-eq-none, length, lengths, replicate
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Bool use Bool
+from std.Option use Option, some, map-map as option-map-map
+from std.Path use ap, fun_ext, refl, ◌∙◌
+
+abbrev scalar-tail : List Ty_ → List Ty_
+scalar-tail [] = []
+scalar-tail (Ty_.Int IntTy_.I32 ∷ rest) = scalar-tail rest
+scalar-tail (Ty_.Int IntTy_.U32 ∷ rest) = scalar-tail rest
+scalar-tail (Ty_.Bool ∷ rest) = scalar-tail rest
+scalar-tail variables = variables
+
+pub scalar-prefix-split :
+    (variables : List Ty_) → scalar_prefix variables ++ scalar-tail variables ≡ variables
+scalar-prefix-split [] = refl
+scalar-prefix-split (ty ∷ rest) = grind only (scalar-prefix-split rest)
+
+pub trimmed-function-runs-same :
+    (context : Context) (original : Function) (arguments : List SourceValue)
+    → BodyWritesBelow
+        (length original.parameters + length (scalar_prefix original.variables))
+        (body_of original.body)
+    → run_function context (written_function_of original) arguments
+        ≡ run_function context (written_function_of (trimmed_function original)) arguments
+trimmed-function-runs-same context original arguments scoped =
+  let prefix = map ty_of original.parameters ++ map ty_of (scalar_prefix original.variables) in
+  let suffix = map ty_of (scalar-tail original.variables) in
+  let split : local_types (written_function_of original) ≡ prefix ++ suffix =
+    grind only (scalar-prefix-split original.variables, map-append, append_assoc) in
+  let bounded : BodyWritesBelow (length prefix) (body_of original.body) =
+    grind only (scoped, lengths) in
+  let body-same : run_body context (local_types (written_function_of original)) (body_of original.body)
+      ≡ run_body context prefix (body_of original.body) =
+    fun_ext (λ locals. rw split
+      (body-types-prefix context prefix suffix (body_of original.body) locals bounded)) in
+  rw body-same refl
+
+pub trimmed-function-entry-same :
+    (context : Context) (original : Function) (generics : List Concrete)
+    (arguments : List SourceValue) (result : Concrete)
+    → BodyWritesBelow
+        (length original.parameters + length (scalar_prefix original.variables))
+        (body_of original.body)
+    → context_of context.declarations (written_function_of original) generics ≡ some context
+    → can_start context (written_function_of original) ≡ true
+    → denotation context.declarations (written_function_of original) generics arguments result
+        ≡ denotation context.declarations (written_function_of (trimmed_function original))
+            generics arguments result
+unfolding denotation prologue goes_on can_start
+trimmed-function-entry-same context original generics arguments result scoped context-found runnable =
+  let prefix = local_types (written_function_of (trimmed_function original)) in
+  let suffix = map ty_of (scalar-tail original.variables) in
+  let split : local_types (written_function_of original) ≡ prefix ++ suffix =
+    grind only (scalar-prefix-split original.variables, map-append, append_assoc) in
+  let trimmed-runnable : can_start context (written_function_of (trimmed_function original))
+      ≡ true =
+    can-enter-prefix context (ty_of original.result ∷ prefix) suffix (rw split at runnable) in
+  grind only (context-found, runnable, trimmed-runnable,
+    trimmed-function-runs-same context original arguments scoped, pure-bind)
+
+pub compiled-frontend-trimming-preserves :
+    (limits : CompilationConfig) (units : List Crate) (bytes : List ℕ)
+    (compiled : CompiledFromUnits units bytes) (index : ℕ) (definition : FunctionDef)
+    → get_elem? compiled.2 index ≡ some definition
+    → (original : Function)
+        × ((program_of limits (map code_of units)).functions definition.id
+            ≡ some (function_of original))
+        × ((context : Context) (arguments : List SourceValue)
+            → run_function context (function_of original) arguments
+                ≡ run_function context (function_of definition.function.now) arguments)
+        × ((context : Context) (generics : List Concrete)
+            (arguments : List SourceValue) (result : Concrete)
+            → context_of context.declarations (function_of original) generics ≡ some context
+            → can_start context (function_of original) ≡ true
+            → denotation context.declarations (function_of original) generics arguments result
+                ≡ denotation context.declarations (function_of definition.function.now)
+                    generics arguments result)
+compiled-frontend-trimming-preserves limits units bytes compiled index definition found =
+  let origin = compiled.5 limits index definition found in
+  let scoped = definitions-write-below-at-index compiled.2 index definition compiled.12 found in
+  let selected-start = definitions-start-at-index compiled.2 index definition compiled.13 found in
+  let original-start : origin.0.entry ≡ Entry_.Start =
+    grind only (selected-start, origin.2) in
+  let original-written : function_of origin.0 ≡ written_function_of origin.0 =
+    rw original-start refl in
+  let selected-written : function_of definition.function.now
+      ≡ written_function_of definition.function.now =
+    rw selected-start refl in
+  (origin.0, origin.1,
+    λ context arguments.
+      let same = trimmed-function-runs-same context origin.0 arguments
+        (grind only (scoped, origin.2)) in
+      grind only (same, origin.2, original-written, selected-written),
+    λ context generics arguments result context-found runnable.
+      let same = trimmed-function-entry-same context origin.0 generics arguments result
+        (grind only (scoped, origin.2))
+        (grind only (context-found, original-written))
+        (grind only (runnable, original-written)) in
+      grind only (same, origin.2, original-written, selected-written))
+
+pub selected-values-length : {A : Type 0} (pick : Function → A)
+    (functions : List Function) (indices : List ℕ) (values : List A)
+    → selected_values pick functions indices ≡ some values
+    → length indices ≡ length values
+selected-values-length pick functions [] values selected = grind (selected, lengths)
+selected-values-length {A} pick functions (index ∷ rest) values selected =
+  let tail-length : (tail : List A)
+      → selected_values pick functions rest ≡ some tail
+      → length rest ≡ length tail =
+    selected-values-length pick functions rest in
+  grind (selected, tail-length, lengths)
+
+pub chosen-first-index :
+    (ids chosen : List ℕ) → ChosenFirst ids chosen
+    → (position index id : ℕ)
+    → get_elem? chosen position ≡ some index
+    → get_elem? ids index ≡ some id
+    → (earlier : ℕ) → earlier < index → get_elem? ids earlier ≢ some id
+chosen-first-index ids _ chosen-empty position _ _ found _ =
+  absurd (omega (at_bound [] position found, lengths))
+chosen-first-index ids _ (chosen-snoc before selected selected-id previous selected-found first)
+    position index id found id-found =
+  let cases : (position < length before) ⊎ (position ≡ length before) =
+    omega (at_bound (before ++ [ selected ]) position found, lengths) in
+  elim cases [
+    | inl before-end ↦
+      chosen-first-index ids before previous position index id
+        (grind_qf only (found, at_front before [ selected ] position before-end)) id-found
+    | inr at-end ↦
+      let same-index : index ≡ selected = grind_qf only (found, at-end, at_end before selected) in
+      let same-id : id ≡ selected-id = grind_qf only (same-index, selected-found, id-found) in
+      λ earlier below earlier-found.
+        first earlier (omega (below, same-index))
+          (grind_qf only (same-id, earlier-found))
+  ]
+
+pub definitions-for-cons-parts :
+    (ids : List ℕ) (functions : List Function) (index : ℕ) (rest : List ℕ)
+    (name : Option (RefValue (List ℕ))) (names : List (Option (RefValue (List ℕ))))
+    (definitions : List FunctionDef)
+    → definitions_for ids functions (index ∷ rest) (name ∷ names) ≡ some definitions
+    → (id : ℕ) × (function : Function) × (tail : List FunctionDef)
+        × (get_elem? ids index ≡ some id)
+        × (get_elem? functions index ≡ some function)
+        × (definitions_for ids functions rest names ≡ some tail)
+        × (definitions ≡ record {
+            id = id;
+            export_name = name;
+            function = record { now = trimmed_function function };
+          } ∷ tail)
+definitions-for-cons-parts ids functions index rest name names definitions selected =
+  grind only selected
+
+pub definitions-for-index :
+    (ids : List ℕ) (functions : List Function) (chosen : List ℕ)
+    (names : List (Option (RefValue (List ℕ)))) (definitions : List FunctionDef)
+    → definitions_for ids functions chosen names ≡ some definitions
+    → (position : ℕ) (definition : FunctionDef)
+    → get_elem? definitions position ≡ some definition
+    → (index : ℕ) × (original : Function)
+        × (get_elem? chosen position ≡ some index)
+        × (get_elem? ids index ≡ some definition.id)
+        × (get_elem? functions index ≡ some original)
+        × (get_elem? names position ≡ some definition.export_name)
+        × (definition.function.now ≡ trimmed_function original)
+unfolding get_elem?
+definitions-for-index ids functions [] [] definitions selected position definition found =
+  absurd (grind_qf only (selected, found))
+definitions-for-index ids functions [] (_ ∷ _) definitions selected _ _ _ =
+  absurd (grind_qf only selected)
+definitions-for-index ids functions (_ ∷ _) [] definitions selected _ _ _ =
+  absurd (grind_qf only selected)
+definitions-for-index ids functions (index ∷ rest) (name ∷ names) definitions selected
+    zero definition found =
+  let parts = definitions-for-cons-parts ids functions index rest name names definitions selected in
+  let same : definition ≡ record {
+      id = parts.0;
+      export_name = name;
+      function = record { now = trimmed_function parts.1 };
+    } = grind_qf only (parts.6, found) in
+  (index, parts.1, refl, grind_qf only (same, parts.3), parts.4,
+    grind_qf only same, grind_qf only same)
+definitions-for-index ids functions (index ∷ rest) (name ∷ names) definitions selected
+    (suc position) definition found =
+  let parts = definitions-for-cons-parts ids functions index rest name names definitions selected in
+  definitions-for-index ids functions rest names parts.2 parts.5 position definition
+    (grind_qf only (parts.6, found))
+
+pub position-returns-clause-missing {𝓁} : position-returns-clause-missing-goal {𝓁}
+position-returns-clause-missing known _ index found =
+  grind (elements, known.loop-index.invariant index)
+
+pub selected-function-lookup :
+    (entries : List (Named Function)) (index id : ℕ) (function : Function)
+    → get_elem? (map (λ entry. entry.id) entries) index ≡ some id
+    → ((earlier : ℕ) → earlier < index
+        → get_elem? (map (λ entry. entry.id) entries) earlier ≢ some id)
+    → get_elem? (map (λ entry. entry.item) entries) index ≡ some function
+    → with_id (map function_entry entries) id ≡ some (function_of function)
+unfolding get_elem?
+selected-function-lookup [] _ _ _ selected _ _ = absurd (grind_qf only selected)
+selected-function-lookup (first ∷ rest) zero id function selected _ value =
+  let same-id : first.id ≡ id = grind_qf only selected in
+  let same-value : first.item ≡ function = grind_qf only value in
+  rw (eqb_of_eq first.id id same-id, same-value) refl
+selected-function-lookup (first ∷ rest) (suc index) id function selected earlier value =
+  let first-different : first.id ≢ id = λ same. earlier 0 (omega) (ap some same) in
+  let previous : (before : ℕ) → before < index
+      → get_elem? (map (λ entry. entry.id) rest) before ≢ some id =
+    λ before below. earlier (suc before) (omega below) in
+  rw (not-eqb_of_ne first.id id first-different)
+    (selected-function-lookup rest index id function selected previous value)
+
+pub collected-function-is-in-source-program :
+    (limits : CompilationConfig) (units : List Crate) (index id : ℕ) (function : Function)
+    → get_elem? (function_ids units) index ≡ some id
+    → ((earlier : ℕ) → earlier < index
+        → get_elem? (function_ids units) earlier ≢ some id)
+    → get_elem? (function_values units) index ≡ some function
+    → (program_of limits (map code_of units)).functions id ≡ some (function_of function)
+collected-function-is-in-source-program limits units index id function selected earlier value =
+  ap (λ code. with_id code.functions id) (all_code_of units)
+    ∙ selected-function-lookup (functions_of units) index id function selected earlier value
+
+pub collect_functions-returns-clause-source_selection {𝓁} :
+    collect_functions-returns-clause-source_selection-goal {𝓁}
+collect_functions-returns-clause-source_selection known limits index id function selected earlier value =
+  let ids : known.loop-unit.ids ≡ function_ids known.args.units.now =
+    grind (known.loop-unit.invariant.0, known.next.ensures.value, known.in-None-next.is,
+      append-nil) in
+  let functions : known.loop-unit.functions ≡ function_values known.args.units.now =
+    grind (known.loop-unit.invariant.1, known.next.ensures.value, known.in-None-next.is,
+      append-nil) in
+  collected-function-is-in-source-program limits known.args.units.now index id function
+    (rw (← ids) selected) (rw (← ids) earlier) (rw (← functions) value)
+
+pub definitions-from-units :
+    (units : List Crate) (chosen : List ℕ)
+    (names : List (Option (RefValue (List ℕ)))) (definitions : List FunctionDef)
+    → ChosenFirst (function_ids units) chosen
+    → definitions_for (function_ids units) (function_values units) chosen names
+        ≡ some definitions
+    → DefinitionsFromUnits units definitions
+definitions-from-units units chosen names definitions first selected
+    limits position definition found =
+  let origin = definitions-for-index (function_ids units) (function_values units)
+    chosen names definitions selected position definition found in
+  (origin.1,
+    collected-function-is-in-source-program limits units origin.0 definition.id origin.1
+      origin.3
+      (chosen-first-index (function_ids units) chosen first position origin.0 definition.id
+        origin.2 origin.3)
+      origin.4,
+    origin.6)
+
+pub frontend-and-wasm-callee-selected-at-ordered-index :
+    (limits : CompilationConfig) (units : List Crate) (definitions : List FunctionDef)
+    (entries : List (FunctionDef × List ℕ)) (bodies : List (List ℕ)) (codes : List Code)
+    (index : ℕ) (definition : FunctionDef)
+    → DefinitionsFromUnits units definitions
+    → EmittedBodyOrder entries definitions bodies
+    → bodies-decode bodies codes
+    → get_elem? definitions index ≡ some definition
+    → (original : Function) × (body : List ℕ) × (code : Code)
+        × ((program_of limits (map code_of units)).functions definition.id
+            ≡ some (function_of original))
+        × (definition.function.now ≡ trimmed_function original)
+        × (decode-code body ≡ accepted code)
+        × (function-type-at index (function-types (parameter-counts definitions))
+            ≡ found-function-type
+                (function-type (replicate (length original.parameters) i32-ty) i32-result))
+        × (function-at index (declared-from zero codes)
+            ≡ found-function
+                (function-declaration index (code-locals code) (code-instructions code)))
+        × (get_elem? entries index ≡ some (definition, body))
+        × (get_elem? bodies index ≡ some body)
+        × (get_elem? codes index ≡ some code)
+frontend-and-wasm-callee-selected-at-ordered-index limits units definitions entries bodies codes
+    index definition from-units order decodes found =
+  let origin = from-units limits index definition found in
+  let body = emitted-body-order-definition-index entries definitions bodies order
+    index definition found in
+  let code = bodies-decode-select-code bodies codes index body.0 decodes body.1.1 in
+  let shape = code-components code.0 in
+  let code-found : get_elem? codes index
+      ≡ some (function-code (code-locals code.0) (code-instructions code.0)) =
+    grind_qf only (code.1.0, shape) in
+  let selected = written-module-indexed-decoded-function (parameter-counts definitions)
+    bodies codes index (length definition.function.now.parameters) body.0
+    (code-locals code.0) (code-instructions code.0)
+    (parameter-counts-at-index definitions index definition found) body.1.1 code-found decodes in
+  (origin.0, body.0, code.0, origin.1, origin.2, code.1.1.1,
+    grind_qf only (origin.2, selected.1), selected.2, body.1.0, body.1.1, code.1.0)
+
+pub compiled-frontend-and-wasm-callee-selected-at-index :
+    (limits : CompilationConfig) (units : List Crate) (bytes : List ℕ)
+    (compiled : CompiledFromUnits units bytes) (index : ℕ) (definition : FunctionDef)
+    → get_elem? compiled.2 index ≡ some definition
+    → (original : Function) × (body : List ℕ) × (code : Code)
+        × ((program_of limits (map code_of units)).functions definition.id
+            ≡ some (function_of original))
+        × (definition.function.now ≡ trimmed_function original)
+        × (decode-code body ≡ accepted code)
+        × (function-type-at index (function-types (parameter-counts compiled.2))
+            ≡ found-function-type
+                (function-type (replicate (length original.parameters) i32-ty) i32-result))
+        × (function-at index (declared-from zero compiled.11.0)
+            ≡ found-function
+                (function-declaration index (code-locals code) (code-instructions code)))
+        × (get_elem? compiled.10.0 index ≡ some (definition, body))
+        × (get_elem? compiled.6 index ≡ some body)
+        × (get_elem? compiled.11.0 index ≡ some code)
+        × (decode-module bytes
+            ≡ accepted (written-module (parameter-counts compiled.2) (export-names compiled.2)
+                compiled.11.0))
+        × (length (code-locals code) ≡ length definition.function.now.variables)
+compiled-frontend-and-wasm-callee-selected-at-index limits units bytes compiled index definition found =
+  let selected = frontend-and-wasm-callee-selected-at-ordered-index limits units
+    compiled.2 compiled.10.0 compiled.6 compiled.11.0 index definition
+    compiled.5 compiled.10.1 compiled.11.1 found in
+  (selected.0, selected.1, selected.2, selected.3, selected.4, selected.5, selected.6,
+    selected.7, selected.8, selected.9, selected.10, compiled.11.2,
+    selected-code-local-count compiled.2 compiled.11.0 index definition selected.2
+      compiled.11.3 found selected.10)
+
+pub compiled-frontend-call-signatures :
+    (units : List Crate) (bytes : List ℕ) (compiled : CompiledFromUnits units bytes)
+    → function-call-signatures (function-types (parameter-counts compiled.2))
+        (declared-from zero compiled.11.0)
+        ≡ accepted (i32-call-signatures (parameter-counts compiled.2))
+compiled-frontend-call-signatures units bytes compiled =
+  declared-function-signatures (parameter-counts compiled.2) compiled.11.0
+    (omega (parameter-counts-length compiled.2,
+      same-length compiled.6 compiled.11.0 compiled.11.1, compiled.7))
+
+pub compiled-frontend-call-structured-types :
+    (units : List Crate) (bytes : List ℕ) (compiled : CompiledFromUnits units bytes)
+    (callee : MirFunctionRef) (operands : List MirOperand) (local : ℕ) (before after : List ℕ)
+    (emitted : EmitsCall compiled.2 callee operands local before after)
+    (locals : TypeStack) (result : ResultType) (labels : List LabelKind)
+    (terminal : Bool) (rest end : ControlSequence)
+    → ArgumentsLocalTypes locals (map operand_of operands)
+    → type-at local locals ≡ has-type i32-ty
+    → StructuredTyping locals (i32-call-signatures (parameter-counts compiled.2))
+        result labels terminal rest end
+    → StructuredTyping locals (i32-call-signatures (parameter-counts compiled.2))
+        result labels terminal
+        (append-sequence emitted.8.1
+          (sequence-cons (call-function emitted.0)
+            (sequence-cons (basic (local-set local)) rest))) end
+compiled-frontend-call-structured-types units bytes compiled callee operands local before after emitted
+    locals result labels terminal rest end arguments destination tail =
+  let selected = i32-call-signatures-at (parameter-counts compiled.2) emitted.0
+      (length emitted.1.function.now.parameters)
+      (parameter-counts-at-index compiled.2 emitted.0 emitted.1 emitted.4) in
+  emitted-call-structured-types compiled.2 callee operands local before after emitted
+    locals (i32-call-signatures (parameter-counts compiled.2)) result labels terminal rest end
+    arguments destination (rw (← emitted.6) at selected) tail
+
+pub compiled-frontend-callee-local-capacity :
+    (limits : CompilationConfig) (units : List Crate) (bytes : List ℕ)
+    (compiled : CompiledFromUnits units bytes) (index : ℕ) (definition : FunctionDef)
+    (arguments : List Value)
+    → get_elem? compiled.2 index ≡ some definition
+    → values-match-types (replicate (length definition.function.now.parameters) i32-ty)
+        arguments ≡ true
+    → (code : Code)
+        × (get_elem? compiled.11.0 index ≡ some code)
+        × (function-at index (declared-from zero compiled.11.0)
+            ≡ found-function
+                (function-declaration index (code-locals code) (code-instructions code)))
+        × (length (arguments ++ default-locals (code-locals code))
+            ≡ length definition.function.now.parameters + length definition.function.now.variables)
+compiled-frontend-callee-local-capacity limits units bytes compiled index definition arguments
+    found matched =
+  let selected = compiled-frontend-and-wasm-callee-selected-at-index
+      limits units bytes compiled index definition found in
+  let parameters = values-match-types-length
+      (replicate (length definition.function.now.parameters) i32-ty) arguments matched in
+  (selected.2, selected.10, selected.7,
+    grind only (parameters, selected.12, default-locals-length (code-locals selected.2), lengths))
+
+pub compiled-frontend-callee-frame-entry :
+    (limits : CompilationConfig) (units : List Crate) (bytes : List ℕ)
+    (compiled : CompiledFromUnits units bytes) (index : ℕ) (definition : FunctionDef)
+    (callee : Callee) (values : List SourceValue) (arguments : List Value) (result : Concrete)
+    (rest : ControlSequence) (frames : List ControlFrame) (caller-locals stack remaining : List Value)
+    (caller-result : ResultType) (callers : List CallFrame)
+    → get_elem? compiled.2 index ≡ some definition
+    → callee.id ≡ definition.id
+    → ParameterValuesRelated values arguments
+    → extract-call-arguments
+        (reverse-types-into (replicate (length definition.function.now.parameters) i32-ty) [])
+        stack [] ≡ arguments-found arguments remaining
+    → values-match-types (replicate (length definition.function.now.parameters) i32-ty)
+        arguments ≡ true
+    → (original : Function) × (code : Code)
+        × (decode-module bytes
+            ≡ accepted (written-module (parameter-counts compiled.2) (export-names compiled.2)
+                compiled.11.0))
+        × (enter (program_of limits (map code_of units)) (invoke callee values result)
+            ≡ node (op (inl (reserve for_frame))
+                λ _. reserving (builds_tables (function_of original)) for_tables
+                  (source-function-after-frame
+                    (program_of limits (map code_of units)).declarations (function_of original)
+                    callee.generic_args values result)))
+        × (execution-step
+            (written-module (parameter-counts compiled.2) (export-names compiled.2) compiled.11.0)
+            (execution-state
+              (control-state (sequence-cons (call-function index) rest) frames caller-locals stack)
+              caller-result callers)
+            ≡ execution-advanced
+                (execution-state
+                  (control-state (code-instructions code) []
+                    (arguments ++ default-locals (code-locals code)) []) i32-result
+                  (caller-frame (control-state rest frames caller-locals remaining) caller-result
+                    ∷ callers)))
+        × LocalsRelated (λ local. get_elem? values local)
+            (arguments ++ default-locals (code-locals code))
+        × (length (arguments ++ default-locals (code-locals code))
+            ≡ length definition.function.now.parameters + length definition.function.now.variables)
+compiled-frontend-callee-frame-entry limits units bytes compiled index definition callee values
+    arguments result rest frames caller-locals stack remaining caller-result callers
+    found callee-id related extracted matched =
+  let selected = compiled-frontend-and-wasm-callee-selected-at-index
+      limits units bytes compiled index definition found in
+  let source-found :
+      (program_of limits (map code_of units)).functions callee.id
+        ≡ some (function_of selected.0) =
+    rw callee-id selected.3 in
+  let target-type :
+      function-type-at index (function-types (parameter-counts compiled.2))
+        ≡ found-function-type
+            (function-type (replicate (length definition.function.now.parameters) i32-ty)
+              i32-result) =
+    grind only (selected.4, selected.6) in
+  let entered = execution-step-enters-i32-function
+      (function-types (parameter-counts compiled.2)) (declared-from zero compiled.11.0)
+      (exports-from zero (export-names compiled.2)) index index
+      (replicate (length definition.function.now.parameters) i32-ty) (code-locals selected.2)
+      (code-instructions selected.2) rest frames caller-locals stack arguments remaining
+      caller-result callers selected.7 target-type extracted matched in
+  let parameters = values-match-types-length
+      (replicate (length definition.function.now.parameters) i32-ty) arguments matched in
+  (selected.0, selected.2, selected.11,
+    source-function-enter-reserves-frame (program_of limits (map code_of units))
+      callee values result (function_of selected.0) source-found,
+    entered,
+    initial-parameters-with-locals-related values arguments
+      (default-locals (code-locals selected.2)) related,
+    grind only (parameters, selected.12, default-locals-length (code-locals selected.2), lengths))
+
+pub compiled-frontend-call-arguments-enter :
+    (limits : CompilationConfig) (units : List Crate) (bytes : List ℕ)
+    (compiled : CompiledFromUnits units bytes)
+    (callee : MirFunctionRef) (operands : List MirOperand) (local : ℕ)
+    (before after : List ℕ)
+    (emitted : EmitsCall compiled.2 callee operands local before after)
+    (context : Context) (source : Locals) (values : List SourceValue) (result : Concrete)
+    (rest : ControlSequence) (frames : List ControlFrame) (caller-locals stack : List Value)
+    (caller-result : ResultType) (callers : List CallFrame)
+    → LocalsRelated source caller-locals
+    → traverse (read context source) (map operand_of operands) ≡ some values
+    → (original : Function) × (code : Code) × (words : List (Word w32)) × (fragment : List ℕ)
+        × (decode-module bytes
+            ≡ accepted (written-module (parameter-counts compiled.2) (export-names compiled.2)
+                compiled.11.0))
+        × ((program_of limits (map code_of units)).functions emitted.1.id
+            ≡ some (function_of original))
+        × (after ≡ before ++ fragment)
+        × EncodedSequence fragment
+            (append-sequence emitted.8.1
+              (sequence-cons (call-function emitted.0)
+                (sequence-cons (basic (local-set local)) sequence-end)))
+        × ParameterValuesRelated values (map i32-val words)
+        × (run-execution-steps (suc (length operands))
+            (written-module (parameter-counts compiled.2) (export-names compiled.2) compiled.11.0)
+            (execution-state
+              (control-state
+                (append-sequence emitted.8.1
+                  (sequence-cons (call-function emitted.0)
+                    (sequence-cons (basic (local-set local)) rest)))
+                frames caller-locals stack) caller-result callers)
+            ≡ execution-advanced
+                (execution-state
+                  (control-state (code-instructions code) []
+                    (map i32-val words ++ default-locals (code-locals code)) []) i32-result
+                  (caller-frame
+                    (control-state (sequence-cons (basic (local-set local)) rest)
+                      frames caller-locals stack) caller-result ∷ callers)))
+        × LocalsRelated (λ index. get_elem? values index)
+            (map i32-val words ++ default-locals (code-locals code))
+        × (length (map i32-val words ++ default-locals (code-locals code))
+            ≡ length emitted.1.function.now.parameters + length emitted.1.function.now.variables)
+        × (read_callee context source (function_ref_of callee)
+            ≡ some (record { id = emitted.1.id; generic_args = [] }))
+        × (enter (program_of limits (map code_of units))
+            (invoke (record { id = emitted.1.id; generic_args = [] }) values result)
+            ≡ node (op (inl (reserve for_frame))
+                λ _. reserving (builds_tables (function_of original)) for_tables
+                  (source-function-after-frame
+                    (program_of limits (map code_of units)).declarations (function_of original)
+                    [] values result)))
+compiled-frontend-call-arguments-enter limits units bytes compiled callee operands local before after
+    emitted context source values result rest frames caller-locals stack caller-result callers
+    related reads =
+  let selected = compiled-frontend-and-wasm-callee-selected-at-index
+      limits units bytes compiled emitted.0 emitted.1 emitted.4 in
+  let target-type :
+      function-type-at emitted.0 (function-types (parameter-counts compiled.2))
+        ≡ found-function-type
+            (function-type (replicate (length (map operand_of operands)) i32-ty) i32-result) =
+    grind only (selected.4, selected.6, emitted.6, lengths) in
+  let entered = lowered-arguments-enter-i32-function
+      context source caller-locals (map operand_of operands) before emitted.7 emitted.8 values
+      (function-types (parameter-counts compiled.2)) (declared-from zero compiled.11.0)
+      (exports-from zero (export-names compiled.2)) emitted.0 emitted.0 (code-locals selected.2)
+      (code-instructions selected.2) (sequence-cons (basic (local-set local)) rest)
+      frames stack caller-result callers related reads selected.7 target-type in
+  let encoded = emitted-call-encoded compiled.2 callee operands local before after emitted in
+  (selected.0, selected.2, entered.0, encoded.0, selected.11, selected.3, encoded.1, encoded.2,
+    entered.1, grind only (entered.2, lengths), entered.3,
+    grind only (entered.4, emitted.6, selected.12,
+      default-locals-length (code-locals selected.2), lengths),
+    rw emitted.5 refl,
+    source-function-enter-reserves-frame (program_of limits (map code_of units))
+      (record { id = emitted.1.id; generic_args = [] }) values result
+      (function_of selected.0) selected.3)
+
+pub compile-loop-export-init {𝓁} : compile-loop-export-init-goal {𝓁}
+compile-loop-export-init known =
+  (rw known.new-chosen.ensures.value chosen-empty,
+    grind (known.new-chosen.ensures.value, known.new-names.ensures.value))
+
+pub compile-loop-export-preserved {𝓁} : compile-loop-export-preserved-goal {𝓁}
+compile-loop-export-preserved known =
+  let selected = known.position-index.ensures.selected
+    known.in-Some-position.field-0 known.in-Some-position.is in
+  (rw known.push.ensures.value
+    (chosen-snoc known.loop-export.chosen
+      known.in-Some-position.field-0 known.child-id.result known.loop-export.invariant.0
+      (grind_qf only (known.deref.ensures.value, selected.0))
+      (λ earlier below found. selected.1 earlier below
+        (grind_qf only (known.deref.ensures.value, found)))),
+    grind (known.loop-export.invariant.1, known.push.ensures.value,
+      known.push-2.ensures.value, lengths))
+
+pub compile-loop-callee-preserved {𝓁} : compile-loop-callee-preserved-goal {𝓁}
+compile-loop-callee-preserved known =
+  elim known.after-match-position-2.branch [
+    | inl way ↦
+      let selected = known.position.ensures.selected
+        way.in-Some-position-2.field-0 way.in-Some-position-2.is in
+      (rw (way.chosen-is, way.push-then-not-contains.ensures.value)
+        (chosen-snoc known.loop-callee.chosen
+          way.in-Some-position-2.field-0 known.in-Some-next.field-0 known.loop-callee.invariant.0
+          (grind_qf only (known.deref-5.ensures.value, selected.0))
+          (λ earlier below found. selected.1 earlier below
+            (grind_qf only (known.deref-5.ensures.value, found)))),
+        grind (known.loop-callee.invariant.1, way.chosen-is, way.names-is,
+          way.push-then-not-contains.ensures.value, way.push-then-not-contains-2.ensures.value,
+          lengths))
+    | inr way ↦ (rw way.chosen-is known.loop-callee.invariant.0,
+        grind (way.chosen-is, way.names-is, known.loop-callee.invariant.1))
+  ]
+
+pub compile-returns-clause-from_units {𝓁} : compile-returns-clause-from_units-goal {𝓁}
+compile-returns-clause-from_units known bytes success =
+  let first : ChosenFirst (function_ids known.args.units.now) known.loop-next.chosen =
+    rw (← known.collect_functions-ids.ensures.ids) known.loop-next.invariant.0 in
+  let built : definitions_for (function_ids known.args.units.now)
+      (function_values known.args.units.now) known.loop-next.chosen known.loop-next.names
+      ≡ some known.loop-index-3.definitions =
+    grind (auto, known.loop-index-3.invariant, known.next-5.ensures.value,
+      known.in-None-next-5.is, known.collect_functions-ids.ensures.ids,
+      known.collect_functions-ids.ensures.functions, lengths, append-nil,
+      selected-values-length) in
+  elim known.match-compile_module.branch [
+    | inl way ↦
+      let compiled-success : known.compile_module.result ≡ Ok bytes =
+        grind_qf only (way.in-Ok.is, way.value-is, success) in
+      let compiled = known.compile_module.ensures.general bytes compiled-success in
+      (known.loop-next.chosen, known.loop-next.names, known.loop-index-3.definitions,
+        first, built,
+        definitions-from-units known.args.units.now known.loop-next.chosen known.loop-next.names
+          known.loop-index-3.definitions first built,
+        compiled.0,
+        grind_qf only (compiled.1, known.as_slice-2.ensures.value),
+        grind_qf only (compiled.2, known.as_slice-2.ensures.value),
+        λ codes decode. grind_qf only (compiled.3 codes decode, known.as_slice-2.ensures.value),
+        rw (← known.as_slice-2.ensures.value) compiled.4,
+        rw (← known.as_slice-2.ensures.value) compiled.5,
+        rw (← known.as_slice-2.ensures.value) compiled.6,
+        rw (← known.as_slice-2.ensures.value) compiled.7)
+    | inr way ↦ absurd (grind_qf only (success, way.value-is))
+  ]
+
+pub ruleset default_tactic =
+  (auto, append-nil, append_assoc, map-append, option-map-map, selected-values-length,
+    definitions-from-units, lengths)

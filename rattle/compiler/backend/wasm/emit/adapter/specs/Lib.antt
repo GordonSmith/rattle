@@ -1,1 +1,119 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.codegen.specs.Crate use Crate
+from Rattle.codegen.specs.Internal.Index use functions_of
+from Rattle.codegen.specs.Program use code_of, program_of
+from Rattle.mir.specs.Items use function_of
+from Rattle.mir.specs.Types.Items.ItemFunction use Function
+from Rattle.mir.types use ty-IntTy as IntTy_, ty-Ty as Ty_
+from RattleOwnership.References use RefValue
+from RattleLanguage.Limits use CompilationConfig
+from Rattle.wasm.types use FunctionDef
+from Rattle.wasm.specs.Definitions use
+  EmittedBodyOrder, export-names, parameter-counts, code-local-counts, definition-variable-counts
+from Rattle.wasm.specs.LocalPrefix use DefinitionsWriteBelow, DefinitionsStart
+from WasmModel.Decode use Code, decode-module
+from WasmModel.Machine use accepted
+from WasmModel.Writer use bodies-decode, written-module
+from backend.ModuleBytes use module-bytes
+from native.List use get_elem?, length
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, map as option_map, none, some
+from std.Path use ◌≡◌
+from std.Logic use ◌≢◌
+
 pub mod Allows
+
+abbrev pub function_ids : List Crate → List ℕ
+function_ids units = map (λ named. named.id) (functions_of units)
+
+abbrev pub function_values : List Crate → List Function
+function_values units = map (λ named. named.item) (functions_of units)
+
+abbrev pub scalar_prefix : List Ty_ → List Ty_
+scalar_prefix [] = []
+scalar_prefix (Ty_.Int IntTy_.I32 ∷ rest) = Ty_.Int IntTy_.I32 ∷ scalar_prefix rest
+scalar_prefix (Ty_.Int IntTy_.U32 ∷ rest) = Ty_.Int IntTy_.U32 ∷ scalar_prefix rest
+scalar_prefix (Ty_.Bool ∷ rest) = Ty_.Bool ∷ scalar_prefix rest
+scalar_prefix (_ ∷ _) = []
+
+abbrev pub trimmed_function : Function → Function
+trimmed_function function = record function {
+  variables = scalar_prefix function.variables;
+}
+
+abbrev pub selected_values : {A : Type 0}
+    → (Function → A) → List Function → List ℕ → Option (List A)
+selected_values _ _ [] = some []
+selected_values pick functions (index ∷ rest) =
+  elim (get_elem? functions index) [
+    | none ↦ none
+    | some function ↦ option_map (λ tail. pick function ∷ tail)
+        (selected_values pick functions rest)
+  ]
+
+abbrev pub variable_prefix : Function → List Ty_
+variable_prefix function = scalar_prefix function.variables
+
+abbrev pub definitions_for :
+    List ℕ → List Function → List ℕ → List (Option (RefValue (List ℕ)))
+    → Option (List FunctionDef)
+definitions_for _ _ [] [] = some []
+definitions_for _ _ [] (_ ∷ _) = none
+definitions_for _ _ (_ ∷ _) [] = none
+definitions_for ids functions (index ∷ rest) (name ∷ names) =
+  elim (get_elem? ids index) [
+    | none ↦ none
+    | some id ↦ elim (get_elem? functions index) [
+      | none ↦ none
+      | some function ↦ option_map (λ tail.
+          record {
+            id = id;
+            export_name = name;
+            function = record { now = trimmed_function function };
+          } ∷ tail) (definitions_for ids functions rest names)
+    ]
+  ]
+
+pub data ChosenFirst (ids : List ℕ) : List ℕ → Type 0 where
+  chosen-empty : ChosenFirst ids []
+  chosen-snoc : (chosen : List ℕ) (index id : ℕ)
+      → ChosenFirst ids chosen
+      → get_elem? ids index ≡ some id
+      → ((earlier : ℕ) → earlier < index → get_elem? ids earlier ≢ some id)
+      → ChosenFirst ids (chosen ++ [ index ])
+
+abbrev pub DefinitionsFromUnits : List Crate → List FunctionDef → Type 0
+DefinitionsFromUnits units definitions =
+  (limits : CompilationConfig) (position : ℕ) (definition : FunctionDef)
+    → get_elem? definitions position ≡ some definition
+    → (original : Function)
+        × ((program_of limits (map code_of units)).functions definition.id
+            ≡ some (function_of original))
+        × (definition.function.now ≡ trimmed_function original)
+
+abbrev pub CompiledFromUnits : List Crate → List ℕ → Type 0
+CompiledFromUnits units bytes =
+  (chosen : List ℕ) × (names : List (Option (RefValue (List ℕ))))
+    × (definitions : List FunctionDef)
+    × ChosenFirst (function_ids units) chosen
+    × (definitions_for (function_ids units) (function_values units) chosen names
+        ≡ some definitions)
+    × DefinitionsFromUnits units definitions
+    × (bodies : List (List ℕ))
+    × (length bodies ≡ length definitions)
+    × (bytes ≡ module-bytes (length definitions) (parameter-counts definitions)
+        (export-names definitions) bodies)
+    × ((codes : List Code) → bodies-decode bodies codes
+        → decode-module bytes
+            ≡ accepted (written-module (parameter-counts definitions)
+                (export-names definitions) codes))
+    × ((entries : List (FunctionDef × List ℕ))
+        × EmittedBodyOrder entries definitions bodies)
+    × ((codes : List Code)
+        × bodies-decode bodies codes
+        × (decode-module bytes
+            ≡ accepted (written-module (parameter-counts definitions)
+                (export-names definitions) codes))
+        × (code-local-counts codes ≡ definition-variable-counts definitions))
+    × DefinitionsWriteBelow definitions
+    × DefinitionsStart definitions

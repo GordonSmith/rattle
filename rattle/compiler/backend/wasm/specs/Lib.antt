@@ -2,3 +2,9 @@ pub mod Definitions
 pub mod Allows
 pub mod CopyBody
 pub mod DirectCallBytes
+pub mod LocalPrefix
+pub mod Representation
+pub mod Calls
+pub mod Lowering
+pub mod Assignments
+pub mod ControlLowering

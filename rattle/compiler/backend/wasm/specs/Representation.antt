@@ -1,40 +1,49 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 
--- The scalar and local-state relation used by the first source/model simulation steps.
+-- Public scalar and local-state correspondence for source/model simulation.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌
-from RattleDenotation.Context use Context, gives, has_type
+from RattleDenotation.Context use Context, gives, has_type, have_types
 from RattleDenotation.Denotation use
-    Flow, finish_with, normally, or_fault, returning, run_action, run_rvalue, run_statement, write
+    Flow, exiting, finish_with, normally, or_fault, returning, run_action, run_rvalue,
+    run_statement, write
 from RattleDenotation.Expressions use Locals, evaluate, gives_in, read, read_as, update
 from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
 from RattleIntegers.Proofs.Modulo use modulo-add, modulo-sub, modulo-mul
-from RattleLanguage.Operators use binary_mode, binary_value, wrap
-from RattleLanguage.Proofs.Value use to_bits-from_bits, to_bits-lt
+from RattleLanguage.Operators use binary_mode, binary_value, is_shift, wrap
+from RattleLanguage.Options use bind, only_if
+from RattleLanguage.Proofs.Options use bind_found, only_if_found
+from RattleLanguage.Proofs.Value use
+    eqb_IntTy_refl, fits-from_bits, from_bits-to_bits, to_bits-from_bits, to_bits-lt
 from RattleLanguage.Syntax use
-    Ty, add, assign, binary, copy, i32, int as int_ty, mul, return, sub, u32, wrapping
-from RattleLanguage.Value use Value as SourceValue, bool, int, to_bits
+    IntTy, Ty, add, assign, binary, constant, copy, exit, i32, int as int_ty, mul, operand, return, sub, u32,
+    wrapping
+from RattleLanguage.Value use Value as SourceValue, bool, fits, from_bits, int, to_bits, width
 from RattleTrees.Tree use pure
 from RattleTrees.Proofs.Tree use pure-bind
 from WasmModel.Control use
-    ControlFrame, ControlSequence, basic, control-finished, control-next, control-returned,
-    control-state, control-step, lift-control-step, return-control, sequence-cons, sequence-end
+    ControlFrame, ControlSequence, apply-control-branch, basic, branch, control-finished,
+    control-next, control-returned, control-state, control-step, lift-control-step,
+    resolve-control-branch, return-control, sequence-cons, sequence-end
 from WasmModel.Machine use
     Instruction, LocalWrite, Stack, Value, eval-state-step, eval-step, i32-binary, i32-val,
     lift-step, local-get, local-read-step, local-set, local-value, local-write-failed,
-    local-write-step, locals-updated, read-local, rebuild-local, result-i32, state-stepped,
-    write-local
+    local-write-step, locals-updated, push-i32, push-i32-evaluates, read-local, rebuild-local,
+    result-i32, state-stepped, write-local
 from WasmModel.Scalar use
     Word, add as wasm-add, add-op, bool-to-i32, eval-binary, mul as wasm-mul, mul-op,
     normalize, sub as wasm-sub, sub-op, w32
 from native.Bits use two-pow-pos
+from native.Bridge use le_prop
 from native.Bool use eqb
-from native.List use get_elem?, length, replicate
+from native.List use get_elem?, length, length-append, lengths, replicate
+from native.Nat use mod-eq_of_lt
 from std.Bool use Bool, false, true
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 from std.Logic use ◌≢◌
+from std.HLevel use Σ_prop_path
 
 pub data ValueRelated : SourceValue → Value → Type 0 where
   signed-i32 : (number : ℤ) (word : Word w32)
@@ -44,12 +53,78 @@ pub data ValueRelated : SourceValue → Value → Type 0 where
   boolean : (value : Bool)
       → ValueRelated (bool value) (i32-val (bool-to-i32 value))
 
+abbrev pub integer32 : Bool → IntTy
+integer32 true = i32
+integer32 false = u32
+
+pub integer32-width : (signed : Bool) → width (integer32 signed) ≡ 32
+integer32-width false = refl
+integer32-width true = refl
+
+pub integer32-related-bits : (signed : Bool) (number : ℤ) (word : Word w32)
+    → ValueRelated (int (integer32 signed) number) (i32-val word)
+    → to_bits (integer32 signed) number ≡ word.0
+integer32-related-bits true number word (signed-i32 _ _ same) = same
+integer32-related-bits false number word (unsigned-i32 _ _ same) = same
+
+pub integer32-value-related : (signed : Bool) (number : ℤ) (word : Word w32)
+    → to_bits (integer32 signed) number ≡ word.0
+    → ValueRelated (int (integer32 signed) number) (i32-val word)
+integer32-value-related true number word bits = signed-i32 number word bits
+integer32-value-related false number word bits = unsigned-i32 number word bits
+
+pub integer32-as-signed-related : (signed : Bool) (number : ℤ) (word : Word w32)
+    → ValueRelated (int (integer32 signed) number) (i32-val word)
+    → ValueRelated (int i32 number) (i32-val word)
+integer32-as-signed-related true number word related = related
+integer32-as-signed-related false number word (unsigned-i32 _ _ same) =
+    signed-i32 number word same
+
+pub signed-wrapped-as-integer32-related : (signed : Bool) (number : ℤ) (word : Word w32)
+    → ValueRelated (int i32 (wrap i32 number)) (i32-val word)
+    → ValueRelated (int (integer32 signed) (wrap (integer32 signed) number)) (i32-val word)
+signed-wrapped-as-integer32-related true number word related = related
+signed-wrapped-as-integer32-related false number word (signed-i32 _ _ same) =
+    unsigned-i32 (wrap u32 number) word
+      (to_bits-from_bits u32 (to_bits u32 number) (to_bits-lt u32 number)
+        ∙ sym (to_bits-from_bits i32 (to_bits i32 number) (to_bits-lt i32 number)) ∙ same)
+
+pub wrap-integer32-related : (signed : Bool) (number : ℤ) (word : Word w32)
+    → ValueRelated (int i32 number) (i32-val word)
+    → ValueRelated (int (integer32 signed) (wrap (integer32 signed) number)) (i32-val word)
+wrap-integer32-related signed number word (signed-i32 _ _ same) =
+    signed-wrapped-as-integer32-related signed number word
+      (signed-i32 (wrap i32 number) word
+        (to_bits-from_bits i32 (to_bits i32 number) (to_bits-lt i32 number) ∙ same))
+
+pub integer32-from-bits-related : (signed : Bool) (bits : ℕ)
+    → bits < 2 ^ 32
+    → ValueRelated (int (integer32 signed) (from_bits (integer32 signed) bits))
+        (i32-val (normalize w32 bits))
+unfolding normalize
+integer32-from-bits-related true bits bound =
+    signed-i32 _ _ (to_bits-from_bits i32 bits bound ∙ sym (mod-eq_of_lt bound))
+integer32-from-bits-related false bits bound =
+    unsigned-i32 _ _ (to_bits-from_bits u32 bits bound ∙ sym (mod-eq_of_lt bound))
+
+pub canonical-integer32-related : (signed : Bool) (word : Word w32)
+    → ValueRelated (int (integer32 signed) (from_bits (integer32 signed) word.0)) (i32-val word)
+canonical-integer32-related true word =
+    signed-i32 _ word (to_bits-from_bits i32 word.0 word.1)
+canonical-integer32-related false word =
+    unsigned-i32 _ word (to_bits-from_bits u32 word.0 word.1)
+
 -- Unassigned source locals impose no value requirement: Wasm initializes its locals to zero.
 abbrev pub LocalsRelated : Locals → List Value → Type 0
 LocalsRelated source target = (index : ℕ) (value : SourceValue)
     → source index ≡ some value
     → (encoded : Value) × (read-local index target ≡ local-value encoded)
         × ValueRelated value encoded
+
+abbrev pub LocalsTyped : Context → List Ty → Locals → Type 0
+LocalsTyped context types source = (index : ℕ) (value : SourceValue)
+    → source index ≡ some value
+    → (ty : Ty) × (get_elem? types index ≡ some ty) × (has_type context value ty ≡ true)
 
 abbrev pub two-parameter-source-locals : SourceValue → SourceValue → Locals
 two-parameter-source-locals left right index = get_elem? [ left, right ] index
@@ -60,6 +135,136 @@ ParameterValuesRelated source target = (index : ℕ) (value : SourceValue)
     → (encoded : Value) × get_elem? target index ≡ some encoded
         × ValueRelated value encoded
 
+pub related-i32-word : (value : SourceValue) (encoded : Value)
+    → ValueRelated value encoded
+    → (word : Word w32) × (encoded ≡ i32-val word)
+related-i32-word _ _ (signed-i32 number word same) = (word, refl)
+related-i32-word _ _ (unsigned-i32 number word same) = (word, refl)
+related-i32-word _ _ (boolean value) = (bool-to-i32 value, refl)
+
+pub value-related-functional : (value : SourceValue) (left right : Value)
+    → ValueRelated value left → ValueRelated value right → left ≡ right
+value-related-functional _ _ _ (signed-i32 number left left-bits) (signed-i32 _ right right-bits) =
+    ap i32-val (Σ_prop_path (λ _. le_prop) (sym left-bits ∙ right-bits))
+value-related-functional _ _ _ (unsigned-i32 number left left-bits) (unsigned-i32 _ right right-bits) =
+    ap i32-val (Σ_prop_path (λ _. le_prop) (sym left-bits ∙ right-bits))
+value-related-functional _ _ _ (boolean value) (boolean _) = refl
+
+pub parameter-values-cons :
+    (value : SourceValue) (encoded : Value) (source : List SourceValue) (target : List Value)
+    → ValueRelated value encoded → ParameterValuesRelated source target
+    → ParameterValuesRelated (value ∷ source) (encoded ∷ target)
+parameter-values-cons value encoded source target represents related zero query found =
+    let same : query ≡ value = grind only found in
+    (encoded, refl, rw same represents)
+parameter-values-cons value encoded source target represents related (suc index) query found =
+    related index query found
+
+pub related-boolean-is-canonical : (value : Bool) (encoded : Value)
+    → ValueRelated (bool value) encoded
+    → encoded ≡ i32-val (bool-to-i32 value)
+related-boolean-is-canonical value encoded (boolean _) = refl
+
+pub boolean-has-type : (context : Context) (value : Bool)
+    → has_type context (bool value) RattleLanguage.Syntax.bool ≡ true
+boolean-has-type context value = refl
+
+pub integer-has-type : (context : Context) (ty : IntTy) (value : ℤ)
+    → fits ty value ≡ true
+    → has_type context (int ty value) (int_ty ty) ≡ true
+integer-has-type context ty value bounded = rw (eqb_IntTy_refl ty, bounded) refl
+
+pub wrapped-integer-has-type : (context : Context) (ty : IntTy) (value : ℤ)
+    → has_type context (int ty (wrap ty value)) (int_ty ty) ≡ true
+wrapped-integer-has-type context ty value =
+    integer-has-type context ty (wrap ty value)
+      (fits-from_bits ty (to_bits ty value) (to_bits-lt ty value))
+
+pub integer32-from-bits-has-type : (context : Context) (signed : Bool) (bits : ℕ)
+    → bits < 2 ^ 32
+    → has_type context (int (integer32 signed) (from_bits (integer32 signed) bits))
+        (int_ty (integer32 signed)) ≡ true
+integer32-from-bits-has-type context true bits bound =
+    integer-has-type context i32 (from_bits i32 bits) (fits-from_bits i32 bits bound)
+integer32-from-bits-has-type context false bits bound =
+    integer-has-type context u32 (from_bits u32 bits) (fits-from_bits u32 bits bound)
+
+pub related-typed-integer32-is-canonical :
+    (context : Context) (signed : Bool) (number : ℤ) (word : Word w32)
+    → ValueRelated (int (integer32 signed) number) (i32-val word)
+    → has_type context (int (integer32 signed) number) (int_ty (integer32 signed)) ≡ true
+    → number ≡ from_bits (integer32 signed) word.0
+related-typed-integer32-is-canonical context signed number word related typed =
+    let bounded : fits (integer32 signed) number ≡ true =
+      grind only (typed, eqb_IntTy_refl (integer32 signed)) in
+    let same = integer32-related-bits signed number word related in
+    sym (rw same at (from_bits-to_bits (integer32 signed) number bounded))
+
+pub related-typed-i32-is-integer : (context : Context) (value : SourceValue) (encoded : Value)
+    → ValueRelated value encoded
+    → has_type context value (int_ty i32) ≡ true
+    → (number : ℤ) × (value ≡ int i32 number)
+related-typed-i32-is-integer context _ _ (signed-i32 number word same) typed = (number, refl)
+related-typed-i32-is-integer context _ _ (unsigned-i32 number word same) typed =
+    absurd (grind only typed)
+related-typed-i32-is-integer context _ _ (boolean value) typed =
+    absurd (grind only typed)
+
+pub related-typed-integer32-is-integer :
+    (context : Context) (signed : Bool) (value : SourceValue) (encoded : Value)
+    → ValueRelated value encoded
+    → has_type context value (int_ty (integer32 signed)) ≡ true
+    → (number : ℤ) × (value ≡ int (integer32 signed) number)
+related-typed-integer32-is-integer context true value encoded related typed =
+    related-typed-i32-is-integer context value encoded related typed
+related-typed-integer32-is-integer context false _ _ (signed-i32 number word same) typed =
+    absurd (grind only typed)
+related-typed-integer32-is-integer context false _ _ (unsigned-i32 number word same) typed =
+    (number, refl)
+related-typed-integer32-is-integer context false _ _ (boolean value) typed =
+    absurd (grind only typed)
+
+pub related-integer32-right-is-integer :
+    (signed : Bool) (operation : RattleLanguage.Syntax.BinaryOp) (left : ℤ)
+    (right value : SourceValue) (encoded : Value)
+    → is_shift operation ≡ false
+    → ValueRelated right encoded
+    → binary_value operation (int (integer32 signed) left) right ≡ some value
+    → (number : ℤ) × (right ≡ int (integer32 signed) number)
+related-integer32-right-is-integer true operation left _ value _ not-shift
+    (signed-i32 number word same) evaluated = (number, refl)
+related-integer32-right-is-integer false operation left _ value _ not-shift
+    (unsigned-i32 number word same) evaluated = (number, refl)
+related-integer32-right-is-integer true operation left _ value _ not-shift
+    (unsigned-i32 number word same) evaluated = absurd (grind only (not-shift, evaluated))
+related-integer32-right-is-integer false operation left _ value _ not-shift
+    (signed-i32 number word same) evaluated = absurd (grind only (not-shift, evaluated))
+related-integer32-right-is-integer signed operation left _ value _ not-shift
+    (boolean bit) evaluated = absurd (grind only evaluated)
+
+pub related-typed-boolean-is-boolean :
+    (context : Context) (value : SourceValue) (encoded : Value)
+    → ValueRelated value encoded
+    → has_type context value RattleLanguage.Syntax.bool ≡ true
+    → (bit : Bool) × (value ≡ bool bit)
+related-typed-boolean-is-boolean context _ _ (signed-i32 number word same) typed =
+    absurd (grind only typed)
+related-typed-boolean-is-boolean context _ _ (unsigned-i32 number word same) typed =
+    absurd (grind only typed)
+related-typed-boolean-is-boolean context _ _ (boolean value) typed = (value, refl)
+
+pub related-boolean-right-is-boolean :
+    (operation : RattleLanguage.Syntax.BinaryOp) (left : Bool)
+    (right value : SourceValue) (encoded : Value)
+    → ValueRelated right encoded
+    → binary_value operation (bool left) right ≡ some value
+    → (bit : Bool) × (right ≡ bool bit)
+related-boolean-right-is-boolean operation left _ value _ (signed-i32 number word same) evaluated =
+    absurd (grind only evaluated)
+related-boolean-right-is-boolean operation left _ value _ (unsigned-i32 number word same) evaluated =
+    absurd (grind only evaluated)
+related-boolean-right-is-boolean operation left _ value _ (boolean bit) evaluated = (bit, refl)
+
 pub value-index-below : {A : Type 0} → (values : List A) (index : ℕ) (value : A)
     → get_elem? values index ≡ some value
     → index < length values
@@ -69,7 +274,7 @@ value-index-below (head ∷ rest) zero _ _ = omega
 value-index-below (head ∷ rest) (suc index) value found =
     omega (value-index-below rest index value found)
 
-pub get_elem?-append-left : (prefix suffix : List Value) (index : ℕ)
+pub get_elem?-append-left : {A : Type 0} → (prefix suffix : List A) (index : ℕ)
     → index < length prefix
     → get_elem? (prefix ++ suffix) index ≡ get_elem? prefix index
 unfolding get_elem? length
@@ -77,6 +282,175 @@ get_elem?-append-left [] _ _ bound = absurd (omega bound)
 get_elem?-append-left (head ∷ rest) _ zero _ = refl
 get_elem?-append-left (head ∷ rest) suffix (suc index) bound =
     get_elem?-append-left rest suffix index (omega bound)
+
+pub get_elem?-append-last : {A : Type 0} → (prefix : List A) (value : A)
+    → get_elem? (prefix ++ [ value ]) (length prefix) ≡ some value
+unfolding get_elem? length
+get_elem?-append-last [] value = refl
+get_elem?-append-last (_ ∷ rest) value = get_elem?-append-last rest value
+
+pub get_elem?-map-found : {A B : Type 0} (f : A → B) (values : List A) (index : ℕ) (value : A)
+    → get_elem? values index ≡ some value
+    → get_elem? (map f values) index ≡ some (f value)
+unfolding get_elem? map
+get_elem?-map-found f [] index value found = absurd (grind only found)
+get_elem?-map-found f (head ∷ rest) zero value found =
+    let same : head ≡ value = grind only found in rw same refl
+get_elem?-map-found f (head ∷ rest) (suc index) value found =
+    get_elem?-map-found f rest index value found
+
+pub typed-argument-at : (context : Context) (arguments : List SourceValue) (parameters : List Ty)
+    (index : ℕ) (value : SourceValue)
+    → have_types context arguments parameters ≡ true
+    → get_elem? arguments index ≡ some value
+    → (ty : Ty) × (get_elem? parameters index ≡ some ty) × (has_type context value ty ≡ true)
+unfolding get_elem?
+typed-argument-at context [] parameters index value typed found = absurd (grind only found)
+typed-argument-at context (head ∷ arguments) [] index value typed found = absurd (grind only typed)
+typed-argument-at context (head ∷ arguments) (ty ∷ parameters) zero value typed found =
+    let same : head ≡ value = grind only found in
+    (ty, refl, grind only (typed, same))
+typed-argument-at context (head ∷ arguments) (ty ∷ parameters) (suc index) value typed found =
+    typed-argument-at context arguments parameters index value (grind only typed) found
+
+pub initial-locals-typed :
+    (context : Context) (arguments : List SourceValue) (parameters variables : List Ty)
+    → have_types context arguments parameters ≡ true
+    → LocalsTyped context (parameters ++ variables) (get_elem? arguments)
+initial-locals-typed context arguments parameters variables typed index value found =
+    let actual = typed-argument-at context arguments parameters index value typed found in
+    (actual.0,
+      get_elem?-append-left parameters variables index (value-index-below parameters index actual.0 actual.1)
+        ∙ actual.1,
+      actual.2)
+
+pub typed-local-at :
+    (context : Context) (types : List Ty) (source : Locals)
+    (index : ℕ) (ty : Ty) (value : SourceValue)
+    → LocalsTyped context types source
+    → get_elem? types index ≡ some ty
+    → source index ≡ some value
+    → has_type context value ty ≡ true
+typed-local-at context types source index ty value typed selected assigned =
+    let actual = typed index value assigned in
+    let same : actual.0 ≡ ty = grind only (actual.1, selected) in
+    rw same at actual.2
+
+pub update-preserves-typed :
+    (context : Context) (types : List Ty) (source : Locals) (index : ℕ) (ty : Ty) (value : SourceValue)
+    → LocalsTyped context types source
+    → get_elem? types index ≡ some ty
+    → has_type context value ty ≡ true
+    → LocalsTyped context types (update source index value)
+update-preserves-typed context types source index ty value typed selected fits =
+    λ query held assigned. go query held assigned (eqb query index) refl
+  where
+    go : (query : ℕ) (held : SourceValue)
+        → update source index value query ≡ some held
+        → (equal : Bool) → eqb query index ≡ equal
+        → (held-type : Ty) × (get_elem? types query ≡ some held-type)
+            × (has_type context held held-type ≡ true)
+    go query held assigned true equal =
+        let at-index : query ≡ index = grind only equal in
+        let same-value : held ≡ value = grind only (assigned, equal) in
+        (ty, rw at-index selected, rw same-value fits)
+    go query held assigned false equal = typed query held (rw equal at assigned)
+
+pub write-preserves-typed :
+    (context : Context) (types : List Ty) (source after : Locals) (index : ℕ) (value : SourceValue)
+    → LocalsTyped context types source
+    → write context types source index value ≡ some after
+    → LocalsTyped context types after
+write-preserves-typed context types source after index value typed written =
+    let selected = bind_found (get_elem? types index)
+      (λ ty. only_if (has_type context value ty) (update source index value)) written in
+    let checked = only_if_found (has_type context value selected.0)
+      (update source index value) selected.2 in
+    rw (← checked.1)
+      (update-preserves-typed context types source index selected.0 value typed selected.1 checked.0)
+
+pub data ControlStacksRelated :
+    List ℕ → ℕ → List ControlFrame → List ControlFrame → Type 0 where
+  controls-empty : ControlStacksRelated [] 0 [] []
+  source-control : {controls : List ℕ} {depth : ℕ}
+      {frames source-frames : List ControlFrame}
+      → (frame : ControlFrame)
+      → ControlStacksRelated controls depth frames source-frames
+      → ControlStacksRelated (controls ++ [ depth ]) (suc depth)
+          (frame ∷ frames) (frame ∷ source-frames)
+  synthetic-control : {controls : List ℕ} {depth : ℕ}
+      {frames source-frames : List ControlFrame}
+      → (frame : ControlFrame)
+      → ControlStacksRelated controls depth frames source-frames
+      → ControlStacksRelated controls (suc depth) (frame ∷ frames) source-frames
+
+pub control-stack-selects-frame :
+    (controls : List ℕ) (depth : ℕ) (frames source-frames : List ControlFrame)
+    → ControlStacksRelated controls depth frames source-frames
+    → (level target-depth : ℕ)
+    → level < length controls
+    → get_elem? controls (length controls - level - 1) ≡ some target-depth
+    → (target-depth < depth)
+        × (frame : ControlFrame) × (outer : List ControlFrame)
+        × (get_elem? source-frames level ≡ some frame)
+        × (resolve-control-branch (depth - target-depth - 1) frames
+            ≡ resolve-control-branch 0 (frame ∷ outer))
+unfolding length get_elem? resolve-control-branch
+control-stack-selects-frame _ _ _ _ controls-empty level _ bound _ = absurd (omega bound)
+control-stack-selects-frame _ _ _ _
+    (source-control {controls} {depth} {frames} frame related) zero target-depth _ selected =
+  let chosen : target-depth ≡ depth =
+    grind (selected, get_elem?-append-last controls depth, length-append controls [ depth ]) in
+  let at-zero : suc depth - target-depth - 1 ≡ 0 = omega chosen in
+  (omega chosen, frame, frames, refl, rw at-zero refl)
+control-stack-selects-frame _ _ _ _
+    (source-control {controls} {depth} {frames} {source-frames} frame related)
+    (suc level) target-depth bound selected =
+  let smaller : level < length controls = omega (bound, length-append controls [ depth ]) in
+  let earlier : get_elem? controls (length controls - level - 1) ≡ some target-depth =
+    grind (selected, length-append controls [ depth ],
+      get_elem?-append-left controls [ depth ] (length controls - level - 1) (omega smaller)) in
+  let found = control-stack-selects-frame controls depth frames source-frames
+    related level target-depth smaller earlier in
+  let at-next : suc depth - target-depth - 1 ≡ suc (depth - target-depth - 1) =
+    omega found.0 in
+  (omega found.0, found.1, found.2, found.3,
+    rw at-next found.4)
+control-stack-selects-frame controls _ _ source-frames
+    (synthetic-control {depth} {frames} frame related) level target-depth bound selected =
+  let found = control-stack-selects-frame controls depth frames source-frames
+    related level target-depth bound selected in
+  let at-next : suc depth - target-depth - 1 ≡ suc (depth - target-depth - 1) =
+    omega found.0 in
+  (omega found.0, found.1, found.2, found.3,
+    rw at-next found.4)
+
+pub exit-selects-related-control-frame :
+    (context : Context) (types : List Ty)
+    (source-locals : Locals) (target-locals : List Value)
+    (controls : List ℕ) (depth : ℕ) (frames source-frames : List ControlFrame)
+    (level target-depth : ℕ) (continuation : ControlSequence) (stack : Stack)
+    → LocalsRelated source-locals target-locals
+    → ControlStacksRelated controls depth frames source-frames
+    → level < length controls
+    → get_elem? controls (length controls - level - 1) ≡ some target-depth
+    → (frame : ControlFrame) × (outer : List ControlFrame)
+        × (get_elem? source-frames level ≡ some frame)
+        × (run_statement context types (exit level) source-locals
+            ≡ pure (exiting level source-locals))
+        × (control-step
+            (control-state (sequence-cons (branch (depth - target-depth - 1)) continuation)
+              frames target-locals stack)
+            ≡ apply-control-branch (resolve-control-branch 0 (frame ∷ outer))
+                target-locals stack)
+        × LocalsRelated source-locals target-locals
+unfolding run_statement control-step
+exit-selects-related-control-frame context types source-locals target-locals
+    controls depth frames source-frames level target-depth continuation stack
+    locals-related frames-related bound selected =
+  let found = control-stack-selects-frame controls depth frames source-frames
+    frames-related level target-depth bound selected in
+  (found.1, found.2, found.3, refl, rw found.4 refl, locals-related)
 
 pub read-local-is-get-elem? :
     (locals : List Value) (index : ℕ) (value : Value)
@@ -90,25 +464,31 @@ read-local-is-get-elem? (head ∷ rest) zero value found =
 read-local-is-get-elem? (head ∷ rest) (suc index) value found =
     read-local-is-get-elem? rest index value found
 
+pub initial-parameters-with-locals-related :
+    (source : List SourceValue) (target locals : List Value)
+    → ParameterValuesRelated source target
+    → LocalsRelated (λ index. get_elem? source index)
+        (target ++ locals)
+unfolding LocalsRelated
+initial-parameters-with-locals-related source target locals related index value assigned =
+    let (encoded, target-assigned, value-related) = related index value assigned in
+    let index-in-target : index < length target =
+        value-index-below target index encoded target-assigned in
+    let assigned-with-locals :
+        get_elem? (target ++ locals) index ≡ some encoded =
+        rw (get_elem?-append-left target locals index index-in-target)
+            target-assigned in
+    (encoded, read-local-is-get-elem? (target ++ locals)
+        index encoded assigned-with-locals, value-related)
+
 pub initial-parameters-related :
     (source : List SourceValue) (target : List Value) (local-count : ℕ)
     → ParameterValuesRelated source target
     → LocalsRelated (λ index. get_elem? source index)
         (target ++ replicate local-count (i32-val (normalize w32 0)))
-unfolding LocalsRelated
-initial-parameters-related source target local-count related index value assigned =
-    let (encoded, target-assigned, value-related) = related index value assigned in
-    let index-in-target : index < length target =
-        value-index-below target index encoded target-assigned in
-    let assigned-with-locals :
-        get_elem? (target ++ replicate local-count (i32-val (normalize w32 0)))
-            index ≡ some encoded =
-        rw (get_elem?-append-left target
-            (replicate local-count (i32-val (normalize w32 0))) index index-in-target)
-            target-assigned in
-    (encoded, read-local-is-get-elem?
-        (target ++ replicate local-count (i32-val (normalize w32 0)))
-        index encoded assigned-with-locals, value-related)
+initial-parameters-related source target local-count related =
+    initial-parameters-with-locals-related source target
+      (replicate local-count (i32-val (normalize w32 0))) related
 
 pub two-parameter-values-related :
     (left right : SourceValue) (left-word right-word : Word w32)
@@ -271,6 +651,44 @@ unfolding eval-state-step local-write-step
 set-local-simulates source before after stack index value encoded related represents written =
     (set-local-preserves-relation source before after index value encoded related represents written,
       rw written refl)
+
+pub write-local-at-bound :
+    (before : List Value) (index : ℕ) (value : Value)
+    → index < length before
+    → (after : List Value)
+        × (write-local index value before ≡ locals-updated after)
+        × (length after ≡ length before)
+unfolding write-local rebuild-local
+write-local-at-bound [] index value bound = absurd (omega (bound, lengths))
+write-local-at-bound (head ∷ rest) zero value bound =
+    (value ∷ rest, refl, refl)
+write-local-at-bound (head ∷ rest) (suc index) value bound =
+    let (after, written, same-length) =
+      write-local-at-bound rest index value (omega (bound, lengths)) in
+    (head ∷ after, rw written refl, grind only (same-length, lengths))
+
+pub write-related-local :
+    (context : Context) (types : List Ty) (source : Locals)
+    (before : List Value) (index : ℕ) (ty : Ty)
+    (value : SourceValue) (encoded : Value)
+    → get_elem? types index ≡ some ty
+    → has_type context value ty ≡ true
+    → index < length before
+    → LocalsRelated source before
+    → ValueRelated value encoded
+    → (after : List Value)
+        × (write context types source index value ≡ some (update source index value))
+        × (write-local index encoded before ≡ locals-updated after)
+        × LocalsRelated (update source index value) after
+        × (length after ≡ length before)
+write-related-local context types source before index ty value encoded
+    typed fits bound related represents =
+    let (after, written, same-length) =
+      write-local-at-bound before index encoded bound in
+    (after, rw (typed, fits) refl, written,
+      set-local-preserves-relation source before after index value encoded
+        related represents written,
+      same-length)
 
 pub evaluate-wrapping-i32-add :
     (left right : ℤ)
@@ -585,6 +1003,42 @@ pub execute-wasm-i32-mul :
 unfolding eval-state-step lift-step eval-step result-i32 eval-binary
 execute-wasm-i32-mul left right locals stack = refl
 
+pub wrapping-integer32-add-preserves-related :
+    (signed : Bool) (left right : ℤ) (left-word right-word : Word w32)
+    → ValueRelated (int (integer32 signed) left) (i32-val left-word)
+    → ValueRelated (int (integer32 signed) right) (i32-val right-word)
+    → ValueRelated (int (integer32 signed) (wrap (integer32 signed) (left +ℤ right)))
+        (i32-val (wasm-add {w = w32} left-word right-word))
+wrapping-integer32-add-preserves-related signed left right left-word right-word first second =
+    signed-wrapped-as-integer32-related signed (left +ℤ right) _
+      (wrapping-i32-add-preserves-related left right left-word right-word
+        (integer32-as-signed-related signed left left-word first)
+        (integer32-as-signed-related signed right right-word second))
+
+pub wrapping-integer32-sub-preserves-related :
+    (signed : Bool) (left right : ℤ) (left-word right-word : Word w32)
+    → ValueRelated (int (integer32 signed) left) (i32-val left-word)
+    → ValueRelated (int (integer32 signed) right) (i32-val right-word)
+    → ValueRelated (int (integer32 signed) (wrap (integer32 signed) (left -ℤ right)))
+        (i32-val (wasm-sub {w = w32} left-word right-word))
+wrapping-integer32-sub-preserves-related signed left right left-word right-word first second =
+    signed-wrapped-as-integer32-related signed (left -ℤ right) _
+      (wrapping-i32-sub-preserves-related left right left-word right-word
+        (integer32-as-signed-related signed left left-word first)
+        (integer32-as-signed-related signed right right-word second))
+
+pub wrapping-integer32-mul-preserves-related :
+    (signed : Bool) (left right : ℤ) (left-word right-word : Word w32)
+    → ValueRelated (int (integer32 signed) left) (i32-val left-word)
+    → ValueRelated (int (integer32 signed) right) (i32-val right-word)
+    → ValueRelated (int (integer32 signed) (wrap (integer32 signed) (left *ℤ right)))
+        (i32-val (wasm-mul {w = w32} left-word right-word))
+wrapping-integer32-mul-preserves-related signed left right left-word right-word first second =
+    signed-wrapped-as-integer32-related signed (left *ℤ right) _
+      (wrapping-i32-mul-preserves-related left right left-word right-word
+        (integer32-as-signed-related signed left left-word first)
+        (integer32-as-signed-related signed right right-word second))
+
 pub wrapping-i32-mul-simulates :
     (left right : ℤ) (left-word right-word : Word w32) (locals : List Value) (stack : Stack)
     → ValueRelated (int i32 left) (i32-val left-word)
@@ -720,6 +1174,87 @@ pub basic-control-step :
 unfolding control-step lift-control-step
 basic-control-step instruction rest frames before after stack after-stack step =
     rw step refl
+
+pub constant-i32-assignment-return-local-simulates :
+    (context : Context) (types : List Ty) (source : Locals)
+    (before after : List Value) (destination bits : ℕ) (value : SourceValue)
+    → LocalsRelated source before
+    → read context source (constant (int_ty i32) bits) ≡ some value
+    → ValueRelated value (i32-val (normalize w32 bits))
+    → get_elem? types destination ≡ some (int_ty i32)
+    → has_type context value (int_ty i32) ≡ true
+    → write-local destination (i32-val (normalize w32 bits)) before
+        ≡ locals-updated after
+    → (run_statement context types
+          (assign destination (operand (constant (int_ty i32) bits))) source
+        ≡ pure (normally (update source destination value)))
+      × (run_statement context types (return (copy destination))
+          (update source destination value)
+        ≡ pure (returning value))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (push-i32 (normalize w32 bits)))
+              (sequence-cons (basic (local-set destination))
+                (sequence-cons (basic (local-get destination)) sequence-end)))
+            [] before [])
+        ≡ control-next
+            (control-state
+              (sequence-cons (basic (local-set destination))
+                (sequence-cons (basic (local-get destination)) sequence-end))
+              [] before [ i32-val (normalize w32 bits) ]))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))
+            [] before [ i32-val (normalize w32 bits) ])
+        ≡ control-next
+            (control-state
+              (sequence-cons (basic (local-get destination)) sequence-end)
+              [] after []))
+      × (control-step
+          (control-state
+            (sequence-cons (basic (local-get destination)) sequence-end)
+            [] after [])
+        ≡ control-next
+            (control-state sequence-end [] after
+              [ i32-val (normalize w32 bits) ]))
+      × (control-step
+          (control-state sequence-end [] after
+            [ i32-val (normalize w32 bits) ])
+        ≡ control-finished after [ i32-val (normalize w32 bits) ])
+      × LocalsRelated (update source destination value) after
+unfolding eval-state-step normalize local-read-step control-step
+constant-i32-assignment-return-local-simulates context types source before after
+    destination bits value related reads represents typed result-typed written =
+  let assigned :
+      run_statement context types
+        (assign destination (operand (constant (int_ty i32) bits))) source
+        ≡ pure (normally (update source destination value)) =
+    rw reads
+      (rw (pure-bind value (finish_with context types source destination),
+        typed, result-typed) refl) in
+  let updated-destination :
+      update source destination value destination ≡ some value = grind_qf in
+  let returned =
+      return-local-source context types
+        (update source destination value) destination value updated-destination in
+  let (related-after, set-step) =
+      set-local-simulates source before after [] destination value
+        (i32-val (normalize w32 bits)) related represents written in
+  (assigned, returned,
+    basic-control-step (push-i32 (normalize w32 bits))
+      (sequence-cons (basic (local-set destination))
+        (sequence-cons (basic (local-get destination)) sequence-end))
+      [] before before [] [ i32-val (normalize w32 bits) ]
+      (push-i32-evaluates (normalize w32 bits) before []),
+    basic-control-step (local-set destination)
+      (sequence-cons (basic (local-get destination)) sequence-end)
+      [] before after [ i32-val (normalize w32 bits) ] [] set-step,
+    basic-control-step (local-get destination) sequence-end [] after after []
+      [ i32-val (normalize w32 bits) ]
+      (rw (read-written-local destination before after
+        (i32-val (normalize w32 bits)) written) refl),
+    refl, related-after)
 
 pub return-local-finishes-function :
     (context : Context) (types : List Ty) (source : Locals) (target : List Value)

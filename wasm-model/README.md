@@ -24,6 +24,24 @@ module, starts the named export and runs it for at most `steps` steps, where
 `execution-advanced` decides nothing. It is `unfoldable pub`, so a theorem in
 another library can compute a whole run by `refl` with `unfolding run-export`;
 the scripts below write such theorems.
+Public `ControlRuns` witnesses record finite control traces.
+`control-runs-lift-to-module` proves that every non-stuck control trace
+executes in the module machine with the same step count, including through
+arbitrary structured frames and saved callers. Its non-stuck condition
+excludes call instructions, which the module machine dispatches separately.
+
+`src/Control/StructuredTyping.antt` gives a structural typing relation for
+stack-neutral prefixes, blocks, loops, conditionals, in-scope branches,
+returns and direct calls. It proves exact preservation of continuation
+validation in live and unreachable code, and validates functions with
+explicit returns or an implicit final result. `src/Module/StructuredTyping.antt`
+derives function call signatures and module validity from these witnesses
+and valid exports, including mutually recursive calls. This does not prove
+that a compiler constructs the typing witnesses, nor establish source
+execution correspondence.
+The writer additionally derives complete call-signature lists for arbitrary
+matching parameter-count and decoded-code lists; body validation is not
+assumed by this signature construction.
 
 `src/Binary.antt` adds a deliberately narrow checked byte slice. It round-trips
 a canonical module with one nullary `i32` function exported as `answer` and a
@@ -62,6 +80,17 @@ such gets followed by `i32.add` and a local set decode instruction by
 instruction, leaving any suffix for the next decoder step. A separate theorem
 decodes the backend's wrapping-i32 assignment-then-return body bytes as those
 four instructions, then `local.get 0` and function end.
+For constant assignment followed by returning the assigned local, a reusable
+theorem composes any signed-i32 immediate byte sequence with the local-set,
+local-get, and end decoders, given the signed reader's result. Specialized
+theorems cover all five canonical signed-LEB widths and every local index below
+128. These are model decoder results; they do not establish that the general
+compiler emitter produces such a body.
+Structured decoder composition also covers blocks, loops, if/else with either
+an explicit or absent else arm, and arbitrary-width branch indices. Nested
+composition preserves the enclosing sequence's delimiter and remaining bytes.
+`Writer.decodes-written-branch` connects the shared writer's canonical
+unsigned-LEB bytes to the branch decoder at every u32 width.
 `src/Module.antt` also validates the corresponding one-function module with one
 i32 local and proves that its exported `main` returns zero from Wasm's
 zero-initialized local. This proves model behavior for that concrete module
@@ -111,7 +140,8 @@ writes decode as code that does what their MIR does.
 
 The model covers integer-only functions with `i32`/`i64` parameters, locals, and
 zero or one scalar result; constants; modeled integer arithmetic, comparisons,
-shifts, rotations, bit counts and conversions; direct calls; no-result blocks,
+shifts, rotations, bit counts and conversions; untyped `select` on i32 values;
+direct calls; no-result blocks,
 loops and `if` arms; branches and conditional branches to enclosing labels and
 to the function's own label; return; `unreachable`; and function exports.
 Exports are represented by byte sequences; the decoder checks that they are
@@ -119,7 +149,8 @@ valid UTF-8, and validation checks byte range, unique names, and function
 indexes, and assumes that they are.
 
 This is deliberately not full Core 3.0 validation. It excludes floats,
-multi-value results and result-bearing control labels, indirect calls, `select`,
+multi-value results and result-bearing control labels, indirect calls, typed
+`select` and untyped `select` on non-i32 values,
 `br_table`, `local.tee`, imports, memory, tables, globals, references, and
 binary encoding. For the instructions it has, the static
 control validator follows the algorithm in the appendix of the Core
@@ -132,8 +163,8 @@ pushes back the result. Branch depths count enclosing labels outward from the
 innermost one, and every label has its declared `[] → []` type, even when its
 body never falls through. Dead code tracks only the types pushed since it became
 dead, and a dead basic instruction is tried on them with up to two values of
-unknown type below, which is enough because no modeled basic instruction pops
-more than two. These verdicts are checked by theorems and by official test
+unknown type below, or three i32 values for `select`. These verdicts are checked
+by theorems and by official test
 files, not proved equal to Core's. See [`TESTS.md`](./TESTS.md) for checked
 cases, official test runs, and explicitly unsupported cases.
 

@@ -5,6 +5,19 @@
 Status is for the current checkout. “Done” means the scoped local milestone is
 implemented, not that the full compiler-correctness goal is proved.
 
+## Continuation protocol
+
+Treat execution of this plan as one ordered job across milestones and turns.
+Resume at the first incomplete TODO, finish its implementation and proof gates,
+update this plan, then continue to the next TODO without waiting for another
+approval. Before ending a turn, check the TODO summary and completion criteria;
+continue whenever an in-scope step remains actionable. If a step is blocked,
+record the exact missing relation, failed gate, or unavailable input, then
+continue with independent work. End only when all in-scope criteria are
+verified, or every remaining item has a specific blocker and no independent
+work remains. Report incomplete criteria as incomplete rather than implying
+that a milestone closes the plan.
+
 1. **Done — backend and proof gate.** The experimental scalar MIR emitter
    supports its documented subset, including direct calls and structured
    control. The `wasm_run` runtime target passes; it remains separate from the
@@ -209,8 +222,9 @@ implemented, not that the full compiler-correctness goal is proved.
    corresponding Wasm local updates. The generic dispatch theorem still takes
    write correspondence explicitly. These remain fixture-specific: compiler
    body order and conditional source/Wasm index
-   selection are now proved, but actual frontend program lookup is not yet
-   tied to the compiler definitions, and the source frame reservation is not
+   selection are now proved. The adapter now also ties actual frontend program
+   lookup to its ordered compiler definitions, with exact supported-variable
+   prefix trimming recorded. General source frame reservation is not yet
    related to Wasm frame setup. The fixed call theorem now retains the caller's
    full post-call continuation: two model steps resume the caller and write
    the callee result to local 2, leaving `local.get 2` pending; two more steps
@@ -225,8 +239,9 @@ implemented, not that the full compiler-correctness goal is proved.
    up at the corresponding indices in `declared-from` and `function-types`.
    This establishes the model-side list-order facts needed for a general index
    argument. The compiler's body loop now also proves definition/body order
-   and exposes it in the general success contract; the remaining source-ID
-   selection gap is the connection to the actual frontend program table.
+   and exposes it in the general success contract. The adapter's `from_units`
+   contract now connects those definitions to the actual frontend program table;
+   general body decoding and execution refinement remain open.
    The proof-gated backend build and uncached `wasm_run` test pass.
    Separately, TODO 4 has the proved arbitrary-list slice for copy assignments
    followed by a local return: the emitter's exact bytes, complete
@@ -363,12 +378,241 @@ implemented, not that the full compiler-correctness goal is proved.
    `wasm_run`, and `scalars_wasm_test` all pass for this composition.
    Separately, the arbitrary-list copy sequence now
    carries an explicit `CopyLocalExecution` trace and composes it with the
-   module-aware runner for represented inputs. A general lift from
-   `ControlRuns` remains absent; module execution dispatches calls outside
-   `control-step`.
-4. **Then — complete the scoped preservation proof.** Prove MIR-to-Wasm
+   module-aware runner for represented inputs. `ControlRuns` is now public
+   in the model, and `control-runs-lift-to-module` lifts every non-stuck
+   control trace, including structured frames and returns, into module
+   execution with arbitrary saved callers. Calls still require the separate
+   module-dispatch simulation: `control-step` does not execute calls.
+4. **In progress — complete the scoped preservation proof.** Prove MIR-to-Wasm
    behavioral preservation, generated-module validity, and byte-to-model
    correspondence, documenting trusted assumptions and resource limits. The
+   **current proof boundary** is:
+   - General emitted-body and module decoding are proved. Every successful
+     expression, statement, and nested-control emitter has a continuation-
+     preserving encoding witness. The body proof includes arbitrary u32
+     local declarations, boolean-parameter normalization, and the final
+     return/end. `compile_module.general` constructs decoded codes and proves
+     module decoding without assuming `bodies_decode`; the adapter carries
+     these witnesses from the actual frontend units.
+   - Actual frontend/program selection and decoded Wasm function/type
+     selection are composed without an external body-decoding premise by
+     `compiled-frontend-and-wasm-callee-selected-at-index`.
+     Decoded local counts are also proved equal to the selected definitions'
+     variable counts, and frame capacity includes the actual parameter count.
+   - Every successfully emitted operand has source-indexed lowering and an
+     execution proof for copies and all supported i32/u32/bool constants.
+     `local_type.listed` identifies arbitrary parameter/local lookups with the
+     actual concatenated type list; successful copy operands also prove their
+     index bound. Operand rvalues and their assignments now retain the lowering
+     witness. `emitted-operand-assignment-simulates` composes actual encoded
+     assignment bytes with source execution, two module-aware target steps,
+     related post-state locals and unchanged frame capacity, for arbitrary
+     destinations and surrounding caller/control/operand stacks, under explicit
+     source-read, value-typing and destination-bound premises.
+     Static validation also composes for these actual operand-assignment
+     witnesses: `emitted-operand-assignment-types` constructs a model
+     `BasicTyping` trace from source-copy and destination type lookups.
+     `basic-typing-preserves-validation` proves that such a prefix preserves
+     the validator's continuation verdict for arbitrary call signatures,
+     enclosing labels and function result types. This does not yet supply
+     validation witnesses for every emitted rvalue or structured body.
+   - Actual wrapping i32 add/subtract/multiply rvalues and assignments now
+     retain source-indexed lowering for arbitrary supported operands, not
+     just bounded one-byte local-copy fixtures. The operation witness ties
+     the MIR operator, emitted numeric opcode and model operator together.
+     `emitted-wrapping-i32-binary-simulates` proves exact fragment encoding,
+     source evaluation, represented results and a three-instruction trace.
+     `emitted-wrapping-i32-assignment-simulates` composes that with actual
+     assignment bytes, source execution and four module-aware steps,
+     preserving related locals and frame capacity. Scalar layout facts now
+     derive result typing. `defined-wrapping-i32-assignment-simulates` also
+     derives both integer operand reads from successful source evaluation,
+     operand lowering and the locals relation, retaining only destination
+     type lookup and capacity bounds. Actual strict i32 add/subtract/multiply
+     emission carries the same exact instruction witnesses.
+     `defined-strict-i32-assignment-simulates` proves their four-step assignment
+     simulation by deriving strict-to-wrapping agreement only when the source
+     result is defined; the source overflow check is not weakened. The reusable
+     `lowered-rvalue-assignment-simulates` covers the pure operand/unary/binary/
+     cast forms without assuming that effectful intrinsics are pure.
+     Arbitrary argument-list typing and typed arithmetic/assignment
+     continuations are also proved. Other integer/boolean operators, casts,
+     structured statements and callee-body simulation remain open.
+   - Actual boolean-NOT emission and assignments now retain source-indexed
+     operand lowering. `related-boolean-is-canonical` and
+     `i32-eqz-boolean` derive the target value and canonical NOT result.
+     `emitted-bool-not-simulates` proves exact bytes, decoding, source
+     evaluation and two basic steps for arbitrary supported operands; its
+     assignment composition proves three module-aware steps, corresponding
+     source execution and related updated locals.
+     `defined-bool-not-assignment-simulates` derives the boolean operand and
+     canonical result from successful source evaluation, without separate
+     read or result-typing premises; destination type and capacity bounds
+     remain explicit. Both forms also have compositional static typing.
+     Actual boolean AND/OR/XOR/equality/inequality emission now carries
+     source-indexed opcode and operand witnesses as well.
+     `defined-boolean-binary-assignment-simulates` derives the canonical
+     operands and result from successful source evaluation, proves exact
+     assignment bytes and four module-aware steps, and preserves related
+     locals and capacity under destination type/bound premises. Their
+     assignment prefixes also have compositional static-typing proofs.
+     Signed and unsigned integer AND/OR/XOR now have corresponding actual
+     opcode/operand witnesses, exact assignment encoding, defined-source
+     four-step assignment simulation and static typing. These proofs use
+     general integer operand-read extraction rather than assumed reads.
+     `LocalsTyped` is established for well-typed arguments plus unassigned
+     variables and preserved by successful source writes. The shared
+     assignment simulation now preserves that invariant as well as value
+     correspondence. Successful actual operand emission retains its source
+     type lookup, and typed operand reads and canonical i32/u32 interpretations
+     are derived. All supported signed/unsigned integer comparisons now carry
+     actual opcode/operand witnesses. Their defined-source expression and
+     four-step assignment simulations derive canonical operands using the
+     typing invariant and actual operand type lookup; exact assignment
+     encoding and compositional static typing are proved.
+     Strict and wrapping add/subtract/multiply now also have shared i32/u32
+     source-indexed emission witnesses and defined-source four-step assignment
+     simulations. Unsigned arithmetic reuses the checked modular arithmetic
+     correspondence; strict results still require the source overflow check.
+     Integer NOT and strict i32 negation now retain their actual constant/
+     operand order and XOR/subtraction witnesses. Their defined-source
+     expression and four-step assignment simulations derive result typing
+     and preserve source-local typing; strict negation keeps its source
+     overflow check. Exact and truncating casts from represented scalars to
+     i32/u32 now retain actual operand-only emission witnesses and have
+     defined-source expression and two-step assignment simulations. Exact
+     casts keep the source fit check, and canonical boolean inputs are
+     handled explicitly. These unary and cast assignment prefixes reuse the
+     shared compositional static-typing proofs.
+     Signed-to-unsigned and unsigned-to-signed saturating casts now retain
+     their actual four-operand emission order and comparison/select suffix.
+     Their defined-source six-step expression and seven-step assignment
+     simulations derive canonical typed results, exact assignment encoding
+     and compositional static typing. Same-type saturating casts retain
+     operand-only witnesses and have corresponding two-step assignment
+     simulation. Every supported scalar cast form is now covered by these
+     local simulations.
+     Strict/wrapping unsigned division and remainder and strict signed
+     division and strict/wrapping signed remainder now have actual
+     opcode/operand witnesses, exact assignment encoding, defined-source
+     expression and four-step assignment simulation. Successful source
+     evaluation supplies the nonzero-divisor and strict-overflow conditions.
+     Wrapping signed division retains its actual repeated operands, three
+     constants, comparisons, AND, select and signed division. Its checked
+     twelve-step expression and thirteen-step assignment simulation prove
+     the selected divisor avoids the Wasm MIN/-1 trap while preserving the
+     source wrapped quotient. Strict/wrapping i32/u32 left and right shifts
+     now have actual opcode/operand witnesses and four-step assignment
+     simulation. The count's signedness is retained independently from the
+     left operand and derived from actual emission type checks. Canonical
+     count interpretation, negative wrapping counts, modulo-width behavior
+     and signed right-shift rounding are proved; strict source count checks
+     remain in force. The shared typed-operand composition now supports
+     different left/right integer kinds without assuming input reads.
+     Wrapping signed division's actual thirteen-instruction assignment also
+     has compositional static typing, including its repeated operands and
+     comparison/select suffix.
+     The model now has a general `StructuredTyping` relation for stack-neutral
+     basic prefixes, blocks, loops, conditionals, in-scope branches, returns
+     and direct calls. `structured-typing-preserves-validation` composes their
+     actual validator behavior with an arbitrary continuation in both live
+     and unreachable modes. `structured-function-validates` includes the
+     backend's implicit final-return form. `FunctionsTyping` derives the
+     complete call-signature list and validates mutually recursive functions;
+     `structured-module-validates` assembles module validation from those
+     typing witnesses and valid exports. These are checked model theorems,
+     not evidence that the actual emitters construct the required witnesses.
+     That emitter-to-typing derivation remains open, as does the general
+     source-body execution refinement.
+     General structured-body and module-validity proofs remain open.
+     Actual direct-call emission retains arbitrary argument-list lowering,
+     evaluation order, arity, selected nongeneric callee and exact call/store
+     bytes. `compiled-frontend-call-arguments-enter` composes those bytes with
+     argument execution, actual source-program and decoded-function selection,
+     source frame/table reservation, and Wasm call-frame entry. It derives
+     represented arguments, stack extraction and argument typing rather than
+     assuming them. The initial callee locals are related and have the proved
+     frame capacity. This establishes entry, not callee-body execution.
+   - `source-call-and-module-dispatch-derives-writes` derives successful source
+     and target caller writes, post-call local correspondence and unchanged
+     local capacity from value typing, representation and the destination
+     bound. Callee-result correspondence remains a premise.
+     `related-call-answer-resumes-caller` additionally derives the caller write
+     while preserving arbitrary saved control frames, operand-stack tails,
+     caller result types and continuations. The old empty-stack model theorem
+     is now a specialization of this general context-preserving return step.
+   - Successful emission also proves that every assignment/call destination
+     lies in the retained local prefix. The adapter derives, for each actual
+     selected source function, equality of `run_function` before and after
+     trimming. Given an instantiated original context that can start, it
+     additionally proves equality of the complete function denotations,
+     including frame/table reservations. The original source function is
+     selected from `codegen.program_of`, not a replacement program.
+   - Still open: an inductive relation connecting each successfully lowered
+     source statement/rvalue to execution of its actual decoded control
+     sequence; its preservation through loops, exits and module calls; and
+     general generated-module validation. General callee-result correspondence
+     must still be derived rather than assumed by dispatch compositions.
+     The encoding witness alone establishes neither execution refinement nor
+     validation. TODO 4 remains incomplete until those results compose with
+     actual successful compilation.
+   - Actual direct-call emission now also proves static typing of every
+     emitted argument and its destination against the complete scalar local
+     frame. `declared-function-signatures` derives call signatures for the
+     writer's arbitrary parameter-count/code lists. The adapter specializes
+     this to successful frontend compilation and composes actual emitted
+     call fragments with structured continuation typing, deriving the callee
+     signature from the selected definition rather than assuming it.
+   - Actual exits retain their existing source-level/depth/byte metadata as
+     `EmitsExit`. Their static branch typing and one-step module simulation
+     now compose with related source/control stacks, including synthetic
+     frames. Nested returns go through `emit_return`, preserving the same
+     operand/return bytes while retaining an `EmitsReturn` witness and actual
+     operand typing. Their exact encoding, structured typing and two-step
+     module simulation preserve arbitrary saved callers and control frames.
+     These local control results do not establish the remaining general
+     body/loop preservation or derive callee-body results.
+   - `AssignmentLowering` now unifies all checked scalar assignment families
+     in a source-indexed inductive relation, retaining actual emission
+     witnesses, result types, instruction counts and decoded expression code.
+     Its shared simulation theorem derives exact assignment encoding,
+     source statement execution, target module execution, local
+     correspondence, capacity preservation and source-local typing for
+     arbitrary saved callers, control frames and continuations. Operand-only
+     assignments also derive their result typing from actual operand typing.
+     Constructing this unified witness for every successful emitter result
+     and composing it through general structured bodies remain open.
+   The backend/model/adapter proof gates, emitter/main-CLI builds, and uncached
+   backend/scalar runtime tests pass for the general decoding and trimming
+   changes. The scalar test includes six select/wrapping-division model calls.
+   The later operand/argument/assignment, actual call-frame, general-context
+   return and derived-write additions pass the backend/model/adapter proof
+   gates. Emitter/main-CLI builds and uncached `wasm_run` and
+   `scalars_wasm_test` also pass after these additions; diff whitespace and
+   shell/JavaScript runner syntax checks pass. Five targeted mutations
+   (select operand order, block delimiter, assignment destination bound and
+   negative signed-LEB byte, and reversed arithmetic operand emission) were
+   each rejected; the last also fails the new source-indexed arithmetic proof.
+   All were restored and the
+   proof gates passed again.
+   A later unsigned-LT-to-GT opcode mutation is also rejected by the actual
+   source-indexed comparison proof, with the exact unsigned case identifying
+   emitted opcode 75 instead of required opcode 73; the mutation is restored.
+   The wrapping signed-division safe-divisor mutation (1 to 0) and signed
+   right-shift opcode mutation (117 to 118) are also rejected by their actual
+   emission proof answers. A nested-return opcode mutation (15 to 0) is
+   likewise rejected by its actual emission proof. All three are restored;
+   the backend/model/adapter proof gates, emitter/main-CLI builds and both
+   uncached runtime tests pass again after restoration. The unified
+   assignment relation and its simulation also pass the backend/model/adapter
+   proof gates, emitter/main-CLI builds and both uncached runtime tests.
+   Diff whitespace and shell/JavaScript runner syntax checks pass.
+   The stopping point contains no unfinished emitter-witness contract or
+   proof hole; deriving that witness for all successful emissions is the
+   next open assignment-lowering obligation.
+
+   **Historical progress below records earlier proof boundaries; the current
+   status is the boundary above.** The
    fixed direct-call fixtures now compose exact `compile_module` bytes with
    the model's validation and execution proofs, but this is not a general
    simulation. `rattle/compiler/mir/specs/Bodies.antt` maps MIR bodies and
@@ -1315,19 +1559,44 @@ implemented, not that the full compiler-correctness goal is proved.
   lookups at one index; parameter-count and body-code selection are derived
   from the lists. This removes the previously assumed compiler definition/body
   alignment from that bridge. The witness is not yet composed with the actual
-  frontend program table or a general emitted-body decoder, so it does not by
-  itself prove end-to-end call preservation.
+  frontend program table in the backend-only theorem. The adapter composition
+  below now supplies actual frontend selection; general emitted-body decoding
+  and call preservation remain open.
   The concrete selection path is
   [`wasm_adapter::compile`](rattle/compiler/backend/wasm/emit/adapter/src/lib.rt):
   it flattens `Unit::functions()`, finds exports and direct callees by ID,
   trims supported variables, constructs `FunctionDef`s, and calls
   `compile_module`. `Unit` stores `PackedFunction` MIR, not the source
-  interpreter's `Program`; no contract currently relates the adapter's chosen
-  definitions to `Program.functions`, and there is no proved source-to-MIR
-  translation relation to supply that link.
-  General supported-body decoding, frontend-program-to-definition selection,
-  and a general source/module execution simulation remain open TODO 4
-  obligations.
+  interpreter's `Program` directly. Its checked `from_units` success contract
+  now relates the actual ordered definitions to `codegen.program_of` of those
+  input units, using the existing `code_of`, `functions_of`, and `function_of`
+  specifications rather than constructing a substitute source program.
+  The collection loops prove exact ID/function order; export and reachable-callee
+  selection retain first-matching-ID evidence; the remaining loops prove exact
+  supported-variable prefix trimming and definition construction. Each emitted
+  definition has an original function selected by that actual source program,
+  with all fields preserved except the specified variable-prefix trimming.
+  The same success witness carries `compile_module.general`'s module bytes,
+  conditional decoding, and definition/body order.
+  `frontend-and-wasm-callee-selected-at-ordered-index` derives the actual
+  source lookup and the decoded Wasm function/type lookups at the same
+  definition position, conditional on `bodies_decode`. This closes the missing
+  actual frontend selection link. It does not prove that dropping trailing
+  locals preserves source reservation behavior, nor establish general emitted
+  body decoding or source/module execution simulation.
+  The model decoder now has a reusable signed-i32 constant assignment/local
+  return composition: for any signed immediate byte sequence, a read proof
+  composes its decoded value with indexed `local.set`, `local.get`, and
+  function end. Specialized theorems cover each canonical signed-LEB width
+  and every local index below 128. This remains model-side evidence and does
+  not prove general compiler-emitted-body decoding or discharge
+  `compile_module.general`'s `bodies_decode` premise.
+  The source/model simulation now also has a parsed constant-assignment/local
+  return trace: it proves the source assignment and return equations, all four
+  Wasm control steps, and preservation of `LocalsRelated`. Definedness,
+  typing, initial-local relation, successful target write, and decoded-body
+  evidence are still premises; this does not establish a general body
+  refinement theorem.
   The function-index gap is not a mismatch of identifier types:
   `RattleDenotation.FunctionId` and MIR `ItemId` are both represented by
   natural numbers. `Rattle.mir.specs.Items.function_of` maps an individual MIR
@@ -1375,6 +1644,24 @@ implemented, not that the full compiler-correctness goal is proved.
   first needs an emitted-instruction/code relation for every successful
   statement branch, then a body-level decoder invariant and its lift through
   `compile_module`.
+  The structured-control foundation now has checked decoder composition for
+  blocks, loops, if/else (including absent else arms), and branches with
+  arbitrary unsigned-LEB index widths. All six nested statement/control
+  emitters preserve their incoming source-label stack, including error
+  returns. Exit lowering is factored into `emit_exit`, whose checked success
+  clauses select the source label at `length controls - levels - 1`, prove
+  that its absolute depth is below the current Wasm depth, state the exact
+  `br` bytes, and decode the emitted unsigned-LEB branch index. Invalid exits
+  leave the writer unchanged. `Representation.ControlStacksRelated`
+  inductively distinguishes source-label frames from Wasm-only frames;
+  `control-stack-selects-frame` proves that this numeric branch depth resolves
+  to the corresponding source-label frame at arbitrary nesting depth.
+  `exit-selects-related-control-frame` combines that selection with the
+  source exit equation and an actual Wasm control step. The relation is not
+  yet maintained by a whole-body simulation. The full backend/model proof
+  build and all 62 backend runtime tests pass, including source-label
+  selection across Wasm-only frames, multi-byte branch depths, and invalid
+  exits without partial writes.
   One additional shape-specific compiler theorem now covers wrapping
   multiplication assignment/return with any destination and operand locals
   below three. It derives the selected body bytes from a new body-loop
@@ -1388,9 +1675,9 @@ implemented, not that the full compiler-correctness goal is proved.
   `callee.id = function-index`. Its ordered-index composition derives the
   synthetic `Program.functions` and module function/type lookups from the
   compiler body-order witness, conditional on body decoding. Actual frontend
-  program selection remains open because `compile_module` receives only MIR
-  definitions and no contract connects those definitions to the frontend
-  program table. General callee-result simulation also remains open: the
+  program selection is now supplied by the adapter's `from_units` contract and
+  actual-program ordered-index theorem. General callee-result simulation
+  remains open: the
   current call composition assumes the source/Wasm result relation and
   successful caller writes, with no inductive relation composing general MIR
   body evaluation and module execution through control flow and calls.
@@ -1402,7 +1689,22 @@ implemented, not that the full compiler-correctness goal is proved.
   source-body/module-execution seam for the multiplication fixture, but is
   still conditional and shape-specific; it does not yet compose the compiler's
   output theorem with general source execution, or establish general body
-  decoding, frontend-program selection, or source/module simulation.
+  decoding or source/module simulation. Actual frontend-program selection is
+  now covered separately by the adapter contract above.
+  The emitter now has another bounded body-decoding slice: with two i32
+  parameters, one i32 local, and a one-byte nonnegative i32 constant, assigning
+  to any destination below 3 and returning that destination emits exact bytes
+  and decodes as the complete model body. The matching model module validates
+  and returns the assigned constant for arbitrary two-i32 inputs.
+  `compile_module` now proves that the matching single-definition output
+  decodes to this module, validates, and executes with that result, and exposes
+  the body's decoder fact. A parsed source-body theorem composes those decoder
+  facts with source execution under explicit read and typing premises. An
+  uncached runtime test checks destinations 0, 1, and 2. This remains one fixed
+  statement-list shape and does not discharge the general `bodies_decode`
+  premise; general supported-body decoding and source/module execution
+  simulation, including the semantic effect of trailing-local trimming and
+  source reservations, remain open.
 
 ## Problem and agreed approach
 

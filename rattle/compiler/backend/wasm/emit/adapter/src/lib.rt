@@ -11,18 +11,22 @@ use codegen::Unit;
 use mir::{Body, Entry, Function, FunctionRef, Generics, IntTy, List, Statement, Ty};
 use wasm::FunctionDef;
 
-pub fn compile(crate_name: &str, exports: &[&str], units: &[Unit]) -> Result<Vec<u8>, String> {
+ghost { from native.List use get_elem? };
+ghost { from Rattle.codegen.specs.Program use code_of, program_of };
+ghost { from Rattle.mir.specs.Items use function_of };
+ghost { from Rattle.mir.specs.Types.Items.ItemFunction use Function as MirFunction };
+ghost { from RattleLanguage.Limits use CompilationConfig };
+ghost { from std.List use map };
+
+pub fn compile(crate_name: &str, exports: &[&str], units: &[Unit]) -> Result<Vec<u8>, String>
+    ensures from_units {
+        (bytes : _) → result ≡ Ok bytes → specs.CompiledFromUnits units.now bytes
+    }
+{
     if exports.is_empty() {
         return Err(String::from("error: expected at least one Wasm export"));
     }
-    let mut ids = Vec::new();
-    let mut functions = Vec::new();
-    for unit in units {
-        for named in unit.functions() {
-            ids.push(named.id());
-            functions.push(named.item().get());
-        }
-    }
+    let (ids, functions) = collect_functions(units);
 
     let mut chosen: Vec<usize> = Vec::new();
     let mut names: Vec<Option<&str>> = Vec::new();
@@ -103,14 +107,60 @@ pub fn compile(crate_name: &str, exports: &[&str], units: &[Unit]) -> Result<Vec
     }
 }
 
-fn supported_variables(function: &Function<'_>) -> Vec<Ty> {
-    function.variables.clone()
-        .take_while(|ty| matches!(ty, Ty::Int(IntTy::I32) | Ty::Int(IntTy::U32) | Ty::Bool))
-        .collect()
+fn collect_functions<'a>(units: &'a [Unit]) -> (Vec<ItemId>, Vec<Function<'a>>)
+    ensures ids { result.0 ≡ specs.function_ids units.now }
+    ensures functions { result.1 ≡ specs.function_values units.now }
+    ensures source_selection {
+        (limits : CompilationConfig) (index id : ℕ) (function : MirFunction)
+        → get_elem? result.0 index ≡ Some id
+        → ((earlier : ℕ) → earlier < index → get_elem? result.0 earlier ≢ Some id)
+        → get_elem? result.1 index ≡ Some function
+        → (program_of limits (map code_of units.now)).functions id
+            ≡ Some (function_of function)
+    }
+{
+    let mut ids = Vec::new();
+    let mut functions = Vec::new();
+    for unit in units {
+        for named in unit.functions() {
+            ids.push(named.id());
+            functions.push(named.item().get());
+        }
+    }
+    (ids, functions)
 }
 
-fn position(ids: &[ItemId], id: ItemId) -> Option<usize> {
-    ids.iter().position(|it| *it == id)
+fn supported_variables(function: &Function<'_>) -> Vec<Ty>
+    ensures { result ≡ specs.scalar_prefix function.now.variables }
+{
+    let mut variables = Vec::new();
+    for ty in function.variables.clone() {
+        if !matches!(ty, Ty::Int(IntTy::I32) | Ty::Int(IntTy::U32) | Ty::Bool) {
+            break;
+        }
+        variables.push(ty);
+    }
+    variables
+}
+
+fn position(ids: &[ItemId], id: ItemId) -> Option<usize>
+    ensures selected {
+        (index : ℕ) → result ≡ Some index
+        → (get_elem? ids.now index ≡ Some id)
+          × ((earlier : ℕ) → earlier < index → get_elem? ids.now earlier ≢ Some id)
+    }
+    ensures missing {
+        result ≡ None → (index : ℕ) → get_elem? ids.now index ≢ Some id
+    }
+{
+    let mut index = 0;
+    while index < ids.len() {
+        if ids[index] == id {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
 }
 
 fn add_callees(body: Body<'_>, callees: &mut Vec<ItemId>) {

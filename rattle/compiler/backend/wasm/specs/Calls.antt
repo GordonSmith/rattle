@@ -1,0 +1,159 @@
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
+from RattleDenotation.Context use Context, has_type
+from RattleDenotation.Expressions use Locals, read, update
+from RattleDenotation.Denotation use
+  aborting, check_result, context_of, denotation, goes_on, or_fault, prologue,
+  reserving, run_function, finish_with, normally
+from RattleDenotation.Operations use Call, Op, call as invoke, for_frame, for_tables, reserve
+from RattleDenotation.Program use Program, enter, tree_for
+from RattleDenotation.Tables use builds_tables
+from RattleLanguage.Syntax use Function, Operand, Ty, type_overflow
+from RattleLanguage.Options use traverse
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Callee, Value
+from RattleTrees.Node use op
+from RattleTrees.Tree use Tree, node, pure, ◌⊕◌, ◌>>=◌
+from Rattle.wasm.specs.Lowering use
+  EmitsArguments, arguments-lowering-simulates, basic-steps-execute
+from Rattle.wasm.specs.Representation use
+  LocalsRelated, ParameterValuesRelated, ValueRelated,
+  initial-parameters-with-locals-related, write-related-local
+from WasmModel.Control use
+  ControlFrame, ControlSequence, ResultType, basic, call-function, control-state, i32-result,
+  sequence-cons, sequence-end
+from WasmModel.Encoding use append-sequence
+from WasmModel.Machine use Stack, TypeStack, Value as ModuleValue, i32-ty, i32-val, local-set
+from WasmModel.Module use
+  CallFrame, Function as ModuleFunction, FunctionExport, FunctionType, arguments-found, caller-frame,
+  default-locals, execution-advanced, execution-state, execution-step-enters-i32-function,
+  extract-call-arguments, found-function, found-function-type, function-at, function-declaration,
+  function-type, function-type-at, i32-arguments-extracted, i32-arguments-match-types,
+  push-i32-arguments, run-execution-steps, run-execution-steps-append, run-execution-steps-next,
+  run-execution-steps-zero, resumed-call-writes-i32-result-with-context, WasmModule, wasm-module
+from WasmModel.Scalar use Word, w32
+from native.List use get_elem?, length, replicate
+from std.Bool use cond, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl
+from std.Option use some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev pub source-function-after-frame :
+    Declarations → Function → List Concrete → List Value → Concrete
+    → Tree (Op ⊕ Call) Value
+source-function-after-frame declarations function generic-arguments arguments result = do
+  context ← or_fault (context_of declarations function generic-arguments)
+  cond (goes_on context function arguments result)
+    (or_fault (check_result context function result)
+      >>= λ _. run_function context function arguments)
+    (aborting type_overflow)
+
+pub source-function-enter-reserves-frame :
+    (program : Program) (callee : Callee) (arguments : List Value)
+    (result : Concrete) (function : Function)
+    → program.functions callee.id ≡ some function
+    → enter program (invoke callee arguments result)
+        ≡ node (op (inl (reserve for_frame))
+            λ _. reserving (builds_tables function) for_tables
+              (source-function-after-frame program.declarations function
+                callee.generic_args arguments result))
+unfolding enter tree_for denotation prologue reserving builds_tables
+    source-function-after-frame
+source-function-enter-reserves-frame program callee arguments result function function-found =
+  rw function-found refl
+
+pub lowered-arguments-enter-i32-function :
+    (context : Context) (source : Locals) (caller-locals : List ModuleValue)
+    (operands : List Operand) (before after : List ℕ)
+    (emitted : EmitsArguments operands before after) (values : List Value)
+    (types : List FunctionType) (functions : List ModuleFunction) (exports : List FunctionExport)
+    (index type-index : ℕ) (callee-locals : TypeStack) (body rest : ControlSequence)
+    (frames : List ControlFrame) (stack : Stack) (result : ResultType) (callers : List CallFrame)
+    → LocalsRelated source caller-locals
+    → traverse (read context source) operands ≡ some values
+    → function-at index functions
+        ≡ found-function (function-declaration type-index callee-locals body)
+    → function-type-at type-index types
+        ≡ found-function-type (function-type (replicate (length operands) i32-ty) i32-result)
+    → (words : List (Word w32))
+        × ParameterValuesRelated values (map i32-val words)
+        × (run-execution-steps (suc (length operands)) (wasm-module types functions exports)
+            (execution-state
+              (control-state
+                (append-sequence emitted.1 (sequence-cons (call-function index) rest))
+                frames caller-locals stack) result callers)
+            ≡ execution-advanced
+                (execution-state
+                  (control-state body [] (map i32-val words ++ default-locals callee-locals) [])
+                  i32-result
+                  (caller-frame (control-state rest frames caller-locals stack) result ∷ callers)))
+        × LocalsRelated (λ local. get_elem? values local)
+            (map i32-val words ++ default-locals callee-locals)
+        × (length words ≡ length operands)
+lowered-arguments-enter-i32-function context source caller-locals operands before after
+    emitted values types functions exports index type-index callee-locals body rest frames stack
+    result callers related reads function-found type-found =
+  let lowered = arguments-lowering-simulates context source caller-locals stack
+      operands emitted.1 values emitted.4 related reads in
+  let words = lowered.0 in
+  let wasm = wasm-module types functions exports in
+  let start = execution-state
+      (control-state (append-sequence emitted.1 (sequence-cons (call-function index) rest))
+        frames caller-locals stack) result callers in
+  let middle = execution-state
+      (control-state (sequence-cons (call-function index) rest) frames caller-locals
+        (push-i32-arguments words stack)) result callers in
+  let finish = execution-state
+      (control-state body [] (map i32-val words ++ default-locals callee-locals) []) i32-result
+      (caller-frame (control-state rest frames caller-locals stack) result ∷ callers) in
+  let prefix = basic-steps-execute (length operands) emitted.1 caller-locals stack
+      (push-i32-arguments words stack) lowered.2 wasm frames
+      (sequence-cons (call-function index) rest) result callers in
+  let dispatched = execution-step-enters-i32-function types functions exports index type-index
+      (replicate (length operands) i32-ty) callee-locals body rest frames caller-locals
+      (push-i32-arguments words stack) (map i32-val words) stack result callers
+      function-found type-found
+      (grind only (lowered.3, i32-arguments-extracted words stack))
+      (grind only (lowered.3, i32-arguments-match-types words)) in
+  let count : length operands + 1 ≡ suc (length operands) = omega in
+  (words, lowered.1,
+    rw count at
+      (run-execution-steps-append (length operands) 1 wasm start middle prefix
+        ∙ run-execution-steps-next 0 wasm middle finish dispatched
+        ∙ run-execution-steps-zero wasm finish),
+    initial-parameters-with-locals-related values (map i32-val words)
+      (default-locals callee-locals) lowered.1, lowered.3)
+
+pub related-call-answer-resumes-caller :
+    (context : Context) (types : List Ty) (source : Locals)
+    (target : List ModuleValue) (destination : ℕ) (ty : Ty)
+    (value : Value) (returned : Word w32)
+    (wasm : WasmModule) (rest : ControlSequence) (frames : List ControlFrame)
+    (stack callee-locals : List ModuleValue) (result : ResultType) (callers : List CallFrame)
+    → get_elem? types destination ≡ some ty
+    → has_type context value ty ≡ true
+    → destination < length target
+    → LocalsRelated source target
+    → ValueRelated value (i32-val returned)
+    → (after : List ModuleValue)
+        × (finish_with context types source destination value
+            ≡ pure (normally (update source destination value)))
+        × LocalsRelated (update source destination value) after
+        × (length after ≡ length target)
+        × (run-execution-steps 2 wasm
+            (execution-state
+              (control-state sequence-end [] callee-locals [ i32-val returned ])
+              i32-result
+              (caller-frame
+                (control-state (sequence-cons (basic (local-set destination)) rest)
+                  frames target stack) result ∷ callers))
+            ≡ execution-advanced
+                (execution-state (control-state rest frames after stack) result callers))
+unfolding or_fault
+related-call-answer-resumes-caller context types source target destination ty value returned
+    wasm rest frames stack callee-locals result callers typed fits bound related represents =
+  let written = write-related-local context types source target destination ty value
+      (i32-val returned) typed fits bound related represents in
+  (written.0, rw written.1 refl, written.3, written.4,
+    resumed-call-writes-i32-result-with-context wasm destination rest frames target written.0
+      stack returned callee-locals result callers written.2)

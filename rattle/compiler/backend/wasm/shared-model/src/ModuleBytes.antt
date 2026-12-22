@@ -1,4 +1,4 @@
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌
 from native.Bool use ltb
 from native.List use length, replicate
 from std.Bool use cond
@@ -21,7 +21,36 @@ u32-bytes value =
       [ value % 128 + 128, value / 128 % 128 + 128, value / 16384 % 128 + 128,
           value / 2097152 % 128 + 128, value / 268435456 ])))
 
+-- A signed i32 immediate, specified by its unsigned bit pattern.
+unfoldable pub i32-bytes : ℕ → List ℕ
+i32-bytes bits =
+  cond (ltb bits 2147483648) (
+    cond (ltb bits 64) [ bits ] (
+    cond (ltb bits 8192) [ bits % 128 + 128, bits / 128 ] (
+    cond (ltb bits 1048576) [ bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384 ] (
+    cond (ltb bits 134217728)
+      [ bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384 % 128 + 128, bits / 2097152 ]
+      [ bits % 128 + 128, bits / 128 % 128 + 128, bits / 16384 % 128 + 128,
+        bits / 2097152 % 128 + 128, bits / 268435456 ])))) (
+    let n = 4294967295 - bits in
+    cond (ltb n 64) [ 128 - suc (n % 128) ] (
+    cond (ltb n 8192)
+      [ 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128) ] (
+    cond (ltb n 1048576)
+      [ 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) ] (
+    cond (ltb n 134217728)
+      [ 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128, 128 - suc (n / 2097152 % 128) ]
+      [ 128 - suc (n % 128) + 128, 128 - suc (n / 128 % 128) + 128,
+        128 - suc (n / 16384 % 128) + 128, 128 - suc (n / 2097152 % 128) + 128,
+        128 - suc (n / 268435456 % 128) ]))))
+
 -- What `write_section` writes: the section's id, its payload's length, and the payload.
+unfoldable pub i32-locals-prefix : ℕ → List ℕ
+i32-locals-prefix count =
+    cond (ltb count 1) [ 0 ] ([ 1 ] ++ u32-bytes count ++ [ 127 ])
+
 unfoldable pub section-bytes : ℕ → List ℕ → List ℕ
 section-bytes id payload = [ id ] ++ u32-bytes (length payload) ++ payload
 

@@ -1,10 +1,12 @@
+pub mod StructuredTyping
+
 from Prim.Native.Nat use suc, zero, ℕ
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 from WasmModel.Machine use
     Check, Instruction, LabelKind, Stack, StateStepResult, TypeStack, Value, ValueType, accepted,
-    block-label, drop-value, eval-state-step, has-type, i32-binary, i32-eqz, i32-ty, i32-val,
+    block-label, drop-value, eval-state-step, has-type, i32-binary, i32-eqz, i32-select, i32-ty, i32-val,
     i64-eqz, i64-ty, local-get, local-set, loop-label, nop, push-i32, push-i64, rejected,
     state-stepped, state-stuck, state-trap, type-at, validate-local-get, validate-local-set,
     validate-step
@@ -196,14 +198,13 @@ pub finish-if-control : Check TypeStack → Check ControlFlow → Check ControlF
 finish-if-control (accepted stack) arms = finish-scoped-control arms stack
 finish-if-control rejected _ = rejected
 
--- A basic instruction pops at most two values, each of one type or, for `drop`,
--- of any, and pushes values of fixed types. So a dead stack is tried with no,
--- then one, then two typed values below it, which finds a typing whenever
--- unknown values give one, and the instruction pops each value added.
+-- Basic instructions pop at most two values, except for the profile's i32
+-- select, which pops three i32s. Try each compatible completion of a dead stack.
 pub dead-step-stacks : TypeStack → List TypeStack
 dead-step-stacks known =
     [ known, known ++ [ i32-ty ], known ++ [ i64-ty ], known ++ [ i32-ty, i32-ty ],
-      known ++ [ i32-ty, i64-ty ], known ++ [ i64-ty, i32-ty ], known ++ [ i64-ty, i64-ty ] ]
+      known ++ [ i32-ty, i64-ty ], known ++ [ i64-ty, i32-ty ], known ++ [ i64-ty, i64-ty ],
+      known ++ [ i32-ty, i32-ty, i32-ty ] ]
 
 pub first-valid-step : TypeStack → Instruction → List TypeStack → Check TypeStack
 first-valid-step _ _ [] = rejected
@@ -264,6 +265,10 @@ pub result-type-stack : ResultType → TypeStack
 result-type-stack no-result = []
 result-type-stack i32-result = [ i32-ty ]
 result-type-stack i64-result = [ i64-ty ]
+
+pub i32-result-type-stack : result-type-stack i32-result ≡ [ i32-ty ]
+unfolding result-type-stack
+i32-result-type-stack = refl
 
 pub finish-control-function : ResultType → Check ControlFlow → Check TypeStack
 finish-control-function result (accepted flow-no-fallthrough) = accepted (result-type-stack result)
@@ -342,6 +347,67 @@ mutual
   validate-control-instruction _ _ _ result dead return-control stack =
       validate-return-stack result dead stack
   validate-control-instruction _ _ _ _ _ unreachable-control _ = accepted flow-no-fallthrough
+
+pub data BasicTyping (locals : TypeStack) :
+    ControlSequence → TypeStack → ControlSequence → TypeStack → Type 0 where
+  typing-done : (rest : ControlSequence) (stack : TypeStack)
+    → BasicTyping locals rest stack rest stack
+  typing-next : {instruction : Instruction} {code rest : ControlSequence}
+      {before middle after : TypeStack}
+    → validate-step locals instruction before ≡ accepted middle
+    → BasicTyping locals code middle rest after
+    → BasicTyping locals (sequence-cons (basic instruction) code) before rest after
+
+pub basic-typing-compose :
+    (locals : TypeStack) (code middle rest : ControlSequence) (before between after : TypeStack)
+    → BasicTyping locals code before middle between
+    → BasicTyping locals middle between rest after
+    → BasicTyping locals code before rest after
+basic-typing-compose locals _ _ rest _ _ after (typing-done middle stack) next = next
+basic-typing-compose locals _ _ rest _ _ after
+    (typing-next {instruction} {code} {rest = middle} {before} {middle = during} {after = between}
+      checked tail) next =
+  typing-next checked (basic-typing-compose locals code middle rest during between after tail next)
+
+pub basic-typing-preserves-validation :
+    (locals : TypeStack) (code rest : ControlSequence) (before after : TypeStack)
+    → BasicTyping locals code before rest after
+    → (signatures : List CallSignature) (labels : List LabelKind) (result : ResultType)
+    → validate-control-sequence locals signatures labels result false code before
+        ≡ validate-control-sequence locals signatures labels result false rest after
+unfolding validate-control-sequence validate-control-instruction flow-from-stack-check validate-basic
+basic-typing-preserves-validation locals _ _ _ _ (typing-done rest stack)
+    signatures labels result = refl
+basic-typing-preserves-validation locals _ _ _ _
+    (typing-next {instruction} {code} {rest} {before} {middle} {after} checked tail)
+    signatures labels result =
+  rw checked
+    (basic-typing-preserves-validation locals code rest middle after tail signatures labels result)
+
+pub validate-basic-typed :
+    (dead : Bool) (locals : TypeStack) (instruction : Instruction) (before after : TypeStack)
+    → validate-step locals instruction before ≡ accepted after
+    → validate-basic dead locals instruction before ≡ accepted after
+unfolding validate-basic first-valid-step dead-step-stacks
+validate-basic-typed false locals instruction before after checked = checked
+validate-basic-typed true locals instruction before after checked = rw checked refl
+
+pub basic-typing-preserves-validation-mode :
+    (locals : TypeStack) (code rest : ControlSequence) (before after : TypeStack)
+    → BasicTyping locals code before rest after
+    → (signatures : List CallSignature) (labels : List LabelKind) (result : ResultType)
+    → (dead : Bool)
+    → validate-control-sequence locals signatures labels result dead code before
+        ≡ validate-control-sequence locals signatures labels result dead rest after
+unfolding validate-control-sequence validate-control-instruction flow-from-stack-check
+basic-typing-preserves-validation-mode locals _ _ _ _ (typing-done rest stack)
+    signatures labels result dead = refl
+basic-typing-preserves-validation-mode locals _ _ _ _
+    (typing-next {instruction} {code} {rest} {before} {middle} {after} checked tail)
+    signatures labels result dead =
+  rw (validate-basic-typed dead locals instruction before middle checked)
+    (basic-typing-preserves-validation-mode locals code rest middle after tail
+      signatures labels result dead)
 
 unfoldable pub validate-control-function-with-calls :
     List CallSignature → TypeStack → ResultType → ControlSequence → Check TypeStack
@@ -427,6 +493,13 @@ control-step (control-state (sequence-cons (branch-if _) _) _ _ _) = control-stu
 control-step (control-state (sequence-cons return-control _) _ locals stack) =
     control-returned locals stack
 control-step (control-state (sequence-cons unreachable-control _) _ _ _) = control-trap
+
+pub data ControlRuns : ℕ → ControlState → ControlStepResult → Type 0 where
+  last : (state : ControlState) (result : ControlStepResult)
+      → control-step state ≡ result → ControlRuns 1 state result
+  next : (steps : ℕ) (state middle : ControlState) (result : ControlStepResult)
+      → control-step state ≡ control-next middle
+      → ControlRuns steps middle result → ControlRuns (suc steps) state result
 
 pub block-branch-skips-to-continuation :
     control-step (
@@ -870,6 +943,22 @@ pub validates-a-result-after-unreachable :
     ≡ accepted [ i32-ty ]
 unfolding validate-control-function
 validates-a-result-after-unreachable = refl
+
+pub validates-select-on-a-fully-polymorphic-stack :
+    validate-control-function [] i32-result
+      (sequence-cons unreachable-control (sequence-cons (basic i32-select) sequence-end))
+      ≡ accepted [ i32-ty ]
+unfolding validate-control-function
+validates-select-on-a-fully-polymorphic-stack = refl
+
+pub rejects-select-with-a-known-i64-on-a-polymorphic-stack :
+    validate-control-function [] i32-result
+      (sequence-cons unreachable-control
+        (sequence-cons (basic (push-i64 (normalize w64 0)))
+          (sequence-cons (basic i32-select) sequence-end)))
+      ≡ rejected
+unfolding validate-control-function
+rejects-select-with-a-known-i64-on-a-polymorphic-stack = refl
 
 pub validates-an-operator-with-unknown-operands :
     validate-control-function [] i32-result (

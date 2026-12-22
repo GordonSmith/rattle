@@ -1,10 +1,13 @@
 from Prim.Native.Nat use suc, zero, ℕ
+from std.Bool use Bool, beq, cond, false, not, true, xor, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 from WasmModel.Scalar use
-    BinaryOp, CompareOp, ExecResult, Word, add, add-op, bool-to-i32, count-leading-zeros,
+    BinaryOp, CompareOp, ExecResult, Word, add, add-op, and-op, bit-and, bit-or, bit-xor,
+    bool-to-i32, count-leading-zeros,
     count-ones, count-trailing-zeros, eqz, eval-binary, eval-compare, extend-i32-s-to-i64,
-    extend-i32-u-to-i64, extend-narrow-signed, n16, n32, n8, normalize, returned, rotl-op, rotr-op,
+    extend-i32-u-to-i64, extend-narrow-signed, eq-op, ne-op, n16, n32, n8, normalize, or-op,
+    returned, rotl-op, rotr-op, xor-op,
     trapped, udiv, udiv-op, w32, w64, wrap-i64-to-i32
 
 pub data Value : Type 0 where
@@ -50,6 +53,7 @@ pub data Instruction : Type 0 where
   i64-extend32-s : Instruction
   local-get : ℕ → Instruction
   local-set : ℕ → Instruction
+  i32-select : Instruction
   drop-value : Instruction
   nop : Instruction
 
@@ -145,9 +149,59 @@ validate-step _ i64-extend32-s (i64-ty ∷ rest) = accepted (i64-ty ∷ rest)
 validate-step _ i64-extend32-s _ = rejected
 validate-step locals (local-get index) stack = validate-local-get (type-at index locals) stack
 validate-step locals (local-set index) stack = validate-local-set (type-at index locals) stack
+validate-step _ i32-select (i32-ty ∷ i32-ty ∷ i32-ty ∷ rest) = accepted (i32-ty ∷ rest)
+validate-step _ i32-select _ = rejected
 validate-step _ drop-value (_ ∷ rest) = accepted rest
 validate-step _ drop-value [] = rejected
 validate-step _ nop stack = accepted stack
+
+pub local-get-validates :
+    (locals : TypeStack) (index : ℕ) (ty : ValueType) (stack : TypeStack)
+    → type-at index locals ≡ has-type ty
+    → validate-step locals (local-get index) stack ≡ accepted (ty ∷ stack)
+unfolding validate-step validate-local-get
+local-get-validates locals index ty stack found = rw found refl
+
+pub local-set-validates :
+    (locals : TypeStack) (index : ℕ) (ty : ValueType) (stack : TypeStack)
+    → type-at index locals ≡ has-type ty
+    → validate-step locals (local-set index) (ty ∷ stack) ≡ accepted stack
+unfolding validate-step validate-local-set
+local-set-validates locals index i32-ty stack found = rw found refl
+local-set-validates locals index i64-ty stack found = rw found refl
+
+pub push-i32-validates :
+    (locals : TypeStack) (value : Word w32) (stack : TypeStack)
+    → validate-step locals (push-i32 value) stack ≡ accepted (i32-ty ∷ stack)
+unfolding validate-step
+push-i32-validates locals value stack = refl
+
+pub i32-binary-validates :
+    (locals : TypeStack) (operation : BinaryOp) (stack : TypeStack)
+    → validate-step locals (i32-binary operation) (i32-ty ∷ i32-ty ∷ stack)
+        ≡ accepted (i32-ty ∷ stack)
+unfolding validate-step
+i32-binary-validates locals operation stack = refl
+
+pub i32-compare-validates :
+    (locals : TypeStack) (operation : CompareOp) (stack : TypeStack)
+    → validate-step locals (i32-compare operation) (i32-ty ∷ i32-ty ∷ stack)
+        ≡ accepted (i32-ty ∷ stack)
+unfolding validate-step
+i32-compare-validates locals operation stack = refl
+
+pub i32-eqz-validates :
+    (locals stack : TypeStack)
+    → validate-step locals i32-eqz (i32-ty ∷ stack) ≡ accepted (i32-ty ∷ stack)
+unfolding validate-step
+i32-eqz-validates locals stack = refl
+
+pub i32-select-validates :
+    (locals stack : TypeStack)
+    → validate-step locals i32-select (i32-ty ∷ i32-ty ∷ i32-ty ∷ stack)
+        ≡ accepted (i32-ty ∷ stack)
+unfolding validate-step
+i32-select-validates locals stack = refl
 
 pub data LocalRead : Type 0 where
   local-value : Value → LocalRead
@@ -250,6 +304,9 @@ eval-step i64-extend32-s (i64-val value ∷ rest) =
 eval-step i64-extend32-s _ = stuck
 eval-step (local-get _) _ = stuck
 eval-step (local-set _) _ = stuck
+eval-step i32-select (i32-val condition ∷ i32-val right ∷ i32-val left ∷ rest) =
+    stepped (i32-val (cond (eqz {w = w32} condition) right left) ∷ rest)
+eval-step i32-select _ = stuck
 eval-step drop-value (_ ∷ rest) = stepped rest
 eval-step drop-value [] = stuck
 eval-step nop stack = stepped stack
@@ -305,10 +362,89 @@ pub i32-add-executes :
 unfolding eval-step result-i32 eval-binary add normalize
 i32-add-executes = refl
 
+pub i32-eqz-boolean :
+    (value : Bool) (locals : List Value) (stack : Stack)
+    → eval-state-step i32-eqz locals (i32-val (bool-to-i32 value) ∷ stack)
+        ≡ state-stepped locals (i32-val (bool-to-i32 (not value)) ∷ stack)
+unfolding eval-state-step lift-step eval-step bool-to-i32 eqz normalize
+i32-eqz-boolean false locals stack = refl
+i32-eqz-boolean true locals stack = refl
+
+pub i32-binary-booleans :
+    (left right : Bool) (locals : List Value) (stack : Stack)
+    → (eval-state-step (i32-binary and-op) locals
+        (i32-val (bool-to-i32 right) ∷ i32-val (bool-to-i32 left) ∷ stack)
+        ≡ state-stepped locals (i32-val (bool-to-i32 (left && right)) ∷ stack))
+      × (eval-state-step (i32-binary or-op) locals
+        (i32-val (bool-to-i32 right) ∷ i32-val (bool-to-i32 left) ∷ stack)
+        ≡ state-stepped locals (i32-val (bool-to-i32 (left || right)) ∷ stack))
+      × (eval-state-step (i32-binary xor-op) locals
+        (i32-val (bool-to-i32 right) ∷ i32-val (bool-to-i32 left) ∷ stack)
+        ≡ state-stepped locals (i32-val (bool-to-i32 (xor left right)) ∷ stack))
+      × (eval-state-step (i32-compare eq-op) locals
+        (i32-val (bool-to-i32 right) ∷ i32-val (bool-to-i32 left) ∷ stack)
+        ≡ state-stepped locals (i32-val (bool-to-i32 (beq left right)) ∷ stack))
+      × (eval-state-step (i32-compare ne-op) locals
+        (i32-val (bool-to-i32 right) ∷ i32-val (bool-to-i32 left) ∷ stack)
+        ≡ state-stepped locals (i32-val (bool-to-i32 (xor left right)) ∷ stack))
+unfolding eval-state-step lift-step eval-step result-i32 eval-binary eval-compare
+    bool-to-i32 bit-and bit-or bit-xor normalize xor
+i32-binary-booleans false false locals stack = (refl, refl, refl, refl, refl)
+i32-binary-booleans false true locals stack = (refl, refl, refl, refl, refl)
+i32-binary-booleans true false locals stack = (refl, refl, refl, refl, refl)
+i32-binary-booleans true true locals stack = (refl, refl, refl, refl, refl)
+
+pub i32-compare-evaluates :
+    (operation : CompareOp) (left right : Word w32) (locals : List Value) (stack : Stack)
+    → eval-state-step (i32-compare operation) locals (i32-val right ∷ i32-val left ∷ stack)
+        ≡ state-stepped locals
+          (i32-val (bool-to-i32 (eval-compare {w = w32} operation left right)) ∷ stack)
+unfolding eval-state-step lift-step eval-step
+i32-compare-evaluates operation left right locals stack = refl
+
 pub i32-eqz-pushes-canonical-true :
     eval-step i32-eqz [ i32-val (normalize w32 0) ] ≡ stepped [ i32-val (normalize w32 1) ]
 unfolding eval-step eqz bool-to-i32 normalize
 i32-eqz-pushes-canonical-true = refl
+
+pub i32-select-zero-chooses-second : (left right : Word w32) (rest : Stack)
+    → eval-step i32-select (i32-val (normalize w32 0) ∷ i32-val right ∷ i32-val left ∷ rest)
+      ≡ stepped (i32-val right ∷ rest)
+unfolding eval-step eqz normalize
+i32-select-zero-chooses-second left right rest = refl
+
+pub i32-select-boolean :
+    (condition : Bool) (left right : Word w32) (locals : List Value) (rest : Stack)
+    → eval-state-step i32-select locals
+        (i32-val (bool-to-i32 condition) ∷ i32-val right ∷ i32-val left ∷ rest)
+      ≡ state-stepped locals (i32-val (cond condition left right) ∷ rest)
+unfolding eval-state-step lift-step eval-step eqz bool-to-i32 normalize
+i32-select-boolean true left right locals rest = refl
+i32-select-boolean false left right locals rest = refl
+
+pub i32-select-noncanonical-true-chooses-first : (left right : Word w32) (rest : Stack)
+    → eval-step i32-select
+        (i32-val (normalize w32 4294967295) ∷ i32-val right ∷ i32-val left ∷ rest)
+      ≡ stepped (i32-val left ∷ rest)
+unfolding eval-step eqz normalize
+i32-select-noncanonical-true-chooses-first left right rest = refl
+
+pub i32-select-rejects-mixed-values :
+    validate-step [] i32-select [ i32-ty, i64-ty, i32-ty ] ≡ rejected
+unfolding validate-step
+i32-select-rejects-mixed-values = refl
+
+pub i32-select-rejects-missing-value :
+    validate-step [] i32-select [ i32-ty, i32-ty ] ≡ rejected
+unfolding validate-step
+i32-select-rejects-missing-value = refl
+
+pub i32-select-rejects-i64-condition :
+    eval-step i32-select
+      [ i64-val (normalize w64 1), i32-val (normalize w32 2), i32-val (normalize w32 3) ]
+      ≡ stuck
+unfolding eval-step
+i32-select-rejects-i64-condition = refl
 
 pub i64-eqz-validates-i32-result : validate-step [] i64-eqz [ i64-ty ] ≡ accepted [ i32-ty ]
 unfolding validate-step

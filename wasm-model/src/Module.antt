@@ -1,11 +1,16 @@
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+pub mod StructuredTyping
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from native.Bool use eqb, ltb
 from native.Bridge use le_prop
+from native.List use length, lengths, replicate
 from std.Bool use Bool, cond, false, true
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Path use refl, subst, sym, ◌≡◌
 from std.HLevel use Σ_prop_path
 from std.Logic use ◌⊎◌
+from std.Logic use ◌≢◌
+from WasmModel.Control use ControlRuns, loop
 from WasmModel.Control use
     CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult,
     CopyLocalTypes, ResultType,
@@ -19,7 +24,7 @@ from WasmModel.Control use
     reverse-types-into, sequence-cons, sequence-end, unreachable-control,
     validate-control-function, validate-control-function-with-calls
 from WasmModel.Machine use
-    Check, Stack, TypeStack, Value, ValueType, accepted, drop-value, eval-state-step, eval-step,
+    Check, Instruction, Stack, TypeStack, Value, ValueType, accepted, drop-value, eval-state-step, eval-step,
     has-type, i32-binary, i32-ty, i32-val, i64-ty, i64-val, lift-step, local-get,
     local-get-reads-first-local, local-get-reads-second-local,
     local-get-reads-third-local,
@@ -251,11 +256,39 @@ pub default-locals : TypeStack → List Value
 default-locals [] = []
 default-locals (local-type ∷ rest) = default-value local-type ∷ default-locals rest
 
+pub default-locals-length : (types : TypeStack)
+    → length (default-locals types) ≡ length types
+unfolding default-locals
+default-locals-length [] = refl
+default-locals-length (head ∷ rest) =
+  grind only (default-locals-length rest, lengths)
+
 pub values-match-types : TypeStack → List Value → Bool
 values-match-types [] [] = true
 values-match-types (i32-ty ∷ types) (i32-val _ ∷ values) = values-match-types types values
 values-match-types (i64-ty ∷ types) (i64-val _ ∷ values) = values-match-types types values
 values-match-types _ _ = false
+
+pub values-match-types-length : (types : TypeStack) (values : List Value)
+    → values-match-types types values ≡ true → length values ≡ length types
+unfolding values-match-types
+values-match-types-length [] [] matched = refl
+values-match-types-length [] (_ ∷ _) matched = absurd (grind_qf only matched)
+values-match-types-length (_ ∷ _) [] matched = absurd (grind_qf only matched)
+values-match-types-length (ty ∷ types) (value ∷ values) matched =
+  let rest : values-match-types types values ≡ true = grind only matched in
+  grind only (values-match-types-length types values rest, lengths)
+
+abbrev pub push-i32-arguments : List (Word w32) → Stack → Stack
+push-i32-arguments [] stack = stack
+push-i32-arguments (word ∷ rest) stack =
+  push-i32-arguments rest (i32-val word ∷ stack)
+
+pub i32-arguments-match-types : (words : List (Word w32))
+    → values-match-types (replicate (length words) i32-ty) (map i32-val words) ≡ true
+unfolding values-match-types replicate
+i32-arguments-match-types [] = refl
+i32-arguments-match-types (word ∷ rest) = i32-arguments-match-types rest
 
 pub data ArgumentExtraction : Type 0 where
   arguments-found : List Value → Stack → ArgumentExtraction
@@ -268,6 +301,44 @@ extract-call-arguments (i32-ty ∷ parameters) (i32-val value ∷ stack) argumen
 extract-call-arguments (i64-ty ∷ parameters) (i64-val value ∷ stack) arguments =
     extract-call-arguments parameters stack (i64-val value ∷ arguments)
 extract-call-arguments _ _ _ = arguments-invalid
+
+pub repeat-i32-snoc : (count : ℕ) (rest : TypeStack)
+    → replicate (suc count) i32-ty ++ rest ≡ replicate count i32-ty ++ (i32-ty ∷ rest)
+unfolding replicate
+repeat-i32-snoc zero rest = refl
+repeat-i32-snoc (suc count) rest = rw (repeat-i32-snoc count rest) refl
+
+pub reverse-i32-types : (count : ℕ) (rest : TypeStack)
+    → reverse-types-into (replicate count i32-ty) rest ≡ replicate count i32-ty ++ rest
+unfolding reverse-types-into replicate
+reverse-i32-types zero rest = refl
+reverse-i32-types (suc count) rest =
+  grind only (reverse-i32-types count (i32-ty ∷ rest), repeat-i32-snoc count rest)
+
+pub extract-pushed-i32-arguments :
+    (words : List (Word w32)) (parameters : TypeStack) (stack arguments : List Value)
+    → extract-call-arguments (replicate (length words) i32-ty ++ parameters)
+        (push-i32-arguments words stack) arguments
+      ≡ extract-call-arguments parameters stack (map i32-val words ++ arguments)
+unfolding extract-call-arguments replicate
+extract-pushed-i32-arguments [] parameters stack arguments = refl
+extract-pushed-i32-arguments (word ∷ rest) parameters stack arguments =
+  let aligned : replicate (length (word ∷ rest)) i32-ty ++ parameters
+        ≡ replicate (length rest) i32-ty ++ (i32-ty ∷ parameters) =
+    repeat-i32-snoc (length rest) parameters in
+  rw aligned
+    (extract-pushed-i32-arguments rest (i32-ty ∷ parameters)
+      (i32-val word ∷ stack) arguments)
+
+pub i32-arguments-extracted : (words : List (Word w32)) (remaining : Stack)
+    → extract-call-arguments (reverse-types-into (replicate (length words) i32-ty) [])
+        (push-i32-arguments words remaining) []
+      ≡ arguments-found (map i32-val words) remaining
+unfolding extract-call-arguments
+i32-arguments-extracted words remaining =
+  grind only (reverse-i32-types (length words) [],
+    extract-pushed-i32-arguments words [] remaining [],
+    append-nil (replicate (length words) i32-ty), append-nil (map i32-val words))
 
 pub two-i32-call-arguments-extracted :
     (first second : Word w32)
@@ -463,6 +534,123 @@ run-execution-steps zero _ state = execution-advanced state
 run-execution-steps (suc steps) wasm state =
     continue-execution (execution-step wasm state) (run-execution-steps steps wasm)
 
+pub execution-step-basic :
+    (wasm : WasmModule) (instruction : Instruction) (rest : ControlSequence)
+    (frames : List ControlFrame) (before after : List Value) (stack changed : Stack)
+    (result : ResultType) (callers : List CallFrame)
+    → eval-state-step instruction before stack ≡ state-stepped after changed
+    → execution-step wasm
+        (execution-state (control-state (sequence-cons (basic instruction) rest) frames before stack)
+          result callers)
+      ≡ execution-advanced
+          (execution-state (control-state rest frames after changed) result callers)
+unfolding execution-step control-step lift-control-step lift-control-result
+execution-step-basic (wasm-module types functions exports) instruction rest frames before after
+    stack changed result callers stepped =
+  rw stepped refl
+
+pub run-execution-steps-zero : (wasm : WasmModule) (state : ExecutionState)
+    → run-execution-steps 0 wasm state ≡ execution-advanced state
+unfolding run-execution-steps
+run-execution-steps-zero wasm state = refl
+
+pub control-step-lifts-to-module :
+    (wasm : WasmModule) (state : ControlState) (outcome : ControlStepResult)
+    (result : ResultType) (callers : List CallFrame)
+    → control-step state ≡ outcome → outcome ≢ control-stuck
+    → execution-step wasm (execution-state state result callers)
+        ≡ lift-control-result outcome result callers
+unfolding execution-step control-step
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state sequence-end frames locals stack) outcome result callers stepped not-stuck =
+  rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons (basic instruction) rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons (block body) rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons (loop body) rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons (if-control left right) rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons (call-function index) rest) frames locals stack)
+    outcome result callers stepped not-stuck = absurd (not-stuck (sym stepped))
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons (branch depth) rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons (branch-if depth) rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons return-control rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+control-step-lifts-to-module (wasm-module types functions exports)
+    (control-state (sequence-cons unreachable-control rest) frames locals stack)
+    outcome result callers stepped not-stuck = rw stepped refl
+
+pub continue-execution-identity : (outcome : ExecutionStepResult)
+    → continue-execution outcome execution-advanced ≡ outcome
+unfolding continue-execution
+continue-execution-identity (execution-advanced state) = refl
+continue-execution-identity (execution-finished values) = refl
+continue-execution-identity execution-trap = refl
+continue-execution-identity execution-stuck = refl
+
+pub control-runs-lift-to-module :
+    (wasm : WasmModule) (count : ℕ) (state : ControlState) (outcome : ControlStepResult)
+    (result : ResultType) (callers : List CallFrame)
+    → ControlRuns count state outcome → outcome ≢ control-stuck
+    → run-execution-steps count wasm (execution-state state result callers)
+        ≡ lift-control-result outcome result callers
+unfolding run-execution-steps continue-execution lift-control-result
+control-runs-lift-to-module wasm _ _ outcome result callers (ControlRuns.last state _ stepped) not-stuck =
+  rw (control-step-lifts-to-module wasm state outcome result callers stepped not-stuck)
+    (continue-execution-identity (lift-control-result outcome result callers))
+control-runs-lift-to-module wasm _ _ outcome result callers
+    (ControlRuns.next count state middle _ stepped rest) not-stuck =
+  rw (control-step-lifts-to-module wasm state (control-next middle) result callers stepped
+      (λ impossible. absurd (grind only impossible)))
+    (control-runs-lift-to-module wasm count middle outcome result callers rest not-stuck)
+
+pub run-execution-steps-next :
+    (count : ℕ) (wasm : WasmModule) (before middle : ExecutionState)
+    → execution-step wasm before ≡ execution-advanced middle
+    → run-execution-steps (suc count) wasm before ≡ run-execution-steps count wasm middle
+unfolding run-execution-steps continue-execution
+run-execution-steps-next count wasm before middle stepped = rw stepped refl
+
+pub run-execution-steps-append :
+    (first second : ℕ) (wasm : WasmModule) (before middle : ExecutionState)
+    → run-execution-steps first wasm before ≡ execution-advanced middle
+    → run-execution-steps (first + second) wasm before ≡ run-execution-steps second wasm middle
+unfolding run-execution-steps continue-execution
+run-execution-steps-append zero second wasm before middle prefix =
+  let same : before ≡ middle = grind only prefix in
+  let sum : 0 + second ≡ second = omega in
+  rw (sum, same) refl
+run-execution-steps-append (suc first) second wasm before middle prefix =
+  go (run-execution-steps-append first second wasm) (execution-step wasm before) refl
+  where
+    go : ((start finish : ExecutionState)
+          → run-execution-steps first wasm start ≡ execution-advanced finish
+          → run-execution-steps (first + second) wasm start ≡ run-execution-steps second wasm finish)
+        → (stepped : ExecutionStepResult) → execution-step wasm before ≡ stepped
+        → run-execution-steps (suc first + second) wasm before
+          ≡ run-execution-steps second wasm middle
+    go ih (execution-advanced next) stepped =
+      let suffix : run-execution-steps first wasm next ≡ execution-advanced middle =
+        rw stepped at prefix in
+      let sum : suc first + second ≡ suc (first + second) = omega in
+      rw (sum, stepped)
+        (ih next middle suffix)
+    go ih (execution-finished values) stepped = absurd (grind only (prefix, stepped))
+    go ih execution-trap stepped = absurd (grind only (prefix, stepped))
+    go ih execution-stuck stepped = absurd (grind only (prefix, stepped))
+
 pub resume-caller-pushes-i32-result :
     (sequence : ControlSequence) (frames : List ControlFrame) (locals : List Value)
     (stack : Stack) (returned : Word w32) (callers : List CallFrame)
@@ -502,6 +690,26 @@ execution-step-stores-i32-call-result (wasm-module types functions exports)
     destination rest before after returned callers step =
   rw step refl
 
+pub resumed-call-writes-i32-result-with-context :
+    (wasm : WasmModule) (destination : ℕ) (rest : ControlSequence)
+    (frames : List ControlFrame) (before after : List Value) (stack : Stack)
+    (returned : Word w32) (callee-locals : List Value)
+    (result : ResultType) (callers : List CallFrame)
+    → write-local destination (i32-val returned) before ≡ locals-updated after
+    → run-execution-steps 2 wasm
+        (execution-state (control-state sequence-end [] callee-locals [ i32-val returned ]) i32-result
+          (caller-frame
+            (control-state (sequence-cons (basic (local-set destination)) rest) frames before stack)
+            result ∷ callers))
+        ≡ execution-advanced
+            (execution-state (control-state rest frames after stack) result callers)
+unfolding run-execution-steps continue-execution execution-step control-step lift-control-result
+    lift-control-step resume-caller extract-result-values resume-caller-with-values
+    eval-state-step local-write-step
+resumed-call-writes-i32-result-with-context (wasm-module types functions exports)
+    destination rest frames before after stack returned callee-locals result callers written =
+  rw written refl
+
 pub resumed-call-writes-i32-result :
     (types : List FunctionType) (functions : List Function) (exports : List FunctionExport)
     (destination : ℕ) (rest : ControlSequence)
@@ -514,11 +722,10 @@ pub resumed-call-writes-i32-result :
             i32-result ∷ callers))
         ≡ execution-advanced
             (execution-state (control-state rest [] after []) i32-result callers)
-unfolding run-execution-steps continue-execution execution-step control-step lift-control-result
-    lift-control-step resume-caller extract-result-values resume-caller-with-values
 resumed-call-writes-i32-result types functions exports destination rest before after returned
     callers written =
-  rw (local-set-state-step-from-write destination before after returned written) refl
+  resumed-call-writes-i32-result-with-context (wasm-module types functions exports)
+    destination rest [] before after [] returned [] i32-result callers written
 
 pub execution-step-enters-prepared-call :
     (types : List FunctionType) (functions : List Function) (exports : List FunctionExport)
@@ -732,6 +939,16 @@ constant-i32-assignment-return-module bits =
               (sequence-cons (basic (local-get 0)) sequence-end))) ]
       [ function-export [ 109, 97, 105, 110 ] 0 ]
 
+unfoldable pub two-i32-parameter-constant-assignment-return-local-module :
+    ℕ → ℕ → WasmModule
+two-i32-parameter-constant-assignment-return-local-module bits destination =
+    wasm-module [ function-type [ i32-ty, i32-ty ] i32-result ]
+      [ function-declaration 0 [ i32-ty ]
+          (sequence-cons (basic (push-i32 (normalize w32 bits)))
+            (sequence-cons (basic (local-set destination))
+              (sequence-cons (basic (local-get destination)) sequence-end))) ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
 unfoldable pub constant-if-return-module : ℕ → ℕ → ℕ → ℕ → WasmModule
 constant-if-return-module condition then-value else-value result-value =
     wasm-module [ function-type [] i32-result ]
@@ -768,6 +985,29 @@ unfolding validate-module finish-module-validation validate-module-functions val
     valid-export-name-bytes export-name-absent validate-step normalize
     function-call-signatures resolve-call-signature
 constant-i32-assignment-return-module-validates bits = refl
+
+pub two-i32-parameter-constant-assignment-return-local-module-validates :
+    (bits destination : ℕ) → destination < 3
+    → validate-module
+        (two-i32-parameter-constant-assignment-return-local-module bits destination)
+      ≡ accepted
+        (two-i32-parameter-constant-assignment-return-local-module bits destination)
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    validate-functions bind-check validate-function-with-calls validate-resolved-function
+    function-type-at validate-control-function-with-calls
+    two-i32-parameter-constant-assignment-return-local-module
+    validate-module-exports function-exports-valid has-function function-at
+    valid-export-name-bytes export-name-absent validate-step normalize
+    function-call-signatures resolve-call-signature
+two-i32-parameter-constant-assignment-return-local-module-validates
+    bits zero destination-small = refl
+two-i32-parameter-constant-assignment-return-local-module-validates
+    bits (suc zero) destination-small = refl
+two-i32-parameter-constant-assignment-return-local-module-validates
+    bits (suc (suc zero)) destination-small = refl
+two-i32-parameter-constant-assignment-return-local-module-validates
+    bits (suc (suc (suc destination))) destination-small =
+  absurd (omega destination-small)
 
 pub constant-if-return-module-validates :
     (condition then-value else-value result-value : ℕ)
@@ -809,6 +1049,31 @@ unfolding run-export constant-i32-assignment-return-module normalize
     execution-step control-step lift-control-result lift-control-step eval-state-step
     eval-step
 constant-i32-assignment-return-module-executes bits = refl
+
+pub two-i32-parameter-constant-assignment-return-local-module-executes :
+    (bits destination first second : ℕ) → destination < 3
+    → run-export 4
+        (two-i32-parameter-constant-assignment-return-local-module bits destination)
+        [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 first), i32-val (normalize w32 second) ]
+      ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ])
+unfolding run-export two-i32-parameter-constant-assignment-return-local-module normalize
+    start-exported-execution start-export-lookup export-index-by-name
+    export-name-equal start-execution finish-start-execution prepare-entry
+    prepare-call-from-arguments function-at lookup-entry-function-type
+    function-type-at finish-call-setup values-match-types default-locals
+    default-value reverse-types-into run-execution-steps continue-execution
+    execution-step control-step lift-control-result lift-control-step eval-state-step
+    eval-step
+two-i32-parameter-constant-assignment-return-local-module-executes
+    bits zero first second destination-small = refl
+two-i32-parameter-constant-assignment-return-local-module-executes
+    bits (suc zero) first second destination-small = refl
+two-i32-parameter-constant-assignment-return-local-module-executes
+    bits (suc (suc zero)) first second destination-small = refl
+two-i32-parameter-constant-assignment-return-local-module-executes
+    bits (suc (suc (suc destination))) first second destination-small =
+  absurd (omega destination-small)
 
 pub read-zero-i32-three :
     (index : ℕ) → index < 3

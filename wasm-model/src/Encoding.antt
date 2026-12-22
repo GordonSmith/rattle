@@ -1,0 +1,252 @@
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
+from native.Bool use eqb
+from native.List use length, lengths
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use refl, sym, ◌≡◌
+from WasmModel.Control use
+    ControlInstruction, ControlSequence, block, if-control, loop, sequence-cons, sequence-end
+from WasmModel.Decode use
+    PlainOpcode, SequenceDecoder, SequenceEnd, decode-instruction, decode-sequence, decode-sequence-monotone,
+    decode-sequence-step, decode-step-instruction, decoded, decoded-sequence, decodes-block,
+    decodes-else-prefix, decodes-end-prefix, decodes-if-else, decodes-if-without-else,
+    decodes-loop, decodes-plain-opcode, else-byte, end-byte, plain-opcode-present
+from WasmModel.Machine use accepted
+
+unfoldable pub append-sequence : ControlSequence → ControlSequence → ControlSequence
+append-sequence sequence-end rest = rest
+append-sequence (sequence-cons instruction body) rest =
+  sequence-cons instruction (append-sequence body rest)
+
+pub append-sequence-empty : (body : ControlSequence)
+    → append-sequence body sequence-end ≡ body
+unfolding append-sequence
+append-sequence-empty sequence-end = refl
+append-sequence-empty (sequence-cons instruction body) =
+  rw (append-sequence-empty body) refl
+
+pub append-sequence-assoc : (first second third : ControlSequence)
+    → append-sequence (append-sequence first second) third
+      ≡ append-sequence first (append-sequence second third)
+unfolding append-sequence
+append-sequence-assoc sequence-end second third = refl
+append-sequence-assoc (sequence-cons instruction body) second third =
+  rw (append-sequence-assoc body second third) refl
+
+-- A fragment has no enclosing delimiter. Its decoder preserves any successfully
+-- decoded continuation, including its delimiter, suffix and interpretation of else.
+pub record EncodedSequence (bytes : List ℕ) (body : ControlSequence) : Type 0 where
+  pub budget : ℕ
+  pub bounded : budget ≤ length bytes
+  pub decodes :
+      (fuel : ℕ) (else-ends : Bool) (rest after : List ℕ)
+      (tail : ControlSequence) (ending : SequenceEnd)
+      → decode-sequence fuel else-ends rest ≡ accepted (decoded-sequence tail ending after)
+      → decode-sequence (budget + fuel) else-ends (bytes ++ rest)
+        ≡ accepted (decoded-sequence (append-sequence body tail) ending after)
+
+pub encoded-empty : EncodedSequence [] sequence-end
+unfolding append-sequence
+encoded-empty = record {
+  budget = 0;
+  bounded = omega (lengths);
+  decodes = λ fuel else-ends rest after tail ending parsed.
+    let unchanged : 0 + fuel ≡ fuel = omega in rw unchanged parsed;
+}
+
+pub encoded-instruction :
+    (opcode : ℕ) (immediates : List ℕ) (instruction : ControlInstruction)
+    → eqb opcode 11 ≡ false → eqb opcode 5 ≡ false
+    → ((rest : List ℕ) (recur : SequenceDecoder)
+      → decode-instruction recur opcode (immediates ++ rest)
+        ≡ accepted (decoded instruction rest))
+    → EncodedSequence (opcode ∷ immediates) (sequence-cons instruction sequence-end)
+unfolding append-sequence
+encoded-instruction opcode immediates instruction not-end not-else reads = record {
+  budget = 1;
+  bounded = omega (lengths);
+  decodes = λ fuel else-ends rest after tail ending parsed.
+    let next : 1 + fuel ≡ suc fuel = omega in
+    rw (next, decode-sequence-step fuel else-ends ((opcode ∷ immediates) ++ rest))
+      (decode-step-instruction (decode-sequence fuel) else-ends opcode
+        (immediates ++ rest) rest after instruction tail ending not-end not-else
+        (reads rest (decode-sequence fuel)) parsed);
+}
+
+pub encoded-append :
+    (first-bytes second-bytes : List ℕ) (first second : ControlSequence)
+    → EncodedSequence first-bytes first → EncodedSequence second-bytes second
+    → EncodedSequence (first-bytes ++ second-bytes) (append-sequence first second)
+encoded-append first-bytes second-bytes first second first-encoded second-encoded = record {
+  budget = first-encoded.budget + second-encoded.budget;
+  bounded = omega (lengths, first-encoded.bounded, second-encoded.bounded);
+  decodes = λ fuel else-ends rest after tail ending parsed.
+    let regroup : (first-encoded.budget + second-encoded.budget) + fuel
+          ≡ first-encoded.budget + (second-encoded.budget + fuel) = omega in
+    rw (regroup, append_assoc first-bytes second-bytes rest,
+        append-sequence-assoc first second tail)
+      (first-encoded.decodes (second-encoded.budget + fuel) else-ends
+        (second-bytes ++ rest) after (append-sequence second tail) ending
+        (second-encoded.decodes fuel else-ends rest after tail ending parsed));
+}
+
+pub encoded-label :
+    (opcode : ℕ) (make : ControlSequence → ControlInstruction) (inner-else : Bool)
+    → eqb opcode 11 ≡ false → eqb opcode 5 ≡ false
+    → ((recur : SequenceDecoder) (bytes after : List ℕ) (body : ControlSequence)
+      → recur inner-else bytes ≡ accepted (decoded-sequence body end-byte after)
+      → decode-instruction recur opcode (0x40 ∷ bytes)
+        ≡ accepted (decoded (make body) after))
+    → (bytes : List ℕ) (body : ControlSequence) → EncodedSequence bytes body
+    → EncodedSequence (opcode ∷ 0x40 ∷ (bytes ++ [ 0x0B ]))
+        (sequence-cons (make body) sequence-end)
+unfolding append-sequence
+encoded-label opcode make inner-else not-end not-else reads bytes body encoded = record {
+  budget = encoded.budget + 2;
+  bounded = omega (lengths, encoded.bounded);
+  decodes = λ fuel else-ends rest after tail ending parsed.
+    let inner :
+          decode-sequence (encoded.budget + suc fuel) inner-else (bytes ++ (0x0B ∷ rest))
+          ≡ accepted (decoded-sequence body end-byte rest) =
+        rw (← append-sequence-empty body)
+          (encoded.decodes (suc fuel) inner-else (0x0B ∷ rest) rest sequence-end end-byte
+            (decodes-end-prefix fuel inner-else rest)) in
+    let continued =
+        decode-sequence-monotone fuel (encoded.budget + suc fuel) (omega)
+          else-ends rest tail ending after parsed in
+    let next : (encoded.budget + 2) + fuel ≡ suc (encoded.budget + suc fuel) = omega in
+    rw (next, decode-sequence-step (encoded.budget + suc fuel) else-ends
+          ((opcode ∷ 0x40 ∷ (bytes ++ [ 0x0B ])) ++ rest),
+        append_assoc bytes [ 0x0B ] rest)
+      (decode-step-instruction (decode-sequence (encoded.budget + suc fuel)) else-ends
+        opcode (0x40 ∷ (bytes ++ (0x0B ∷ rest))) rest after (make body) tail ending
+        not-end not-else
+        (reads (decode-sequence (encoded.budget + suc fuel)) (bytes ++ (0x0B ∷ rest))
+          rest body inner) continued);
+}
+
+pub encoded-block : (bytes : List ℕ) (body : ControlSequence)
+    → EncodedSequence bytes body
+    → EncodedSequence (0x02 ∷ 0x40 ∷ (bytes ++ [ 0x0B ]))
+        (sequence-cons (block body) sequence-end)
+encoded-block = encoded-label 0x02 block false refl refl decodes-block
+
+pub encoded-loop : (bytes : List ℕ) (body : ControlSequence)
+    → EncodedSequence bytes body
+    → EncodedSequence (0x03 ∷ 0x40 ∷ (bytes ++ [ 0x0B ]))
+        (sequence-cons (loop body) sequence-end)
+encoded-loop = encoded-label 0x03 loop false refl refl decodes-loop
+
+pub encoded-if-without-else : (bytes : List ℕ) (body : ControlSequence)
+    → EncodedSequence bytes body
+    → EncodedSequence (0x04 ∷ 0x40 ∷ (bytes ++ [ 0x0B ]))
+        (sequence-cons (if-control body sequence-end) sequence-end)
+encoded-if-without-else =
+  encoded-label 0x04 (λ body. if-control body sequence-end) true refl refl decodes-if-without-else
+
+pub encoded-if-else :
+    (then-bytes else-bytes : List ℕ) (then-body else-body : ControlSequence)
+    → EncodedSequence then-bytes then-body → EncodedSequence else-bytes else-body
+    → EncodedSequence
+        (0x04 ∷ 0x40 ∷ (then-bytes ++ (0x05 ∷ (else-bytes ++ [ 0x0B ]))))
+        (sequence-cons (if-control then-body else-body) sequence-end)
+unfolding append-sequence
+encoded-if-else then-bytes else-bytes then-body else-body then-encoded else-encoded = record {
+  budget = then-encoded.budget + else-encoded.budget + 2;
+  bounded = omega (lengths, then-encoded.bounded, else-encoded.bounded);
+  decodes = λ fuel else-ends rest after tail ending parsed.
+    let recur-fuel = then-encoded.budget + else-encoded.budget + suc fuel in
+    let else-rest = else-bytes ++ (0x0B ∷ rest) in
+    let then-parsed :
+          decode-sequence recur-fuel true (then-bytes ++ (0x05 ∷ else-rest))
+          ≡ accepted (decoded-sequence then-body else-byte else-rest) =
+        let regroup : recur-fuel ≡ then-encoded.budget + suc (else-encoded.budget + fuel) =
+              omega in
+        rw (regroup, ← append-sequence-empty then-body)
+          (then-encoded.decodes (suc (else-encoded.budget + fuel)) true
+            (0x05 ∷ else-rest) else-rest sequence-end else-byte
+            (decodes-else-prefix (else-encoded.budget + fuel) else-rest)) in
+    let else-parsed :
+          decode-sequence recur-fuel false else-rest
+          ≡ accepted (decoded-sequence else-body end-byte rest) =
+        let regroup : recur-fuel ≡ else-encoded.budget + suc (then-encoded.budget + fuel) =
+              omega in
+        rw (regroup, ← append-sequence-empty else-body)
+          (else-encoded.decodes (suc (then-encoded.budget + fuel)) false (0x0B ∷ rest) rest
+            sequence-end end-byte (decodes-end-prefix (then-encoded.budget + fuel) false rest)) in
+    let continued =
+        decode-sequence-monotone fuel recur-fuel (omega) else-ends rest tail ending after parsed in
+    let next : (then-encoded.budget + else-encoded.budget + 2) + fuel ≡ suc recur-fuel = omega in
+    rw (next, decode-sequence-step recur-fuel else-ends
+          ((0x04 ∷ 0x40 ∷ (then-bytes ++ (0x05 ∷ (else-bytes ++ [ 0x0B ])))) ++ rest),
+        append_assoc then-bytes (0x05 ∷ (else-bytes ++ [ 0x0B ])) rest,
+        append_assoc else-bytes [ 0x0B ] rest)
+      (decode-step-instruction (decode-sequence recur-fuel) else-ends 0x04
+        (0x40 ∷ (then-bytes ++ (0x05 ∷ else-rest))) rest after
+        (if-control then-body else-body) tail ending refl refl
+        (decodes-if-else (decode-sequence recur-fuel) (then-bytes ++ (0x05 ∷ else-rest))
+          else-rest rest then-body else-body then-parsed else-parsed) continued);
+}
+
+pub encoded-sequence-complete : (bytes : List ℕ) (body : ControlSequence)
+    → EncodedSequence bytes body
+    → decode-sequence (suc (length bytes)) false (bytes ++ [ 0x0B ])
+      ≡ accepted (decoded-sequence body end-byte [])
+encoded-sequence-complete bytes body encoded =
+  decode-sequence-monotone (encoded.budget + 1) (suc (length bytes))
+    (omega encoded.bounded) false (bytes ++ [ 0x0B ]) body end-byte []
+    (rw (← append-sequence-empty body)
+      (encoded.decodes 1 false [ 0x0B ] [] sequence-end end-byte
+        (decodes-end-prefix 0 false [])))
+
+abbrev pub EmitsSequence : List ℕ → List ℕ → Type 0
+EmitsSequence before after =
+  (bytes : List ℕ) × (body : ControlSequence) × (after ≡ before ++ bytes) × EncodedSequence bytes body
+
+pub emits-empty : (before : List ℕ) → EmitsSequence before before
+emits-empty before = ([], sequence-end, sym (append-nil before), encoded-empty)
+
+pub emits-fragment : {before after bytes : List ℕ} {body : ControlSequence}
+    → after ≡ before ++ bytes → EncodedSequence bytes body → EmitsSequence before after
+emits-fragment {bytes} {body} written encoded = (bytes, body, written, encoded)
+
+pub emits-append : {before middle after : List ℕ}
+    → EmitsSequence before middle → EmitsSequence middle after → EmitsSequence before after
+emits-append {before} {middle} {after} first second =
+  (first.0 ++ second.0, append-sequence first.1 second.1,
+    rw (second.2, first.2, append_assoc before first.0 second.0) refl,
+    encoded-append first.0 second.0 first.1 second.1 first.3 second.3)
+
+pub emits-plain-opcode : (before after : List ℕ) (opcode : ℕ)
+    → PlainOpcode opcode → after ≡ before ++ [ opcode ] → EmitsSequence before after
+emits-plain-opcode before after opcode supported written =
+  let (instruction, parsed) = plain-opcode-present opcode supported in
+  ([ opcode ], sequence-cons instruction sequence-end, written,
+    encoded-instruction opcode [] instruction (grind only supported) (grind only supported)
+      (λ rest recur. decodes-plain-opcode recur opcode rest instruction supported parsed))
+
+pub emits-block : {before start finish after : List ℕ}
+    → start ≡ before ++ [ 0x02, 0x40 ] → EmitsSequence start finish
+    → after ≡ finish ++ [ 0x0B ] → EmitsSequence before after
+emits-block {before} {start} {finish} {after} opened inner closed =
+  (0x02 ∷ 0x40 ∷ (inner.0 ++ [ 0x0B ]), sequence-cons (block inner.1) sequence-end,
+    grind only (opened, inner.2, closed, append_assoc), encoded-block inner.0 inner.1 inner.3)
+
+pub emits-loop : {before start finish after : List ℕ}
+    → start ≡ before ++ [ 0x03, 0x40 ] → EmitsSequence start finish
+    → after ≡ finish ++ [ 0x0B ] → EmitsSequence before after
+emits-loop {before} {start} {finish} {after} opened inner closed =
+  (0x03 ∷ 0x40 ∷ (inner.0 ++ [ 0x0B ]), sequence-cons (loop inner.1) sequence-end,
+    grind only (opened, inner.2, closed, append_assoc), encoded-loop inner.0 inner.1 inner.3)
+
+pub emits-if-else : {before start middle else-start finish after : List ℕ}
+    → start ≡ before ++ [ 0x04, 0x40 ] → EmitsSequence start middle
+    → else-start ≡ middle ++ [ 0x05 ] → EmitsSequence else-start finish
+    → after ≡ finish ++ [ 0x0B ] → EmitsSequence before after
+emits-if-else {before} {start} {middle} {else-start} {finish} {after}
+    opened then-emitted separated else-emitted closed =
+  (0x04 ∷ 0x40 ∷ (then-emitted.0 ++ (0x05 ∷ (else-emitted.0 ++ [ 0x0B ]))),
+    sequence-cons (if-control then-emitted.1 else-emitted.1) sequence-end,
+    grind only (opened, then-emitted.2, separated, else-emitted.2, closed, append_assoc),
+    encoded-if-else then-emitted.0 else-emitted.0 then-emitted.1 else-emitted.1
+      then-emitted.3 else-emitted.3)

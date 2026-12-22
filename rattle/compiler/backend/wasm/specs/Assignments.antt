@@ -1,0 +1,255 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.mir.types use operator-BinaryOp as MirBinaryOp, operator-Mode as MirMode
+from Rattle.mir.specs.Meaning use binary_op_of
+from RattleDenotation.Context use Context, gives
+from RattleDenotation.Expressions use Locals, evaluate, read
+from RattleLanguage.Proofs.Options use bind_found
+from RattleLanguage.Syntax use
+  Operand, Rvalue, Ty, UnaryOp, binary, bool, i32, int, operand as source-operand-rvalue,
+  saturating_cast, u32, unary
+from RattleLanguage.Value use Value as SourceValue
+from RattleIntegers.Integer use ℤ
+from Rattle.wasm.specs.Representation use LocalsRelated, LocalsTyped, integer32
+from Rattle.wasm.specs.Lowering use
+  AssignmentSimulation, BooleanBinary, IntegerArithmetic, IntegerBitwise, IntegerComparison,
+  IntegerShift, I32Division, U32Division, OperandHasType, EmitsOperandAssignment,
+  EmitsScalarBinaryAssignment, EmitsBoolNotAssignment, EmitsSaturatingIntegerAssignment,
+  EmitsWrappingSignedDivisionAssignment, basic-done, basic-next, integer32-constant, integer-cast,
+  saturating-integer32-code, wrapping-signed-division-code, operand-lowering-simulates,
+  typed-operand-read, pure-operand, lowered-rvalue-assignment-simulates,
+  defined-bool-not-assignment-simulates, defined-boolean-binary-assignment-simulates,
+  defined-integer-bitwise-assignment-simulates, defined-integer-comparison-assignment-simulates,
+  defined-integer-arithmetic-assignment-simulates, defined-integer-not-assignment-simulates,
+  defined-integer-negation-assignment-simulates, defined-integer-cast-assignment-simulates,
+  defined-saturating-integer32-assignment-simulates, defined-saturating-identity-assignment-simulates,
+  defined-u32-division-assignment-simulates, defined-i32-division-assignment-simulates,
+  defined-wrapping-signed-division-assignment-simulates, defined-integer-shift-assignment-simulates
+from WasmModel.Control use ControlFrame, ControlSequence, ResultType, basic, sequence-cons, sequence-end
+from WasmModel.Encoding use EncodedSequence, append-sequence
+from WasmModel.Machine use Instruction, Stack, Value, i32-binary, i32-compare, i32-eqz, local-set
+from WasmModel.Module use CallFrame, WasmModule
+from WasmModel.Scalar use BinaryOp as ModelBinaryOp, CompareOp, sub-op, xor-op
+from native.List use get_elem?, length
+from std.Bool use Bool, not, true
+from std.List use List, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+pub data AssignmentLowering (types : List Ty) (local : ℕ) (before after : List ℕ) :
+    Rvalue → Ty → ℕ → ControlSequence → Type 0 where
+  assignment-operand : (operand : Operand) (ty : Ty)
+    (emitted : EmitsOperandAssignment local operand before after)
+    → OperandHasType types operand ty
+    → AssignmentLowering types local before after (source-operand-rvalue operand) ty 2
+        (sequence-cons (basic emitted.1) sequence-end)
+  assignment-bool-not : (operand : Operand)
+    (emitted : EmitsBoolNotAssignment local operand before after)
+    → AssignmentLowering types local before after (unary UnaryOp.not bool operand) bool 3
+        (sequence-cons (basic emitted.1.1.1) (sequence-cons (basic i32-eqz) sequence-end))
+  assignment-boolean-binary : (operation : MirBinaryOp) (opcode : ℕ)
+    (instruction : Instruction) (result-function : Bool → Bool → Bool) (left right : Operand)
+    (emitted : EmitsScalarBinaryAssignment local left right opcode instruction before after)
+    → BooleanBinary operation opcode instruction result-function
+    → AssignmentLowering types local before after
+        (binary (binary_op_of operation) bool left right) bool 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic instruction) sequence-end))
+  assignment-integer-bitwise : (operation : MirBinaryOp) (opcode : ℕ)
+    (target-operation : ModelBinaryOp) (result-function : ℕ → ℕ → ℕ)
+    (signed : Bool) (left right : Operand)
+    (emitted : EmitsScalarBinaryAssignment local left right opcode (i32-binary target-operation) before after)
+    → IntegerBitwise operation opcode target-operation result-function
+    → AssignmentLowering types local before after
+        (binary (binary_op_of operation) (int (integer32 signed)) left right) (int (integer32 signed)) 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-binary target-operation)) sequence-end))
+  assignment-integer-comparison : (operation : MirBinaryOp) (signed : Bool) (opcode : ℕ)
+    (target-operation : CompareOp) (left right : Operand)
+    (emitted : EmitsScalarBinaryAssignment local left right opcode (i32-compare target-operation) before after)
+    → IntegerComparison operation signed opcode target-operation
+    → OperandHasType types right (int (integer32 signed))
+    → AssignmentLowering types local before after
+        (binary (binary_op_of operation) (int (integer32 signed)) left right) bool 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-compare target-operation)) sequence-end))
+  assignment-integer-arithmetic : (operation : MirBinaryOp) (opcode : ℕ)
+    (target-operation : ModelBinaryOp) (result-function : ℤ → ℤ → ℤ)
+    (signed : Bool) (left right : Operand)
+    (emitted : EmitsScalarBinaryAssignment local left right opcode (i32-binary target-operation) before after)
+    → IntegerArithmetic operation opcode target-operation result-function
+    → AssignmentLowering types local before after
+        (binary (binary_op_of operation) (int (integer32 signed)) left right) (int (integer32 signed)) 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-binary target-operation)) sequence-end))
+  assignment-integer-not : (signed : Bool) (operand : Operand)
+    (emitted : EmitsScalarBinaryAssignment local operand (integer32-constant signed 4294967295)
+        115 (i32-binary xor-op) before after)
+    → AssignmentLowering types local before after
+        (unary UnaryOp.not (int (integer32 signed)) operand) (int (integer32 signed)) 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-binary xor-op)) sequence-end))
+  assignment-integer-negation : (operand : Operand)
+    (emitted : EmitsScalarBinaryAssignment local (integer32-constant true 0) operand
+        107 (i32-binary sub-op) before after)
+    → AssignmentLowering types local before after (unary UnaryOp.neg (int i32) operand) (int i32) 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-binary sub-op)) sequence-end))
+  assignment-integer-cast : (truncate : Bool) (from : Ty) (signed : Bool) (operand : Operand)
+    (emitted : EmitsOperandAssignment local operand before after)
+    → AssignmentLowering types local before after (integer-cast truncate from signed operand)
+        (int (integer32 signed)) 2 (sequence-cons (basic emitted.1) sequence-end)
+  assignment-saturating-integer : (signed : Bool) (operand : Operand)
+    (emitted : EmitsSaturatingIntegerAssignment local signed operand before after)
+    → AssignmentLowering types local before after
+        (saturating_cast (int (integer32 signed)) (int (integer32 (not signed))) operand)
+        (int (integer32 (not signed))) 7
+        (append-sequence emitted.1.1.1 (saturating-integer32-code signed))
+  assignment-saturating-identity : (signed : Bool) (operand : Operand)
+    (emitted : EmitsOperandAssignment local operand before after)
+    → AssignmentLowering types local before after
+        (saturating_cast (int (integer32 signed)) (int (integer32 signed)) operand)
+        (int (integer32 signed)) 2 (sequence-cons (basic emitted.1) sequence-end)
+  assignment-u32-division : (operation : MirBinaryOp) (opcode : ℕ)
+    (target-operation : ModelBinaryOp) (remainder : Bool) (left right : Operand)
+    (emitted : EmitsScalarBinaryAssignment local left right opcode (i32-binary target-operation) before after)
+    → U32Division operation opcode target-operation remainder
+    → OperandHasType types right (int u32)
+    → AssignmentLowering types local before after
+        (binary (binary_op_of operation) (int u32) left right) (int u32) 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-binary target-operation)) sequence-end))
+  assignment-i32-division : (operation : MirBinaryOp) (opcode : ℕ)
+    (target-operation : ModelBinaryOp) (remainder : Bool) (left right : Operand)
+    (emitted : EmitsScalarBinaryAssignment local left right opcode (i32-binary target-operation) before after)
+    → I32Division operation opcode target-operation remainder
+    → OperandHasType types right (int i32)
+    → AssignmentLowering types local before after
+        (binary (binary_op_of operation) (int i32) left right) (int i32) 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-binary target-operation)) sequence-end))
+  assignment-wrapping-signed-division : (left right : Operand)
+    (emitted : EmitsWrappingSignedDivisionAssignment local left right before after)
+    → OperandHasType types right (int i32)
+    → AssignmentLowering types local before after
+        (binary (binary_op_of (MirBinaryOp.Div MirMode.Wrapping)) (int i32) left right) (int i32) 13
+        (wrapping-signed-division-code emitted.1.3.1 emitted.1.5.1.1)
+  assignment-integer-shift : (operation : MirBinaryOp) (signed : Bool) (opcode : ℕ)
+    (target-operation : ModelBinaryOp) (leftward count-signed : Bool) (left right : Operand)
+    (emitted : EmitsScalarBinaryAssignment local left right opcode (i32-binary target-operation) before after)
+    → IntegerShift operation signed opcode target-operation leftward
+    → OperandHasType types right (int (integer32 count-signed))
+    → AssignmentLowering types local before after
+        (binary (binary_op_of operation) (int (integer32 signed)) left right) (int (integer32 signed)) 4
+        (append-sequence emitted.1.1.1 (sequence-cons (basic (i32-binary target-operation)) sequence-end))
+
+pub assignment-lowering-simulates :
+    (types : List Ty) (local : ℕ) (before after : List ℕ)
+    (expression : Rvalue) (ty : Ty) (count : ℕ) (code : ControlSequence)
+    (context : Context) (source : Locals) (target : List Value) (value : SourceValue) (stack : Stack)
+    (wasm : WasmModule) (frames : List ControlFrame) (rest : ControlSequence)
+    (result : ResultType) (callers : List CallFrame)
+    → AssignmentLowering types local before after expression ty count code
+    → LocalsTyped context types source
+    → LocalsRelated source target
+    → evaluate context source expression ≡ gives value
+    → get_elem? types local ≡ some ty
+    → local < length target
+    → (bytes : List ℕ) × (after ≡ before ++ bytes)
+        × EncodedSequence bytes
+            (append-sequence code (sequence-cons (basic (local-set local)) sequence-end))
+        × AssignmentSimulation context types source target local expression value
+            count code stack wasm frames rest result callers
+unfolding append-sequence evaluate
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-operand operand ty emitted operand-typed)
+    source-typed related evaluated typed bound =
+  let chosen = bind_found (read context source operand) gives evaluated in
+  let reads : read context source operand ≡ some value = grind only (chosen.1, chosen.2) in
+  let loaded = operand-lowering-simulates context source target stack operand emitted.1
+      value emitted.4 related reads in
+  (emitted.0, emitted.2, emitted.3,
+    lowered-rvalue-assignment-simulates context types source target local ty (source-operand-rvalue operand)
+      value loaded.0 1 (sequence-cons (basic emitted.1) sequence-end) stack wasm frames rest result callers
+      (pure-operand operand) evaluated loaded.1
+      (basic-next loaded.2 (basic-done target (loaded.0 ∷ stack)))
+      typed (typed-operand-read context types source operand ty value source-typed operand-typed reads)
+      bound related)
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-bool-not operand emitted)
+    source-typed related evaluated typed bound =
+  defined-bool-not-assignment-simulates local operand before after emitted context types source target
+    value stack wasm frames rest result callers related evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers
+    (assignment-boolean-binary operation opcode instruction result-function left right emitted family)
+    source-typed related evaluated typed bound =
+  defined-boolean-binary-assignment-simulates local operation opcode instruction result-function left right
+    before after emitted context types source target value stack wasm frames rest result callers
+    family related evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers
+    (assignment-integer-bitwise operation opcode target-operation result-function signed left right emitted family)
+    source-typed related evaluated typed bound =
+  defined-integer-bitwise-assignment-simulates local operation opcode target-operation result-function signed
+    left right before after emitted context types source target value stack wasm frames rest result callers
+    family related evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers
+    (assignment-integer-comparison operation signed opcode target-operation left right emitted family right-typed)
+    source-typed related evaluated typed bound =
+  defined-integer-comparison-assignment-simulates local operation signed opcode target-operation left right
+    before after emitted context types source target value stack wasm frames rest result callers
+    family source-typed related right-typed evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers
+    (assignment-integer-arithmetic operation opcode target-operation result-function signed left right emitted family)
+    source-typed related evaluated typed bound =
+  defined-integer-arithmetic-assignment-simulates local operation opcode target-operation result-function signed
+    left right before after emitted context types source target value stack wasm frames rest result callers
+    family related evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-integer-not signed operand emitted)
+    source-typed related evaluated typed bound =
+  defined-integer-not-assignment-simulates local signed operand before after emitted context types source target
+    value stack wasm frames rest result callers related evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-integer-negation operand emitted)
+    source-typed related evaluated typed bound =
+  defined-integer-negation-assignment-simulates local operand before after emitted context types source target
+    value stack wasm frames rest result callers related evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-integer-cast truncate from signed operand emitted)
+    source-typed related evaluated typed bound =
+  let simulated = defined-integer-cast-assignment-simulates local truncate from signed operand before after
+      emitted context types source target value stack wasm frames rest result callers related evaluated typed bound in
+  (emitted.0, simulated.0, simulated.1, simulated.2)
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-saturating-integer signed operand emitted)
+    source-typed related evaluated typed bound =
+  defined-saturating-integer32-assignment-simulates local signed operand before after emitted context types
+    source target value stack wasm frames rest result callers related evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-saturating-identity signed operand emitted)
+    source-typed related evaluated typed bound =
+  let simulated = defined-saturating-identity-assignment-simulates local signed operand before after emitted
+      context types source target value stack wasm frames rest result callers related evaluated typed bound in
+  (emitted.0, simulated.0, simulated.1, simulated.2)
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers
+    (assignment-u32-division operation opcode target-operation remainder left right emitted family right-typed)
+    source-typed related evaluated typed bound =
+  defined-u32-division-assignment-simulates local operation opcode target-operation remainder left right
+    before after emitted context types source target value stack wasm frames rest result callers
+    family source-typed related right-typed evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers
+    (assignment-i32-division operation opcode target-operation remainder left right emitted family right-typed)
+    source-typed related evaluated typed bound =
+  defined-i32-division-assignment-simulates local operation opcode target-operation remainder left right
+    before after emitted context types source target value stack wasm frames rest result callers
+    family source-typed related right-typed evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers (assignment-wrapping-signed-division left right emitted right-typed)
+    source-typed related evaluated typed bound =
+  defined-wrapping-signed-division-assignment-simulates local left right before after emitted context types
+    source target value stack wasm frames rest result callers source-typed related right-typed evaluated typed bound
+assignment-lowering-simulates types local before after _ _ _ _ context source target value stack
+    wasm frames rest result callers
+    (assignment-integer-shift operation signed opcode target-operation leftward count-signed left right
+      emitted family right-typed)
+    source-typed related evaluated typed bound =
+  defined-integer-shift-assignment-simulates local operation signed opcode target-operation leftward count-signed
+    left right before after emitted context types source target value stack wasm frames rest result callers
+    family source-typed related right-typed evaluated typed bound

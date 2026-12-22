@@ -12,10 +12,33 @@ use mir::{
 };
 
 ghost { from Rattle.mir.specs.Internal.Parser use Bytes, Reads };
-ghost { from Rattle.mir.specs.Bodies use Body };
+ghost { from Rattle.mir.specs.Bodies use Body, body_of, arms_with };
+ghost {
+    from Rattle.wasm.specs.LocalPrefix use
+        BodyWritesBelow, ArmsWriteBelow, DefinitionsWriteBelow, DefinitionsStart
+};
 ghost { from Rattle.wasm.types use FunctionDef };
-ghost { from native.List use get_elem? };
-ghost { from std.List use List };
+ghost { from Rattle.wasm.specs.ControlLowering use EmitsExit, EmitsReturn };
+ghost {
+    from Rattle.wasm.specs.Lowering use
+        ScalarType, ScalarTypes, EmitsOperand, EmitsOperandAssignment, EmitsCall, OperandHasType,
+        OperandLocalTypes, ArgumentsLocalTypes
+};
+ghost {
+    from Rattle.wasm.specs.Lowering use
+        I32WrappingArithmetic, I32StrictArithmetic, EmitsWrappingI32Binary, EmitsWrappingI32Assignment,
+        EmitsBoolNot, EmitsBoolNotAssignment, BooleanBinary, EmitsScalarBinary, EmitsScalarBinaryAssignment,
+        IntegerArithmetic, IntegerBitwise, IntegerComparison, mir-integer32 as mir_integer32,
+        integer32-constant as integer32_constant, mir-integer-cast as mir_integer_cast,
+        EmitsSaturatingIntegerCast, EmitsSaturatingIntegerAssignment, I32Division, U32Division,
+        EmitsWrappingSignedDivision, EmitsWrappingSignedDivisionAssignment, IntegerShift
+};
+ghost { from WasmModel.Scalar use BinaryOp as ModelBinaryOp, CompareOp as ModelCompareOp };
+ghost { use WasmModel.Scalar };
+ghost { from Rattle.mir.specs.Meaning use binary_op_of, operand_of, ty_of };
+ghost { from RattleLanguage.Operators use is_shift };
+ghost { from native.List use get_elem?, replicate };
+ghost { from std.List use List, map };
 ghost { from RattleIntegers.Integer use floor_div, modulo, negsuc };
 ghost { from RattleGenerated.Logic use natural };
 ghost { from Prim.Native.Nat use suc };
@@ -29,11 +52,12 @@ ghost {
     from backend.ModuleBytes use
         code-payload as code_payload, export-payload as export_payload,
         function-payload as function_payload, module-bytes as module_bytes_of,
-        section-bytes as section_bytes, type-payload as type_payload, u32-bytes as u32_bytes
+        section-bytes as section_bytes, type-payload as type_payload, u32-bytes as u32_bytes,
+        i32-bytes as i32_bytes, i32-locals-prefix as i32_locals_prefix
 };
 ghost {
     from WasmModel.Decode use
-        Code, all-bytes as all_bytes, decode-module as decode_module,
+        Code, all-bytes as all_bytes, code-locals as code_locals, decode-module as decode_module,
         decode-code as decode_code,
         one-i32-local-code as one_i32_local_code,
         i32-parameter-return-code as i32_parameter_return_code,
@@ -50,6 +74,10 @@ ghost {
         wrapping-mul-assignment-return-code as wrapping_mul_assignment_return_code,
         i32-constant-return-code as i32_constant_return_code,
         i32-constant-assignment-return-code as i32_constant_assignment_return_code,
+        i32-constant-assignment-return-local-code
+            as i32_constant_assignment_return_local_code,
+        decodes-i32-constant-assignment-return-local-code
+            as decodes_i32_constant_assignment_return_local_code,
         decodes-i32-constant-return-two-byte-negative-code
             as decodes_i32_constant_return_two_byte_negative_code,
         decodes-i32-constant-return-three-byte-negative-code
@@ -64,6 +92,8 @@ ghost {
             as decodes_i32_constant_assignment_return_three_byte_negative_code
 };
 ghost { from WasmModel.Machine use accepted };
+ghost { from WasmModel.Encoding use EmitsSequence };
+ghost { from WasmModel.Decode use PlainOpcode };
 ghost { use WasmModel.Module };
 ghost {
     from WasmModel.Module use
@@ -87,6 +117,12 @@ ghost {
             as constant_i32_assignment_return_module_validates,
         constant-i32-assignment-return-module-executes
             as constant_i32_assignment_return_module_executes,
+        two-i32-parameter-constant-assignment-return-local-module
+            as two_i32_parameter_constant_assignment_return_local_module,
+        two-i32-parameter-constant-assignment-return-local-module-validates
+            as two_i32_parameter_constant_assignment_return_local_module_validates,
+        two-i32-parameter-constant-assignment-return-local-module-executes
+            as two_i32_parameter_constant_assignment_return_local_module_executes,
         run-export as run_export,
         emitted-direct-call-module as emitted_direct_call_module,
         emitted-direct-call-module-validates as emitted_direct_call_module_validates,
@@ -128,7 +164,7 @@ ghost {
 };
 ghost {
     from WasmModel.Control use
-        basic, call-assignment-return-code as call_assignment_return_code,
+        basic, branch, call-assignment-return-code as call_assignment_return_code,
         call-index-assignment-return-code as call_index_assignment_return_code,
         i32-argument-call-assignment-return-code
             as i32_argument_call_assignment_return_code,
@@ -196,7 +232,9 @@ ghost {
 ghost {
     from Rattle.wasm.specs.Definitions use
         EmittedBodyOrder, export-names as export_names, layout-counts as layout_counts,
-        parameter-counts as parameter_counts
+        parameter-counts as parameter_counts,
+        code-local-counts as code_local_counts,
+        definition-variable-counts as definition_variable_counts
 };
 ghost {
     from Rattle.wasm.specs.CopyBody use
@@ -208,7 +246,7 @@ ghost {
         item-Entry as Entry_variants_, body-Statement as Statement_,
         rvalue-FunctionRef as FunctionRef_variants,
         rvalue-Operand as Operand_, rvalue-Rvalue as Rvalue_, operator-BinaryOp as BinaryOp_,
-        operator-Mode as Mode_, ty-IntTy as IntTy_, ty-Ty as Ty_
+        operator-Mode as Mode_, operator-UnaryOp as UnaryOp_, ty-IntTy as IntTy_, ty-Ty as Ty_
 };
 ghost { use Rattle.mir.specs.Internal.Grammar };
 
@@ -1336,6 +1374,15 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
                             (export_names definitions.now) codes))
             × ((entries : List (FunctionDef × Bytes))
                 × EmittedBodyOrder entries definitions.now bodies)
+            × ((codes : List Code)
+                × bodies_decode bodies codes
+                × (decode_module bytes
+                    ≡ accepted
+                        (written_module (parameter_counts definitions.now)
+                            (export_names definitions.now) codes))
+                × (code_local_counts codes ≡ definition_variable_counts definitions.now))
+            × DefinitionsWriteBelow definitions.now
+            × DefinitionsStart definitions.now
     }
     ensures constant_return_decodes {
         (only : _)
@@ -2495,6 +2542,59 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
                   (indexed_wrapping_mul_input right input_left input_right))
               ])
     }
+    ensures two_i32_parameter_constant_assignment_return_local_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → only.function.now.body.count ≡ 2
+        → (destination bits : ℕ)
+        → destination < 3
+        → bits < 64
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign destination
+                (Rvalue_.Operand
+                    (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+            only.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy destination))
+            assign_rest []
+        → (input_left input_right : ℕ)
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (decode_module bytes
+            ≡ accepted
+                (two_i32_parameter_constant_assignment_return_local_module
+                    bits destination))
+          × (validate_module
+              (two_i32_parameter_constant_assignment_return_local_module
+                bits destination)
+              ≡ accepted
+                (two_i32_parameter_constant_assignment_return_local_module
+                  bits destination))
+          × (run_export 4
+              (two_i32_parameter_constant_assignment_return_local_module
+                bits destination)
+              [ 109, 97, 105, 110 ]
+              [ Machine.i32-val (normalize w32 input_left),
+                Machine.i32-val (normalize w32 input_right) ]
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val (normalize w32 bits) ]))
+          × (decode_code
+              [ 1, 1, 0x7F, 0x41, bits, 0x21, destination, 0x20, destination, 0x0B ]
+              ≡ accepted
+                  (i32_constant_assignment_return_local_code bits destination))
+    }
     ensures copy_sequence_assignment_return_decodes {
         (only : _)
         → length definitions.now ≡ 1
@@ -2600,6 +2700,17 @@ fn validate_function(function: &Function<'_>) -> Result<(u32, u32, u32), Error>
         → parameters ≡ length function.now.parameters
         × variables ≡ length function.now.variables
         × locals ≡ parameters + variables
+    }
+    ensures start_entry {
+        (layout : ℕ × ℕ × ℕ)
+        → result ≡ Ok layout → function.now.entry ≡ Entry_variants_.Start
+    }
+    ensures scalar_types {
+        (layout : ℕ × ℕ × ℕ)
+        → result ≡ Ok layout
+        → ScalarTypes function.now.parameters
+            × ScalarTypes function.now.variables
+            × ScalarType function.now.result
     }
     ensures nullary_i32 {
         function.now.generics.parameter_count ≡ 0
@@ -3474,6 +3585,36 @@ fn emit_function_body(
           × (decode_code bytes
             ≡ accepted (i32_constant_assignment_return_code bits))
     }
+    ensures two_i32_parameter_constant_assignment_return_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 3
+        → function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (destination bits : ℕ)
+        → destination < 3
+        → bits < 64
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign destination
+                (Rvalue_.Operand
+                    (Operand_.Constant (Ty_.Int IntTy_.I32) bits)))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy destination))
+            assign_rest []
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x41, bits, 0x21, destination, 0x20, destination, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted
+                (i32_constant_assignment_return_local_code bits destination))
+    }
     ensures constant_i32_assignment_one_byte_negative_decodes {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -3736,6 +3877,15 @@ fn emit_function_body(
           × (decode_code bytes
             ≡ accepted (i32_constant_assignment_return_code bits))
     }
+    ensures decoded {
+        (bytes : Bytes) → result ≡ Ok bytes
+        → (body : Code) × (decode_code bytes ≡ accepted body)
+            × (length (code_locals body) ≡ variable_count)
+    }
+    ensures writes_below {
+        (bytes : Bytes) → result ≡ Ok bytes
+        → BodyWritesBelow local_count (body_of function.now.body)
+    }
 {
     let mut code = Writer::new();
     let mut controls = Vec::new();
@@ -3751,12 +3901,7 @@ fn emit_function_body(
     let mut parameters = function.parameters.clone();
     while let Some(ty) = parameters.next() {
         if ty == Ty::Bool {
-            code.push_byte(0x20);
-            code.push_u32(parameter_index);
-            code.push_byte(0x45);
-            code.push_byte(0x45);
-            code.push_byte(0x21);
-            code.push_u32(parameter_index);
+            emit_boolean_parameter(&mut code, parameter_index);
         }
         parameter_index = match parameter_index.checked_add(1) {
             Some(index) => index,
@@ -3847,6 +3992,17 @@ fn emit_function_body(
     }
     code.push_byte(0x0B);
     Ok(code.finish())
+}
+
+fn emit_boolean_parameter(code: &mut Writer, index: u32)
+    ensures encoded { EmitsSequence code.old code.new }
+{
+    code.push_byte(0x20);
+    code.push_u32(index);
+    emit_plain_opcode(code, 0x45);
+    emit_plain_opcode(code, 0x45);
+    code.push_byte(0x21);
+    code.push_u32(index);
 }
 
 fn emit_assignment(
@@ -4151,6 +4307,28 @@ fn emit_assignment(
         × (decode_instruction recur 0x21 (destination ∷ rest)
             ≡ accepted (decoded (basic (Machine.local-set destination)) rest))
     }
+    ensures two_i32_parameter_constant_assignment_decodes {
+        function.now.parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 3
+        → (destination bits : ℕ)
+        → destination < 3
+        → bits < 64
+        → local ≡ destination
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → result ≡ Ok tt
+        → (rest : List ℕ)
+        → (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [ 0x41, bits, 0x21, destination ])
+        × (decode_instruction recur 0x41
+            (bits ∷ 0x21 ∷ destination ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits)
+                (0x21 ∷ destination ∷ rest)))
+        × (decode_instruction recur 0x21 (destination ∷ rest)
+            ≡ accepted
+                (decoded (basic (Machine.local-set destination)) rest))
+    }
     ensures wrapping_i32_add {
         (left right : ℕ)
         → function.now.parameters ≡ []
@@ -4372,6 +4550,145 @@ fn emit_assignment(
         × (decode_instruction recur 0x21 (0 ∷ rest)
             ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
     }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures destination { result ≡ Ok tt → local < local_count }
+    ensures operand_lowered {
+        (operand : Operand_)
+        → rvalue ≡ Rvalue_.Operand operand
+        → result ≡ Ok tt
+        → EmitsOperandAssignment local (operand_of operand) code.old code.new
+    }
+    ensures wrapping_i32_binary_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        → I32WrappingArithmetic operation opcode target
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsWrappingI32Assignment local (operand_of left) (operand_of right)
+            opcode target code.old code.new
+    }
+    ensures strict_i32_binary_lowered {
+        (operation wrapped : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        → I32StrictArithmetic operation wrapped opcode target
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsWrappingI32Assignment local (operand_of left) (operand_of right)
+            opcode target code.old code.new
+    }
+    ensures bool_not_lowered {
+        (operand : Operand_)
+        → rvalue ≡ Rvalue_.Unary UnaryOp_.Not Ty_.Bool operand
+        → result ≡ Ok tt
+        → EmitsBoolNotAssignment local (operand_of operand) code.old code.new
+    }
+    ensures bool_binary_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (instruction : Machine.Instruction)
+        (result_function : Bool → Bool → Bool)
+        → BooleanBinary operation opcode instruction result_function
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation Ty_.Bool left right
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of left) (operand_of right)
+            opcode instruction code.old code.new
+    }
+    ensures integer_bitwise_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        (result_function : ℕ → ℕ → ℕ)
+        → IntegerBitwise operation opcode target result_function
+        → (signed : Bool) (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures integer_comparison_lowered {
+        (operation : BinaryOp_) (signed : Bool) (opcode : ℕ) (target : ModelCompareOp)
+        → IntegerComparison operation signed opcode target
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of left) (operand_of right)
+            opcode (Machine.i32-compare target) code.old code.new
+    }
+    ensures integer_arithmetic_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        (result_function : ℤ → ℤ → ℤ)
+        → IntegerArithmetic operation opcode target result_function
+        → (signed : Bool) (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures integer_not_lowered {
+        (signed : Bool) (operand : Operand_)
+        → rvalue ≡ Rvalue_.Unary UnaryOp_.Not (mir_integer32 signed) operand
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of operand) (integer32_constant signed 4294967295)
+            115 (Machine.i32-binary Scalar.xor-op) code.old code.new
+    }
+    ensures integer_negation_lowered {
+        (operand : Operand_)
+        → rvalue ≡ Rvalue_.Unary UnaryOp_.Neg (Ty_.Int IntTy_.I32) operand
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (integer32_constant true 0) (operand_of operand)
+            107 (Machine.i32-binary Scalar.sub-op) code.old code.new
+    }
+    ensures integer_cast_lowered {
+        (truncate : Bool) (from : Ty_) (signed : Bool) (operand : Operand_)
+        → rvalue ≡ mir_integer_cast truncate from signed operand
+        → result ≡ Ok tt
+        → EmitsOperandAssignment local (operand_of operand) code.old code.new
+    }
+    ensures saturating_integer_cast_lowered {
+        (signed : Bool) (operand : Operand_)
+        → rvalue ≡ Rvalue_.SaturatingCast (mir_integer32 signed) (mir_integer32 (not signed)) operand
+        → result ≡ Ok tt
+        → EmitsSaturatingIntegerAssignment local signed (operand_of operand) code.old code.new
+    }
+    ensures saturating_identity_cast_lowered {
+        (signed : Bool) (operand : Operand_)
+        → rvalue ≡ Rvalue_.SaturatingCast (mir_integer32 signed) (mir_integer32 signed) operand
+        → result ≡ Ok tt
+        → EmitsOperandAssignment local (operand_of operand) code.old code.new
+    }
+    ensures u32_division_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp) (remainder : Bool)
+        → U32Division operation opcode target remainder
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.U32) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures i32_division_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp) (remainder : Bool)
+        → I32Division operation opcode target remainder
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures wrapping_signed_division_lowered {
+        (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary (BinaryOp_.Div Mode_.Wrapping) (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsWrappingSignedDivisionAssignment local (operand_of left) (operand_of right) code.old code.new
+    }
+    ensures integer_shift_lowered {
+        (operation : BinaryOp_) (signed : Bool) (opcode : ℕ) (target : ModelBinaryOp) (leftward : Bool)
+        → IntegerShift operation signed opcode target leftward
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinaryAssignment local (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+          × ((count_signed : Bool)
+            × OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+                (operand_of right) (ty_of (mir_integer32 count_signed)))
+    }
 {
     if local >= local_count {
         return Err(Error::IllTypedMir);
@@ -4395,6 +4712,11 @@ fn emit_call_instruction(code: &mut Writer, function_index: u32, local: u32)
         function_index < 128
         → local < 128
         → code.new ≡ code.old ++ [ 0x10, function_index, 0x21, local ]
+    }
+    ensures encoded { EmitsSequence code.old code.new }
+    ensures written {
+        code.new ≡ code.old ++ [ 0x10 ] ++ u32_bytes function_index
+            ++ [ 0x21 ] ++ u32_bytes local
     }
 {
     code.push_byte(0x10);
@@ -4571,6 +4893,24 @@ fn emit_call(
         → definition.function.now.result ≡ Ty_.Int IntTy_.I32
         → result ≡ Ok tt
     }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures destination { result ≡ Ok tt → local < local_count }
+    ensures arguments_lowered {
+        result ≡ Ok tt
+        → EmitsCall definitions.now callee operands local code.old code.new
+    }
+    ensures arguments_typed {
+        result ≡ Ok tt
+        → ArgumentsLocalTypes
+            (replicate (length function.now.parameters + length function.now.variables) Machine.i32-ty)
+            (map operand_of operands)
+    }
+    ensures destination_typed {
+        result ≡ Ok tt
+        → OperandLocalTypes
+            (replicate (length function.now.parameters + length function.now.variables) Machine.i32-ty)
+            (operand_of (Operand_.Copy local))
+    }
 {
     let (id, generic_arguments) = match callee {
         FunctionRef::Function(id, arguments) => (id, arguments),
@@ -4626,6 +4966,7 @@ fn emit_conditional(
     controls: &mut Vec<u32>,
     wasm_depth: u32,
 ) -> Result<(), Error>
+    ensures control_stack { controls.new ≡ controls.old }
     ensures constant_i32_return_branches {
         (condition_bits then_bits else_bits : ℕ)
         → condition_bits < 2
@@ -4670,6 +5011,12 @@ fn emit_conditional(
         → decode_code (code.new ++ [ 0x0B ])
             ≡ accepted (i32_if_return_code condition_bits then_bits else_bits)
     }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures writes_below {
+        result ≡ Ok tt
+        → BodyWritesBelow local_count (body_of then_body)
+            × BodyWritesBelow local_count (body_of else_body)
+    }
 {
     let inner_depth = match wasm_depth.checked_add(1) {
         Some(depth) => depth,
@@ -4711,7 +5058,13 @@ fn emit_switch<'a>(
     definitions: &[FunctionDef<'_, '_>],
     controls: &mut Vec<u32>,
     wasm_depth: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures control_stack { controls.new ≡ controls.old }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures writes_below {
+        result ≡ Ok tt → ArmsWriteBelow local_count (arms_with body_of arms otherwise)
+    }
+{
     let operand_ty = match operand_type(operand, function) {
         Ok(ty) => {
             if !is_wasm_i32(ty) {
@@ -4746,7 +5099,13 @@ fn emit_switch_arms<'a>(
     definitions: &[FunctionDef<'_, '_>],
     controls: &mut Vec<u32>,
     wasm_depth: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures control_stack { controls.new ≡ controls.old }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures writes_below {
+        result ≡ Ok tt → ArmsWriteBelow local_count (arms_with body_of arms otherwise)
+    }
+{
     let arm = match arms.next() {
         Some(arm) => arm,
         None => {
@@ -4773,18 +5132,16 @@ fn emit_switch_arms<'a>(
             return Err(Error::IllTypedMir);
         }
         emit_operand(code, operand, operand_ty, function)?;
-        code.push_byte(0x41);
-        code.push_i32(i32::from_le_bytes(bits.to_le_bytes()));
-        code.push_byte(0x46);
+        emit_i32_constant(code, bits)?;
+        emit_plain_opcode(code, 0x46);
         if has_key {
-            code.push_byte(0x72);
+            emit_plain_opcode(code, 0x72);
         } else {
             has_key = true;
         }
     }
     if !has_key {
-        code.push_byte(0x41);
-        code.push_i32(0);
+        emit_i32_constant(code, 0)?;
     }
 
     let inner_depth = match wasm_depth.checked_add(1) {
@@ -4827,7 +5184,13 @@ fn emit_loop(
     definitions: &[FunctionDef<'_, '_>],
     controls: &mut Vec<u32>,
     wasm_depth: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures control_stack { controls.new ≡ controls.old }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures writes_below {
+        result ≡ Ok tt → BodyWritesBelow local_count (body_of body)
+    }
+{
     let inner_depth = match wasm_depth.checked_add(1) {
         Some(depth) => depth,
         None => return Err(Error::TooLarge),
@@ -4860,7 +5223,13 @@ fn emit_block(
     definitions: &[FunctionDef<'_, '_>],
     controls: &mut Vec<u32>,
     wasm_depth: u32,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures control_stack { controls.new ≡ controls.old }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures writes_below {
+        result ≡ Ok tt → BodyWritesBelow local_count (body_of body)
+    }
+{
     let inner_depth = match wasm_depth.checked_add(1) {
         Some(depth) => depth,
         None => return Err(Error::TooLarge),
@@ -4892,6 +5261,7 @@ fn emit_statements(
     controls: &mut Vec<u32>,
     wasm_depth: u32,
 ) -> Result<(), Error>
+    ensures control_stack { controls.new ≡ controls.old }
     ensures constant_i32_return {
         (bits : ℕ)
         → bits < 64
@@ -4930,6 +5300,10 @@ fn emit_statements(
             0x41, then_bits, 0x0F, 0x05,
             0x41, else_bits, 0x0F, 0x0B
         ]
+    }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures writes_below {
+        result ≡ Ok tt → BodyWritesBelow local_count (body_of statements)
     }
 {
     while let Some(statement) = statements.next() {
@@ -4997,36 +5371,93 @@ fn emit_statements(
                 )?
             }
             Statement::Exit(levels) => {
-                let level = match usize::try_from(levels) {
-                    Ok(level) => level,
-                    Err(_) => return Err(Error::IllTypedMir),
-                };
-                let offset = match level.checked_add(1) {
-                    Some(offset) => offset,
-                    None => return Err(Error::IllTypedMir),
-                };
-                let index = match controls.len().checked_sub(offset) {
-                    Some(index) => index,
-                    None => return Err(Error::IllTypedMir),
-                };
-                let target_depth = controls[index];
-                let branch_depth = match wasm_depth
-                    .checked_sub(target_depth)
-                    .and_then(|depth| depth.checked_sub(1))
-                {
-                    Some(depth) => depth,
-                    None => return Err(Error::IllTypedMir),
-                };
-                code.push_byte(0x0C);
-                code.push_u32(branch_depth);
+                emit_exit(code, levels, controls.as_slice(), wasm_depth)?;
             }
             Statement::Return(operand) => {
-                emit_operand(code, operand, function.result, function)?;
-                code.push_byte(0x0F);
+                emit_return(code, operand, function)?;
             }
             _ => return Err(Error::UnsupportedMir),
         }
     }
+    Ok(())
+}
+
+fn emit_return(
+    code: &mut Writer,
+    operand: Operand,
+    function: &Function<'_>,
+) -> Result<(), Error>
+    ensures constant_i32 {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → bits < 64
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [ 0x41, bits, 0x0F ]
+    }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures lowered {
+        result ≡ Ok tt → EmitsReturn (operand_of operand) code.old code.new
+    }
+    ensures local_types {
+        result ≡ Ok tt
+        → OperandLocalTypes
+            (replicate (length function.now.parameters + length function.now.variables) Machine.i32-ty)
+            (operand_of operand)
+    }
+    ensures operand_type {
+        result ≡ Ok tt
+        → OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+            (operand_of operand) (ty_of function.now.result)
+    }
+{
+    emit_operand(code, operand, function.result, function)?;
+    emit_plain_opcode(code, 0x0F);
+    Ok(())
+}
+
+fn emit_exit(
+    code: &mut Writer,
+    levels: u32,
+    controls: &[u32],
+    wasm_depth: u32,
+) -> Result<(), Error>
+    ensures selected {
+        result ≡ Ok tt
+        → EmitsExit levels controls.now wasm_depth code.old code.new
+    }
+    ensures unchanged_on_error { result ≢ Ok tt → code.new ≡ code.old }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures decodes {
+        result ≡ Ok tt
+        → (depth : ℕ)
+          × (code.new ≡ code.old ++ [ 0x0C ] ++ u32_bytes depth)
+          × ((rest : List ℕ) (recur : SequenceDecoder)
+              → decode_instruction recur 0x0C (u32_bytes depth ++ rest)
+                  ≡ accepted (decoded (branch depth) rest))
+    }
+{
+    let level = match usize::try_from(levels) {
+        Ok(level) => level,
+        Err(_) => return Err(Error::IllTypedMir),
+    };
+    let offset = match level.checked_add(1) {
+        Some(offset) => offset,
+        None => return Err(Error::IllTypedMir),
+    };
+    let index = match controls.len().checked_sub(offset) {
+        Some(index) => index,
+        None => return Err(Error::IllTypedMir),
+    };
+    let target_depth = controls[index];
+    let branch_depth = match wasm_depth
+        .checked_sub(target_depth)
+        .and_then(|depth| depth.checked_sub(1))
+    {
+        Some(depth) => depth,
+        None => return Err(Error::IllTypedMir),
+    };
+    code.push_byte(0x0C);
+    code.push_u32(branch_depth);
     Ok(())
 }
 
@@ -5420,6 +5851,161 @@ fn emit_rvalue(
                   (decoded
                     (i32_constant_instruction (4294967295 - n)) rest))
     }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures operand_lowered {
+        (operand : Operand_)
+        → rvalue ≡ Rvalue_.Operand operand
+        → result ≡ Ok tt
+        → EmitsOperand (operand_of operand) code.old code.new
+    }
+    ensures wrapping_i32_binary_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        → I32WrappingArithmetic operation opcode target
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsWrappingI32Binary (operand_of left) (operand_of right)
+            opcode target code.old code.new
+    }
+    ensures strict_i32_binary_lowered {
+        (operation wrapped : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        → I32StrictArithmetic operation wrapped opcode target
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsWrappingI32Binary (operand_of left) (operand_of right)
+            opcode target code.old code.new
+    }
+    ensures bool_not_lowered {
+        (operand : Operand_)
+        → rvalue ≡ Rvalue_.Unary UnaryOp_.Not Ty_.Bool operand
+        → result ≡ Ok tt
+        → EmitsBoolNot (operand_of operand) code.old code.new
+    }
+    ensures bool_binary_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (instruction : Machine.Instruction)
+        (result_function : Bool → Bool → Bool)
+        → BooleanBinary operation opcode instruction result_function
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation Ty_.Bool left right
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode instruction code.old code.new
+    }
+    ensures integer_bitwise_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        (result_function : ℕ → ℕ → ℕ)
+        → IntegerBitwise operation opcode target result_function
+        → (signed : Bool) (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures integer_comparison_lowered {
+        (operation : BinaryOp_) (signed : Bool) (opcode : ℕ) (target : ModelCompareOp)
+        → IntegerComparison operation signed opcode target
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode (Machine.i32-compare target) code.old code.new
+    }
+    ensures integer_arithmetic_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp)
+        (result_function : ℤ → ℤ → ℤ)
+        → IntegerArithmetic operation opcode target result_function
+        → (signed : Bool) (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures integer_not_lowered {
+        (signed : Bool) (operand : Operand_)
+        → rvalue ≡ Rvalue_.Unary UnaryOp_.Not (mir_integer32 signed) operand
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of operand) (integer32_constant signed 4294967295)
+            115 (Machine.i32-binary Scalar.xor-op) code.old code.new
+    }
+    ensures integer_negation_lowered {
+        (operand : Operand_)
+        → rvalue ≡ Rvalue_.Unary UnaryOp_.Neg (Ty_.Int IntTy_.I32) operand
+        → result ≡ Ok tt
+        → EmitsScalarBinary (integer32_constant true 0) (operand_of operand)
+            107 (Machine.i32-binary Scalar.sub-op) code.old code.new
+    }
+    ensures integer_cast_lowered {
+        (truncate : Bool) (from : Ty_) (signed : Bool) (operand : Operand_)
+        → rvalue ≡ mir_integer_cast truncate from signed operand
+        → result ≡ Ok tt
+        → EmitsOperand (operand_of operand) code.old code.new
+    }
+    ensures saturating_integer_cast_lowered {
+        (signed : Bool) (operand : Operand_)
+        → rvalue ≡ Rvalue_.SaturatingCast (mir_integer32 signed) (mir_integer32 (not signed)) operand
+        → result ≡ Ok tt
+        → EmitsSaturatingIntegerCast signed (operand_of operand) code.old code.new
+    }
+    ensures saturating_identity_cast_lowered {
+        (signed : Bool) (operand : Operand_)
+        → rvalue ≡ Rvalue_.SaturatingCast (mir_integer32 signed) (mir_integer32 signed) operand
+        → result ≡ Ok tt
+        → EmitsOperand (operand_of operand) code.old code.new
+    }
+    ensures u32_division_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp) (remainder : Bool)
+        → U32Division operation opcode target remainder
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.U32) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures i32_division_lowered {
+        (operation : BinaryOp_) (opcode : ℕ) (target : ModelBinaryOp) (remainder : Bool)
+        → I32Division operation opcode target remainder
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+    }
+    ensures wrapping_signed_division_lowered {
+        (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary (BinaryOp_.Div Mode_.Wrapping) (Ty_.Int IntTy_.I32) left right
+        → result ≡ Ok tt
+        → EmitsWrappingSignedDivision (operand_of left) (operand_of right) code.old code.new
+    }
+    ensures integer_shift_lowered {
+        (operation : BinaryOp_) (signed : Bool) (opcode : ℕ) (target : ModelBinaryOp) (leftward : Bool)
+        → IntegerShift operation signed opcode target leftward
+        → (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation (mir_integer32 signed) left right
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+          × ((count_signed : Bool)
+            × OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+                (operand_of right) (ty_of (mir_integer32 count_signed)))
+    }
+    ensures operand_type {
+        (operand : Operand_)
+        → rvalue ≡ Rvalue_.Operand operand
+        → result ≡ Ok tt
+        → OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+            (operand_of operand) (ty_of expected_ty)
+    }
+    ensures binary_operand_types {
+        (operation : BinaryOp_) (operand_ty : Ty_) (left right : Operand_)
+        → rvalue ≡ Rvalue_.Binary operation operand_ty left right
+        → is_shift (binary_op_of operation) ≡ false
+        → result ≡ Ok tt
+        → OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+            (operand_of left) (ty_of operand_ty)
+          × OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+            (operand_of right) (ty_of operand_ty)
+    }
 {
     match rvalue {
         Rvalue::Operand(operand) => emit_operand(code, operand, expected_ty, function),
@@ -5438,12 +6024,11 @@ fn emit_rvalue(
             }
             if operand_ty == Ty::Bool {
                 emit_operand(code, operand, operand_ty, function)?;
-                code.push_byte(0x45);
+                emit_plain_opcode(code, 0x45);
             } else if is_integer_i32(operand_ty) {
                 emit_operand(code, operand, operand_ty, function)?;
-                code.push_byte(0x41);
-                code.push_i32(-1);
-                code.push_byte(0x73);
+                emit_i32_constant(code, u32::MAX)?;
+                emit_plain_opcode(code, 0x73);
             } else {
                 return Err(Error::UnsupportedMir);
             }
@@ -5454,10 +6039,9 @@ fn emit_rvalue(
             if expected_ty != ty {
                 return Err(Error::IllTypedMir);
             }
-            code.push_byte(0x41);
-            code.push_i32(0);
+            emit_i32_constant(code, 0)?;
             emit_operand(code, operand, ty, function)?;
-            code.push_byte(0x6B);
+            emit_plain_opcode(code, 0x6B);
             Ok(())
         }
         Rvalue::Binary(operation, operand_ty, left, right) => {
@@ -5570,7 +6154,7 @@ fn emit_rvalue(
             }
             emit_operand(code, left, operand_ty, function)?;
             emit_operand(code, right, operand_ty, function)?;
-            code.push_byte(opcode);
+            emit_plain_opcode(code, opcode);
             Ok(())
         }
         _ => Err(Error::UnsupportedMir),
@@ -5585,7 +6169,23 @@ fn emit_cast(
     operand: Operand,
     expected_ty: Ty,
     function: &Function<'_>,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures direct_lowered {
+        ((kind ≡ types.CastKind.Exact) ⊎ ((kind ≡ types.CastKind.Truncating)
+          ⊎ ((kind ≡ types.CastKind.Saturating) × (from ≡ to))))
+        → result ≡ Ok tt
+        → EmitsOperand (operand_of operand) code.old code.new
+    }
+    ensures saturating_integer_lowered {
+        (signed : Bool)
+        → kind ≡ types.CastKind.Saturating
+        → from ≡ mir_integer32 signed
+        → to ≡ mir_integer32 (not signed)
+        → result ≡ Ok tt
+        → EmitsSaturatingIntegerCast signed (operand_of operand) code.old code.new
+    }
+{
     if to != expected_ty {
         return Err(Error::IllTypedMir);
     }
@@ -5604,25 +6204,21 @@ fn emit_cast(
     if kind == CastKind::Saturating && from != to {
         match (from, to) {
             (Ty::Int(IntTy::I32), Ty::Int(IntTy::U32)) => {
-                code.push_byte(0x41);
-                code.push_i32(0);
+                emit_i32_constant(code, 0)?;
                 emit_operand(code, operand, from, function)?;
                 emit_operand(code, operand, from, function)?;
-                code.push_byte(0x41);
-                code.push_i32(0);
-                code.push_byte(0x48);
-                code.push_byte(0x1B);
+                emit_i32_constant(code, 0)?;
+                emit_plain_opcode(code, 0x48);
+                emit_plain_opcode(code, 0x1B);
                 return Ok(());
             }
             (Ty::Int(IntTy::U32), Ty::Int(IntTy::I32)) => {
-                code.push_byte(0x41);
-                code.push_i32(i32::MAX);
+                emit_i32_constant(code, 2147483647)?;
                 emit_operand(code, operand, from, function)?;
                 emit_operand(code, operand, from, function)?;
-                code.push_byte(0x41);
-                code.push_i32(i32::MAX);
-                code.push_byte(0x4B);
-                code.push_byte(0x1B);
+                emit_i32_constant(code, 2147483647)?;
+                emit_plain_opcode(code, 0x4B);
+                emit_plain_opcode(code, 0x1B);
                 return Ok(());
             }
             _ => return Err(Error::UnsupportedMir),
@@ -5637,24 +6233,34 @@ fn emit_wrapping_signed_division(
     left: Operand,
     right: Operand,
     function: &Function<'_>,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures lowered {
+        result ≡ Ok tt
+        → EmitsWrappingSignedDivision (operand_of left) (operand_of right) code.old code.new
+    }
+    ensures operand_types {
+        result ≡ Ok tt
+        → OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+            (operand_of left) (ty_of (Ty_.Int IntTy_.I32))
+          × OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+            (operand_of right) (ty_of (Ty_.Int IntTy_.I32))
+    }
+{
     let ty = Ty::Int(IntTy::I32);
     // Use a harmless divisor for MIN / -1 so Wasm returns wrapped MIN rather than trapping.
     emit_operand(code, left, ty, function)?;
-    code.push_byte(0x41);
-    code.push_i32(1);
+    emit_i32_constant(code, 1)?;
     emit_operand(code, right, ty, function)?;
     emit_operand(code, left, ty, function)?;
-    code.push_byte(0x41);
-    code.push_i32(i32::MIN);
-    code.push_byte(0x46);
+    emit_i32_constant(code, 2147483648)?;
+    emit_plain_opcode(code, 0x46);
     emit_operand(code, right, ty, function)?;
-    code.push_byte(0x41);
-    code.push_i32(-1);
-    code.push_byte(0x46);
-    code.push_byte(0x71);
-    code.push_byte(0x1B);
-    code.push_byte(0x6D);
+    emit_i32_constant(code, u32::MAX)?;
+    emit_plain_opcode(code, 0x46);
+    emit_plain_opcode(code, 0x71);
+    emit_plain_opcode(code, 0x1B);
+    emit_plain_opcode(code, 0x6D);
     Ok(())
 }
 
@@ -5666,7 +6272,20 @@ fn emit_shift(
     left: Operand,
     right: Operand,
     function: &Function<'_>,
-) -> Result<(), Error> {
+) -> Result<(), Error>
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures lowered {
+        (signed : Bool) (opcode : ℕ) (target : ModelBinaryOp) (leftward : Bool)
+        → IntegerShift operation signed opcode target leftward
+        → operand_ty ≡ mir_integer32 signed
+        → result ≡ Ok tt
+        → EmitsScalarBinary (operand_of left) (operand_of right)
+            opcode (Machine.i32-binary target) code.old code.new
+          × ((count_signed : Bool)
+            × OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+                (operand_of right) (ty_of (mir_integer32 count_signed)))
+    }
+{
     if expected_ty != operand_ty {
         return Err(Error::IllTypedMir);
     }
@@ -5695,12 +6314,15 @@ fn emit_shift(
     }
     emit_operand(code, left, operand_ty, function)?;
     emit_operand(code, right, amount_ty, function)?;
-    code.push_byte(opcode);
+    emit_plain_opcode(code, opcode);
     Ok(())
 }
 
 fn is_integer_i32(ty: Ty) -> bool
     ensures i32 { ty ≡ Ty_.Int IntTy_.I32 → result ≡ true }
+    ensures accepted {
+        result ≡ true → (ty ≡ Ty_.Int IntTy_.I32 ⊎ ty ≡ Ty_.Int IntTy_.U32)
+    }
 {
     ty == Ty::Int(IntTy::I32) || ty == Ty::Int(IntTy::U32)
 }
@@ -5708,6 +6330,7 @@ fn is_integer_i32(ty: Ty) -> bool
 fn is_wasm_i32(ty: Ty) -> bool
     ensures i32 { ty ≡ Ty_.Int IntTy_.I32 → result ≡ true }
     ensures boolean { ty ≡ Ty_.Bool → result ≡ true }
+    ensures accepted { result ≡ true → ScalarType ty }
 {
     is_integer_i32(ty) || ty == Ty::Bool
 }
@@ -5718,6 +6341,7 @@ fn all_wasm_i32(mut types: mir::List<'_, Ty>) -> bool
     ensures two_i32 {
         types ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ] → result ≡ true
     }
+    ensures accepted { result ≡ true → ScalarTypes types }
 {
     while let Some(ty) = types.next() {
         if !is_wasm_i32(ty) {
@@ -5732,6 +6356,7 @@ fn local_type(
     mut variables: mir::List<'_, Ty>,
     mut index: u32,
 ) -> Option<Ty>
+    ensures listed { result ≡ get_elem? (parameters ++ variables) index }
     ensures two_i32_parameters {
         parameters ≡ [ Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32 ]
         → variables ≡ [ Ty_.Int IntTy_.I32 ]
@@ -5797,6 +6422,14 @@ fn operand_type(operand: Operand, function: &Function<'_>) -> Result<Ty, Error> 
         Operand::Constant(ty, _) => Ok(ty),
         Operand::WideConstant(..) => Err(Error::IllTypedMir),
     }
+}
+
+fn emit_plain_opcode(code: &mut Writer, opcode: u8)
+    requires { PlainOpcode opcode }
+    ensures written { code.new ≡ code.old ++ [ opcode ] }
+    ensures encoded { EmitsSequence code.old code.new }
+{
+    code.push_byte(opcode);
 }
 
 fn emit_i32_constant(code: &mut Writer, bits: u32) -> Result<(), Error>
@@ -5904,6 +6537,8 @@ fn emit_i32_constant(code: &mut Writer, bits: u32) -> Result<(), Error>
             modulo (floor_div (signed (natural 32) bits) 268435456) 128
         ]
     }
+    ensures written { code.new ≡ code.old ++ [ 0x41 ] ++ i32_bytes bits }
+    ensures encoded { EmitsSequence code.old code.new }
 {
     code.push_byte(0x41);
     code.push_i32(i32::from_le_bytes(bits.to_le_bytes()));
@@ -6165,6 +6800,25 @@ fn emit_operand(
               (bits / 16384 % 128 + 128) ∷ (bits / 2097152 % 128 + 128) ∷
               (bits / 268435456) ∷ rest)
           ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures encoded { result ≡ Ok tt → EmitsSequence code.old code.new }
+    ensures lowered { result ≡ Ok tt → EmitsOperand (operand_of operand) code.old code.new }
+    ensures operand_type {
+        result ≡ Ok tt
+        → OperandHasType (map ty_of (function.now.parameters ++ function.now.variables))
+            (operand_of operand) (ty_of expected_ty)
+    }
+    ensures local_types {
+        result ≡ Ok tt
+        → OperandLocalTypes
+            (replicate (length function.now.parameters + length function.now.variables) Machine.i32-ty)
+            (operand_of operand)
+    }
+    ensures copy_bound {
+        (local : ℕ)
+        → operand ≡ Operand_.Copy local
+        → result ≡ Ok tt
+        → local < length function.now.parameters + length function.now.variables
     }
 {
     match operand {
@@ -6454,12 +7108,41 @@ fn module_bytes(
 
 #[cfg(test)]
 mod tests {
-    use super::{compile, compile_module, Error, FunctionDef, Writer};
+    use super::{compile, compile_module, emit_exit, Error, FunctionDef, Writer};
     use base::ItemId;
     use mir::{
         ArmBuf, BinaryOp, BodyBuf, Entry, Function, FunctionRef, GenericArg, Generics, IntTy, List,
         Mode, Operand, Rvalue, Statement, Ty, UnaryOp,
     };
+
+    #[test]
+    fn exits_select_source_labels_across_wasm_only_frames() {
+        let controls = [0, 2, 5];
+        let mut code = Writer::new();
+        emit_exit(&mut code, 0, &controls, 7).unwrap();
+        emit_exit(&mut code, 1, &controls, 7).unwrap();
+        emit_exit(&mut code, 2, &controls, 7).unwrap();
+        assert_eq!(code.finish(), [0x0C, 1, 0x0C, 4, 0x0C, 6]);
+    }
+
+    #[test]
+    fn exits_encode_multibyte_branch_depths() {
+        let mut code = Writer::new();
+        emit_exit(&mut code, 0, &[0], 130).unwrap();
+        assert_eq!(code.finish(), [0x0C, 0x81, 0x01]);
+    }
+
+    #[test]
+    fn invalid_exits_leave_the_writer_unchanged() {
+        let mut code = Writer::new();
+        code.push_byte(0x01);
+        assert_eq!(emit_exit(&mut code, 0, &[], 1), Err(Error::IllTypedMir));
+        assert_eq!(emit_exit(&mut code, 1, &[0], 1), Err(Error::IllTypedMir));
+        assert_eq!(emit_exit(&mut code, u32::MAX, &[0], 1), Err(Error::IllTypedMir));
+        assert_eq!(emit_exit(&mut code, 0, &[1], 1), Err(Error::IllTypedMir));
+        assert_eq!(emit_exit(&mut code, 0, &[2], 1), Err(Error::IllTypedMir));
+        assert_eq!(code.finish(), [0x01]);
+    }
 
     fn function<'a>(
         parameters: &'a [Ty],
@@ -7132,6 +7815,33 @@ mod tests {
                 1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x6A, 0x21, 2, 0x20, 2, 0x0B
             ]
         );
+    }
+
+    #[test]
+    fn compiles_constant_assignment_return_to_each_two_parameter_local() {
+        let ty = Ty::Int(IntTy::I32);
+        let parameters = [ty, ty];
+        let variables = [ty];
+
+        for destination in [0, 1, 2] {
+            let mut body = BodyBuf::new();
+            body.push(&Statement::Assign(
+                destination,
+                Rvalue::Operand(Operand::Constant(ty, 42)),
+            ));
+            body.push(&Statement::Return(Operand::Copy(destination)));
+            let function = function(&parameters, &variables, &body);
+
+            assert_eq!(
+                compile("main", &function).unwrap(),
+                [
+                    0, 97, 115, 109, 1, 0, 0, 0, 1, 7, 1, 0x60, 2, 0x7F, 0x7F, 1, 0x7F,
+                    3, 2, 1, 0, 7, 8, 1, 4, 109, 97, 105, 110, 0, 0, 10, 12, 1, 10,
+                    1, 1, 0x7F, 0x41, 42, 0x21, destination as u8, 0x20,
+                    destination as u8, 0x0B
+                ]
+            );
+        }
     }
 
     #[test]

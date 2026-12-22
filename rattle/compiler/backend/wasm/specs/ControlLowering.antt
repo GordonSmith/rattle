@@ -1,0 +1,156 @@
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌
+from native.List use get_elem?, length
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+from std.Logic use ◌≢◌
+from RattleDenotation.Context use Context
+from RattleDenotation.Denotation use exiting, returning, run_statement, or_fault
+from RattleDenotation.Expressions use Locals, read
+from RattleLanguage.Options use bind
+from RattleLanguage.Syntax use Operand, Ty, exit, return
+from RattleLanguage.Value use Value as SourceValue
+from RattleTrees.Tree use pure
+from Rattle.wasm.specs.Representation use
+  ControlStacksRelated, LocalsRelated, ValueRelated, exit-selects-related-control-frame
+from Rattle.wasm.specs.Lowering use
+  EmitsOperand, OperandLocalTypes, operand-lowering-simulates, operand-lowering-types
+from WasmModel.Control use
+  CallSignature, ControlFrame, ControlSequence, ResultType, apply-control-branch, block-frame,
+  branch, control-next, control-returned, control-state, control-step, control-stuck,
+  last as control-last, next as control-next-step, loop-frame, lift-control-step,
+  resolve-control-branch, return-control, sequence-cons, sequence-end, i32-result, basic, i32-result-type-stack
+from WasmModel.Control.StructuredTyping use StructuredTyping, structured-branch, structured-return
+from WasmModel.Decode use decodes-plain-opcode, plain-return-opcode
+from WasmModel.Encoding use EncodedSequence, append-sequence, encoded-append, encoded-instruction
+from WasmModel.Machine use LabelKind, Stack, TypeStack, Value, i32-ty
+from WasmModel.Module use
+  CallFrame, WasmModule, execution-state, lift-control-result, run-execution-steps,
+  control-runs-lift-to-module
+from WasmModel.Writer use encoded-written-branch
+from backend.ModuleBytes use u32-bytes
+
+abbrev pub EmitsReturn : Operand → List ℕ → List ℕ → Type 0
+EmitsReturn operand before after =
+  (middle : List ℕ) × EmitsOperand operand before middle × (after ≡ middle ++ [ 15 ])
+
+pub emitted-return-encoded :
+    (operand : Operand) (before after : List ℕ) (emitted : EmitsReturn operand before after)
+    → EncodedSequence (emitted.1.0 ++ [ 15 ])
+        (sequence-cons (basic emitted.1.1) (sequence-cons return-control sequence-end))
+unfolding append-sequence
+emitted-return-encoded operand before after emitted =
+  encoded-append emitted.1.0 [ 15 ] _ _
+    emitted.1.3
+    (encoded-instruction 15 [] return-control refl refl (λ rest recur.
+      decodes-plain-opcode recur 15 rest return-control (grind) plain-return-opcode))
+
+pub emitted-return-structured-types :
+    (operand : Operand) (before after : List ℕ) (emitted : EmitsReturn operand before after)
+    (locals : TypeStack) (signatures : List CallSignature) (labels : List LabelKind)
+    (terminal : Bool) (rest end : ControlSequence)
+    → OperandLocalTypes locals operand
+    → StructuredTyping locals signatures i32-result labels terminal rest end
+    → StructuredTyping locals signatures i32-result labels true
+        (sequence-cons (basic emitted.1.1) (sequence-cons return-control rest)) end
+emitted-return-structured-types operand before after emitted locals signatures labels terminal rest end typed tail =
+  structured-return
+    (rw i32-result-type-stack
+      (operand-lowering-types locals [] operand emitted.1.1 (sequence-cons return-control rest) emitted.1.4 typed))
+    tail
+
+pub emitted-return-simulates :
+    (operand : Operand) (before after : List ℕ) (emitted : EmitsReturn operand before after)
+    (context : Context) (types : List Ty) (source : Locals) (target : List Value) (value : SourceValue)
+    (frames : List ControlFrame) (stack : Stack) (rest : ControlSequence)
+    (wasm : WasmModule) (callers : List CallFrame)
+    → LocalsRelated source target
+    → read context source operand ≡ some value
+    → (represented : Value) × ValueRelated value represented
+        × (run_statement context types (return operand) source ≡ pure (returning value))
+        × (run-execution-steps 2 wasm
+            (execution-state
+              (control-state
+                (sequence-cons (basic emitted.1.1) (sequence-cons return-control rest)) frames target stack)
+              i32-result callers)
+            ≡ lift-control-result (control-returned target (represented ∷ stack)) i32-result callers)
+unfolding run_statement or_fault bind control-step lift-control-step
+emitted-return-simulates operand before after emitted context types source target value
+    frames stack rest wasm callers related reads =
+  let lowered = operand-lowering-simulates context source target stack operand emitted.1.1 value
+      emitted.1.4 related reads in
+  let start = control-state
+      (sequence-cons (basic emitted.1.1) (sequence-cons return-control rest)) frames target stack in
+  let middle = control-state (sequence-cons return-control rest) frames target (lowered.0 ∷ stack) in
+  let outcome = control-returned target (lowered.0 ∷ stack) in
+  (lowered.0, lowered.1, rw reads refl,
+    control-runs-lift-to-module wasm 2 start outcome i32-result callers
+      (control-next-step 1 start middle outcome (rw lowered.2 refl) (control-last middle outcome refl))
+      (λ impossible. absurd (grind impossible)))
+
+abbrev pub EmitsExit :
+    ℕ → List ℕ → ℕ → List ℕ → List ℕ → Type 0
+EmitsExit level controls depth before after =
+  (target : ℕ)
+    × (level < length controls)
+    × (get_elem? controls (length controls - level - 1) ≡ some target)
+    × (target < depth)
+    × (after ≡ before ++ [ 12 ] ++ u32-bytes (depth - target - 1))
+
+pub emitted-exit-structured-types :
+    (level : ℕ) (controls : List ℕ) (depth : ℕ) (before after : List ℕ)
+    (emitted : EmitsExit level controls depth before after)
+    (locals : TypeStack) (signatures : List CallSignature) (result : ResultType)
+    (labels : List LabelKind) (terminal : Bool) (rest end : ControlSequence)
+    → length labels ≡ depth
+    → StructuredTyping locals signatures result labels terminal rest end
+    → StructuredTyping locals signatures result labels true
+        (sequence-cons (branch (depth - emitted.0 - 1)) rest) end
+emitted-exit-structured-types level controls depth before after emitted
+    locals signatures _ labels terminal rest end label-count tail =
+  structured-branch (depth - emitted.0 - 1) (omega (emitted.3, label-count)) tail
+
+branch-to-frame-not-stuck :
+    (frame : ControlFrame) (outer : List ControlFrame) (locals : List Value) (stack : Stack)
+    → apply-control-branch (resolve-control-branch 0 (frame ∷ outer)) locals stack ≢ control-stuck
+unfolding apply-control-branch resolve-control-branch
+branch-to-frame-not-stuck (block-frame base rest) outer locals stack impossible = absurd (grind impossible)
+branch-to-frame-not-stuck (loop-frame base body rest) outer locals stack impossible = absurd (grind impossible)
+
+pub emitted-exit-simulates :
+    (level : ℕ) (controls : List ℕ) (depth : ℕ) (before after : List ℕ)
+    (emitted : EmitsExit level controls depth before after)
+    (context : Context) (types : List Ty) (source : Locals) (target : List Value)
+    (frames source-frames : List ControlFrame) (stack : Stack) (rest : ControlSequence)
+    (wasm : WasmModule) (result : ResultType) (callers : List CallFrame)
+    → depth < 4294967296
+    → LocalsRelated source target
+    → ControlStacksRelated controls depth frames source-frames
+    → (frame : ControlFrame) × (outer : List ControlFrame)
+        × (get_elem? source-frames level ≡ some frame)
+        × EncodedSequence ([ 12 ] ++ u32-bytes (depth - emitted.0 - 1))
+            (sequence-cons (branch (depth - emitted.0 - 1)) sequence-end)
+        × (run_statement context types (exit level) source ≡ pure (exiting level source))
+        × (run-execution-steps 1 wasm
+            (execution-state
+              (control-state (sequence-cons (branch (depth - emitted.0 - 1)) rest) frames target stack)
+              result callers)
+            ≡ lift-control-result
+                (apply-control-branch (resolve-control-branch 0 (frame ∷ outer)) target stack)
+                result callers)
+        × LocalsRelated source target
+emitted-exit-simulates level controls depth before after emitted
+    context types source target frames source-frames stack rest wasm result callers
+    depth-bound related controls-related =
+  let selected = exit-selects-related-control-frame context types source target controls depth
+      frames source-frames level emitted.0 rest stack related controls-related emitted.1 emitted.2 in
+  let state = control-state (sequence-cons (branch (depth - emitted.0 - 1)) rest) frames target stack in
+  let outcome = apply-control-branch (resolve-control-branch 0 (selected.0 ∷ selected.1)) target stack in
+  (selected.0, selected.1, selected.2,
+    encoded-written-branch (depth - emitted.0 - 1) (omega (depth-bound, emitted.3)),
+    selected.3,
+    control-runs-lift-to-module wasm 1 state outcome result callers
+      (control-last state outcome selected.4)
+      (branch-to-frame-not-stuck selected.0 selected.1 target stack),
+    selected.5)

@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget, Some, ℕ, length, ◌<◌, ◌++◌, ◌≡◌, ◌≢◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.codegen.specs.Internal.Index use functions_of
+from Rattle.wasm_adapter.crate.given use
+  collect_functions-given, compile-given, position-given, supported_variables-given
+from Rattle.wasm_adapter.specs use
+  ChosenFirst, definitions_for, function_ids, function_values, scalar_prefix,
+  selected_values, trimmed_function, variable_prefix
+from std.List use map
+from std.Option use map as option_map
+from native.List use get_elem?
+
+abbrev pub compile {𝓁} : compile-given {𝓁, _}
+compile = record {
+  loop-export = λ now. ChosenFirst now.ids now.chosen × length now.chosen ≡ length now.names;
+  loop-next = λ now. ChosenFirst now.ids now.chosen × length now.chosen ≡ length now.names;
+  loop-callee = λ now. ChosenFirst now.ids now.chosen × length now.chosen ≡ length now.names;
+  loop-index = λ now.
+    selected_values variable_prefix now.functions now.chosen
+      ≡ option_map (λ tail. now.kept ++ tail)
+          (selected_values variable_prefix now.functions now.index-iterator);
+  loop-index-2 = λ now.
+    (selected_values variable_prefix now.functions now.index-iterator.left
+      ≡ Some now.index-iterator.right)
+    × (selected_values trimmed_function now.functions now.chosen
+      ≡ option_map (λ tail. now.trimmed ++ tail)
+          (selected_values trimmed_function now.functions now.index-iterator.left))
+    × (length now.index-iterator.left ≡ length now.index-iterator.right);
+  loop-index-3 = λ now.
+    (definitions_for now.ids now.functions now.chosen now.names
+      ≡ option_map (λ tail. now.definitions ++ tail)
+          (definitions_for now.ids now.functions now.index-iterator.left.left
+            now.index-iterator.left.right))
+    × (selected_values trimmed_function now.functions now.index-iterator.left.left
+      ≡ Some now.index-iterator.right)
+    × (length now.index-iterator.left.left ≡ length now.index-iterator.left.right)
+    × (length now.index-iterator.left.left ≡ length now.index-iterator.right);
+}
+
+abbrev pub supported_variables {𝓁} : supported_variables-given {𝓁, _}
+supported_variables = record {
+  loop-ty = λ now. now.variables ++ scalar_prefix now.ty-iterator
+    ≡ scalar_prefix now.args.function.now.variables;
+}
+
+abbrev pub position {𝓁} : position-given {𝓁, _}
+position = record {
+  loop-index = λ now. (earlier : ℕ) → earlier < now.index
+    → get_elem? now.args.ids.now earlier ≢ Some now.args.id;
+}
+
+abbrev pub collect_functions {𝓁} : collect_functions-given {𝓁, _}
+collect_functions = record {
+  loop-unit = λ now.
+    (now.ids ++ function_ids now.unit-iterator ≡ function_ids now.args.units.now)
+    × (now.functions ++ function_values now.unit-iterator ≡ function_values now.args.units.now);
+  loop-named = λ now.
+    (now.ids ++ map (λ named. named.id) now.named-iterator ++ function_ids now.unit-iterator
+      ≡ function_ids now.args.units.now)
+    × (now.functions ++ map (λ named. named.item) now.named-iterator
+        ++ function_values now.unit-iterator ≡ function_values now.args.units.now);
+}

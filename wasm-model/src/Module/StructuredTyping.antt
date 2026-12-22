@@ -1,0 +1,82 @@
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+from WasmModel.Control use
+  BasicTyping, CallSignature, ControlSequence, ResultType, call-signature, result-type-stack, sequence-end
+from WasmModel.Control.StructuredTyping use StructuredTyping, structured-function-validates
+from WasmModel.Machine use TypeStack, accepted
+from WasmModel.Module use
+  Function, FunctionExport, FunctionType, bind-check, finish-module-validation,
+  found-function-type, function-call-signatures, function-declaration, function-exports-valid,
+  function-type, function-type-at, resolve-call-signature, validate-function-with-calls,
+  validate-functions, validate-module, validate-module-checks, validate-module-exports,
+  validate-module-functions, validate-resolved-function, wasm-module
+
+pub function-call-signatures-empty :
+    (types : List FunctionType) → function-call-signatures types [] ≡ accepted []
+unfolding function-call-signatures
+function-call-signatures-empty types = refl
+
+pub function-call-signatures-cons :
+    (types : List FunctionType) (index : ℕ) (parameters locals : TypeStack) (result : ResultType)
+    (code : ControlSequence) (rest : List Function) (signatures : List CallSignature)
+    → function-type-at index types ≡ found-function-type (function-type parameters result)
+    → function-call-signatures types rest ≡ accepted signatures
+    → function-call-signatures types (function-declaration index locals code ∷ rest)
+        ≡ accepted (call-signature parameters result ∷ signatures)
+unfolding function-call-signatures bind-check resolve-call-signature
+function-call-signatures-cons types index parameters locals result code rest signatures selected tail =
+  rw (selected, tail) refl
+
+pub data FunctionsTyping (types : List FunctionType) (calls : List CallSignature) :
+    List Function → List CallSignature → Type 0 where
+  functions-empty : FunctionsTyping types calls [] []
+  functions-cons : {type-index : ℕ} {parameters locals : TypeStack} {result : ResultType}
+      {terminal : Bool} {code final : ControlSequence}
+      {functions : List Function} {signatures : List CallSignature}
+    → function-type-at type-index types ≡ found-function-type (function-type parameters result)
+    → StructuredTyping (parameters ++ locals) calls result [] terminal code final
+    → BasicTyping (parameters ++ locals) final [] sequence-end (result-type-stack result)
+    → FunctionsTyping types calls functions signatures
+    → FunctionsTyping types calls
+        (function-declaration type-index locals code ∷ functions)
+        (call-signature parameters result ∷ signatures)
+
+pub functions-typing-signatures :
+    (types : List FunctionType) (calls : List CallSignature)
+    (functions : List Function) (signatures : List CallSignature)
+    → FunctionsTyping types calls functions signatures
+    → function-call-signatures types functions ≡ accepted signatures
+unfolding function-call-signatures bind-check resolve-call-signature
+functions-typing-signatures types calls [] [] functions-empty = refl
+functions-typing-signatures types calls _ _
+    (functions-cons {functions} {signatures} selected body final tail) =
+  rw (selected, functions-typing-signatures types calls functions signatures tail) refl
+
+pub functions-typing-validates :
+    (types : List FunctionType) (calls : List CallSignature)
+    (functions original : List Function) (signatures : List CallSignature)
+    → FunctionsTyping types calls functions signatures
+    → validate-functions types calls functions original ≡ accepted original
+unfolding validate-functions validate-function-with-calls validate-resolved-function bind-check
+functions-typing-validates types calls [] original [] functions-empty = refl
+functions-typing-validates types calls _ original _
+    (functions-cons {parameters} {locals} {result} {terminal} {code} {final}
+      {functions} {signatures} selected body last tail) =
+  rw (selected, structured-function-validates (parameters ++ locals) calls result terminal code final body last)
+    (functions-typing-validates types calls functions original signatures tail)
+
+pub structured-module-validates :
+    (types : List FunctionType) (functions : List Function)
+    (signatures : List CallSignature) (exports : List FunctionExport)
+    → FunctionsTyping types signatures functions signatures
+    → function-exports-valid functions exports ≡ true
+    → validate-module (wasm-module types functions exports)
+        ≡ accepted (wasm-module types functions exports)
+unfolding validate-module finish-module-validation validate-module-checks validate-module-functions
+    validate-module-exports bind-check
+structured-module-validates types functions signatures exports typed valid-exports =
+  rw (functions-typing-signatures types signatures functions signatures typed,
+    functions-typing-validates types signatures functions functions signatures typed,
+    valid-exports) refl
