@@ -199,6 +199,30 @@ bodies-decode-at (head ∷ bodies) (head-code ∷ codes) (suc position) body cod
     fit body-found code-found =
   bodies-decode-at bodies codes position body code fit.2 body-found code-found
 
+pub bodies-decode-select-code :
+    (bodies : List (List ℕ)) (codes : List Code) (position : ℕ)
+    (body : List ℕ)
+    → bodies-decode bodies codes
+    → get_elem? bodies position ≡ some body
+    → (code : Code) × (get_elem? codes position ≡ some code
+      × (length body < 4294967296 × decode-code body ≡ accepted code))
+unfolding bodies-decode get_elem?
+bodies-decode-select-code [] [] position body fit found =
+  absurd (grind_qf only found)
+bodies-decode-select-code [] (_ ∷ _) position body fit found =
+  absurd fit
+bodies-decode-select-code (_ ∷ _) [] position body fit found =
+  absurd fit
+bodies-decode-select-code (head ∷ bodies) (code ∷ codes) zero body fit found =
+  let body-is : head ≡ body = cc found in
+  (code, (refl, (grind (fit.0, body-is), grind (fit.1, body-is))))
+bodies-decode-select-code (head ∷ bodies) (code ∷ codes) (suc position) body fit
+    found =
+  let body-found : get_elem? bodies position ≡ some body = grind (found) in
+  let selected =
+      bodies-decode-select-code bodies codes position body fit.2 body-found in
+  (selected.0, (grind (selected.1.0), selected.1.1))
+
 abbrev pub i32-argument-call-codes : List Code
 i32-argument-call-codes =
     [ i32-parameter-return-code,

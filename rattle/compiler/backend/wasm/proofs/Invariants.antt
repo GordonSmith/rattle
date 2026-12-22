@@ -13,6 +13,7 @@ from Rattle.wasm.crate.given use find_function_index-given
 from Rattle.mir.specs.Internal.Parser use Bytes, Reads
 from Rattle.mir.specs.Bodies use Body
 use Rattle.mir.specs.Internal.Grammar
+from Rattle.wasm.types use FunctionDef
 from Rattle.mir.types use
     item-Entry as Entry_variants_, body-Statement as Statement_,
     operator-BinaryOp as BinaryOp_, operator-Mode as Mode_,
@@ -41,6 +42,14 @@ from Rattle.wasm.crate.given use module_bytes-given
 from Rattle.wasm.crate.given use compile_module-given
 from Rattle.wasm.crate.given use impl-Writer-push_u32-given
 from Rattle.wasm.crate.given use impl-Writer-push_i32-given
+from Rattle.wasm.specs.Definitions use EmittedBodyOrder
+
+pub data EmittedBodyOrderState {A B : Type 0} (definitions : List A)
+    (bodies : List B) (remaining : List A) : Type 0 where
+  ordered-bodies : (entries : List (A × B)) (completed : List A)
+      → EmittedBodyOrder entries completed bodies
+      → completed ++ remaining ≡ definitions
+      → EmittedBodyOrderState definitions bodies remaining
 
 abbrev pub emit_statements {𝓁} : emit_statements-given {𝓁, _}
 emit_statements = record {
@@ -2472,6 +2481,8 @@ compile_module = record {
           × now.function_bodies ≡ [
                   [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6C, 0x21, destination,
                     0x20, destination, 0x0B ] ])))
+    × EmittedBodyOrderState now.args.definitions.now now.function_bodies
+        now.definition-iterator.left
     ;
 }
 
@@ -3223,6 +3234,43 @@ emit_function_body = record {
             × Reads Grammar.statement
               (Statement_.Return (Operand_.Copy 0))
               now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 1
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2
+        × length now.args.definitions.now < 128)
+        → (id : ℕ)
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            now.args.function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → (index : ℕ)
+        → index < 128
+        → (definition : _)
+        → get_elem? now.args.definitions.now index ≡ Some definition
+        → definition.id ≡ id
+        → ((earlier : ℕ)
+            → earlier < index
+            → (before : _)
+            → get_elem? now.args.definitions.now earlier ≡ Some before
+            → before.id ≢ id)
+        → definition.function.now.parameters ≡ []
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 1, 1, 0x7F ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [
+                1, 1, 0x7F, 0x10, index, 0x21, 0
+              ]
+            × Reads Grammar.statement
+                (Statement_.Return (Operand_.Copy 0))
+                now.statements.bytes [])))
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}

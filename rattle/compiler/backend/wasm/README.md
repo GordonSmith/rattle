@@ -119,7 +119,14 @@ the corresponding model code. The copied-local wrapping-addition body also
 has a checked decoder result for arbitrary one-byte local indices. Both
 nonnegative and negative one-byte i32 constant returns also have checked body
 decoder results. These narrow body-decoding results do not discharge the
-general premise.
+general premise. The nullary direct-call shape now also proves indexed body
+decoding for any matching definition at a single-byte function index, provided
+the selected definition is the least same-ID match. This checked contract
+connects `emit_call`'s selected index to the call immediate and decodes the
+complete call/local-set/local-get/return body. It remains a single body shape,
+not the general per-definition decoder required by `compile_module`.
+An uncached runtime test also puts the caller before its callee in the
+definition list and checks that the emitted call immediate is index 1.
 `emit_call` additionally proves exact bytes for the one-i32-argument copied
 local case: `local.get 0`, `call 0`, and `local.set 1`. A one-parameter
 function body now proves the corresponding complete bytes,
@@ -224,14 +231,20 @@ selected list position, `declared-from` preserves the corresponding function
 body and type index, while `function-types` preserves the parameter count.
 `WasmModel.Writer.written-module-indexed-decoded-function` composes that
 per-position body-decoding fact with the type and function lookups at the same
-module index. Neither result proves that compiler-emitted bodies satisfy the
-`bodies_decode` premise, or that a source function ID corresponds to the
-selected compiler definition. The fixed two-i32 source/module composition now
-uses this lemma to derive the selected callee's module lookups from its body
-decoder evidence and the writer's fixed module ordering; it still does not
-derive general compiler-definition order or source-ID correspondence.
-These are model-side ordering facts; they do not yet derive compiler
-definition order or source-function-ID mapping.
+module index. The general `compile_module` success contract now exposes an
+`EmittedBodyOrder` witness, proved by the zipped body-emission loop invariant.
+Its indexed lemmas recover the definition/body pair at an arbitrary position.
+`source-and-wasm-callee-selected-at-ordered-index` combines that witness with
+the least-match lookup proof and `bodies_decode` to derive source selection,
+body decoding, and Wasm type/function lookup at the same index. The unresolved
+premise is general body decoding; the ordered-index result is not yet composed
+with actual frontend program selection or general source/module call simulation.
+The decoder gap is concrete: `emit_function_body` and `emit_statements` expose
+only shape-specific byte/decode ensures, and successful `Switch`, `Block`,
+`Loop`, and `Exit` emission has no compositional decoder relation. The next
+proof seam is a statement-level emitted-code relation for every successful
+branch, followed by a body-loop invariant and its lift through
+`compile_module.general`.
 `source-function-enter-reserves-frame` now proves generically that, when a
 source function is selected by `Program.functions`, `Program.enter` begins
 with `reserve for_frame` and continues with that function's table setup and
@@ -317,10 +330,13 @@ steps read that local and finish the caller with the same i32 value. The source
 write premise determines the Wasm locals used by this final return. This is
 still a fixed fixture. It derives the invocation identity from the callee's ID
 and empty generic arguments, then binds the proved `Program.enter` reservation
-into the source caller continuation. The general function-index
-correspondence is not derived. General supported-body decoding, compiler-
-derived function-index/body correspondence, and source/module callee-body
-simulation therefore remain unproved.
+into the source caller continuation. General compiler definition/body order
+and conditional ordered-index selection are now composed into
+`source-call-and-module-dispatch-preserve-from-ordered-index`. That theorem
+still assumes `bodies_decode`, source result/value correspondence, and the
+existing call/frame premises. General supported-body decoding, frontend-
+program selection, and source/module callee-body simulation therefore remain
+unproved.
 The missing function-index bridge is not a mismatch of identifier types:
 `FunctionId` and MIR `ItemId` are both represented by natural numbers.
 `Rattle.mir.specs.Items.function_of` maps an individual MIR function to source
@@ -330,10 +346,17 @@ syntax, and `find_function_index` searches definitions by that numeric ID, but
 `find-selected-definition-at-first-index` proves that when a definition is
 the first same-ID match at a list position, both the list search and
 constructed `Program.functions` select that exact source function. Its
-hypotheses match `find_function_index`'s successful-result contract, but the
-generic source-call composition does not yet consume those hypotheses from
-the backend lookup or connect the selected definition to the emitted Wasm
-position.
+hypotheses now match a strengthened `find_function_index` success contract:
+it proves that no earlier definition has the selected ID. `emit_call` carries
+this least-match witness alongside its emitted index and selected definition.
+`source-and-wasm-callee-selected-at-shared-index` composes it with the source
+`Program` map and writer's indexed-decoding lemma, deriving the source function
+and decoded Wasm function/type lookups at the same position. This bridge still
+requires explicit definition/layout/body alignment and `bodies_decode`
+evidence. `source-call-and-module-dispatch-preserve-from-shared-index` consumes
+that bridge to derive the source and module lookup premises for call/frame
+dispatch. It still needs alignment, body-decoding, and source-result evidence
+from the compiler's general path.
 The generic
 `source-call-and-module-dispatch-preserve` theorem no longer assumes that the
 source callee ID equals the Wasm function index: it takes source-map and module

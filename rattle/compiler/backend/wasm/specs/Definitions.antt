@@ -2,18 +2,140 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The arguments of `module_bytes` as the shared spec ModuleBytes names them.
-from Prim.Native.Nat use ℕ
-from native.List use length
-from std.List use List, [], ◌∷◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from native.List use get_elem?, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front
 from RattleOwnership.References use RefValue
 from Rattle.wasm.types use FunctionDef
+
+pub data EmittedBodyOrder {A B : Type 0} :
+    List (A × B) → List A → List B → Type 0 where
+  empty : EmittedBodyOrder [] [] []
+  snoc : (entries : List (A × B)) (definitions : List A) (bodies : List B)
+      → (definition : A) (body : B)
+      → EmittedBodyOrder entries definitions bodies
+      → EmittedBodyOrder (entries ++ [ (definition, body) ])
+          (definitions ++ [ definition ]) (bodies ++ [ body ])
+
+pub emitted-body-order-lengths :
+    {A B : Type 0} → (entries : List (A × B)) → (definitions : List A)
+    → (bodies : List B) → (order : EmittedBodyOrder entries definitions bodies)
+    → length entries ≡ length definitions × length entries ≡ length bodies
+emitted-body-order-lengths _ _ _ EmittedBodyOrder.empty = (refl, refl)
+emitted-body-order-lengths _ _ _ (EmittedBodyOrder.snoc entries definitions bodies
+    definition body previous) =
+  let lengths = emitted-body-order-lengths entries definitions bodies previous in
+  (grind (lengths.0, length-append),
+    grind (lengths.1, length-append))
+
+pub emitted-body-order-index :
+    {A B : Type 0} → (entries : List (A × B)) → (definitions : List A)
+    → (bodies : List B) → (order : EmittedBodyOrder entries definitions bodies)
+    → (index : ℕ) → (entry : A × B)
+    → (found : get_elem? entries index ≡ some entry)
+    → get_elem? definitions index ≡ some entry.0
+      × get_elem? bodies index ≡ some entry.1
+emitted-body-order-index _ _ _ EmittedBodyOrder.empty index entry found =
+  absurd (grind (at_bound [] index found))
+emitted-body-order-index _ _ _
+    (EmittedBodyOrder.snoc entries definitions bodies definition body previous)
+    index entry found =
+  let lengths = emitted-body-order-lengths entries definitions bodies previous in
+  let in-bounds : index < length (entries ++ [ (definition, body) ]) =
+    at_bound (entries ++ [ (definition, body) ]) index found in
+  let cases : (index < length entries) ⊎ (index ≡ length entries) =
+    omega (in-bounds, length-append) in
+  elim cases [
+    | inl before-end ↦
+      let entry-before :
+          get_elem? entries index ≡ some entry =
+        grind (found, at_front entries [ (definition, body) ] index before-end) in
+      let prior =
+          emitted-body-order-index entries definitions bodies previous index entry
+            entry-before in
+      (grind (prior.0, found, at_front definitions [ definition ] index
+        (omega (before-end, lengths.0))),
+        grind (prior.1, found, at_front bodies [ body ] index
+          (omega (before-end, lengths.1))))
+    | inr at-end ↦
+      let entry-is : entry ≡ (definition, body) =
+        grind (found, at-end, at_end entries (definition, body)) in
+      (grind (at-end, lengths.0, entry-is, at_end definitions definition),
+        grind (at-end, lengths.1, entry-is, at_end bodies body))
+  ]
+
+pub emitted-body-order-definition-index :
+    {A B : Type 0} → (entries : List (A × B)) → (definitions : List A)
+    → (bodies : List B) → (order : EmittedBodyOrder entries definitions bodies)
+    → (index : ℕ) → (definition : A)
+    → (found : get_elem? definitions index ≡ some definition)
+    → (body : B) × (get_elem? entries index ≡ some (definition, body)
+      × get_elem? bodies index ≡ some body)
+emitted-body-order-definition-index _ _ _ EmittedBodyOrder.empty index definition found =
+  absurd (grind (at_bound [] index found))
+emitted-body-order-definition-index _ _ _
+    (EmittedBodyOrder.snoc entries definitions bodies definition body previous)
+    index selected found =
+  let lengths = emitted-body-order-lengths entries definitions bodies previous in
+  let in-bounds : index < length (definitions ++ [ definition ]) =
+    at_bound (definitions ++ [ definition ]) index found in
+  let cases : (index < length definitions) ⊎ (index ≡ length definitions) =
+    omega (in-bounds, length-append) in
+  elim cases [
+    | inl before-end ↦
+      let selected-before :
+          get_elem? definitions index ≡ some selected =
+        grind (found, at_front definitions [ definition ] index before-end) in
+      let prior =
+          emitted-body-order-definition-index entries definitions bodies previous
+            index selected selected-before in
+      let pair-at-index :
+          get_elem? (entries ++ [ (definition, body) ]) index
+            ≡ some (selected, prior.0) =
+        grind (prior.1.0, at_front entries [ (definition, body) ] index
+          (omega (before-end, lengths.0))) in
+      let body-at-index :
+          get_elem? (bodies ++ [ body ]) index ≡ some prior.0 =
+        grind (prior.1.1, at_front bodies [ body ] index
+          (omega (before-end, lengths.1))) in
+      (prior.0, (pair-at-index, body-at-index))
+    | inr at-end ↦
+      let selected-is : selected ≡ definition =
+        grind (found, at-end, at_end definitions definition) in
+      let pair-at-end :
+          get_elem? (entries ++ [ (definition, body) ]) index
+            ≡ some (selected, body) =
+        grind (at-end, lengths.0, selected-is,
+          at_end entries (definition, body)) in
+      let body-at-end :
+          get_elem? (bodies ++ [ body ]) index ≡ some body =
+        grind (at-end, lengths.1, at_end bodies body) in
+      (body, (pair-at-end, body-at-end))
+  ]
 
 -- How many parameters each function has.
 abbrev pub parameter-counts : List FunctionDef → List ℕ
 parameter-counts [] = []
 parameter-counts (definition ∷ rest) =
     length definition.function.now.parameters ∷ parameter-counts rest
+
+pub parameter-counts-at-index :
+    (definitions : List FunctionDef) (index : ℕ) (definition : FunctionDef)
+    → get_elem? definitions index ≡ some definition
+    → get_elem? (parameter-counts definitions) index
+        ≡ some (length definition.function.now.parameters)
+unfolding parameter-counts get_elem?
+parameter-counts-at-index [] index definition found =
+    absurd (grind_qf only found)
+parameter-counts-at-index (first ∷ rest) zero definition found =
+    grind (found)
+parameter-counts-at-index (first ∷ rest) (suc index) definition found =
+  let rest-found : get_elem? rest index ≡ some definition = grind (found) in
+  grind (parameter-counts-at-index rest index definition rest-found)
 
 -- The first number of each layout, which `module_bytes` writes as its function's parameter count.
 abbrev pub layout-counts : List (ℕ × ℕ × ℕ) → List ℕ

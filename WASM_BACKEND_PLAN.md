@@ -205,12 +205,13 @@ implemented, not that the full compiler-correctness goal is proved.
    its parsed MIR body and connects a fixed caller's call/return continuation,
    `Program.enter`, Wasm callee entry, and caller-frame result write under
    explicit lookup, typing, representation, and write premises. These remain
-   fixture-specific: compiler ordering is not yet derived from source program
-   lookup, and the source frame reservation is not related to Wasm frame
-   setup. The fixed call theorem now retains the caller's full post-call
-   continuation: two model steps resume the caller and write the callee result
-   to local 2, leaving `local.get 2` pending; two more steps read that local
-   and finish the caller with the same i32 result. The source write premise
+   fixture-specific: compiler body order and conditional source/Wasm index
+   selection are now proved, but actual frontend program lookup is not yet
+   tied to the compiler definitions, and the source frame reservation is not
+   related to Wasm frame setup. The fixed call theorem now retains the caller's
+   full post-call continuation: two model steps resume the caller and write
+   the callee result to local 2, leaving `local.get 2` pending; two more steps
+   read that local and finish the caller with the same i32 result. The source write premise
    determines the caller's Wasm locals for this final result. It also binds the
    proved `Program.enter` reservation into the parsed caller continuation, after
    deriving the invocation identity from the callee ID and generic arguments;
@@ -219,8 +220,9 @@ implemented, not that the full compiler-correctness goal is proved.
    list positions that declared function bodies and function types are looked
    up at the corresponding indices in `declared-from` and `function-types`.
    This establishes the model-side list-order facts needed for a general index
-   argument, but does not yet derive compiler definition order or
-   source-function-ID mapping.
+   argument. The compiler's body loop now also proves definition/body order
+   and exposes it in the general success contract; the remaining source-ID
+   selection gap is the connection to the actual frontend program table.
    The proof-gated backend build and uncached `wasm_run` test pass.
    Separately, TODO 4 has the proved arbitrary-list slice for copy assignments
    followed by a local return: the emitter's exact bytes, complete
@@ -714,6 +716,17 @@ implemented, not that the full compiler-correctness goal is proved.
    `deps` blocks, rather than treating `rattle_logic.libraries` entries as
    compiler crates. The rebuilt compiler passes the proof-gated Wasm backend
    build, and the uncached `wasm_run` test passes.
+   The one-local nullary direct-call body now has an indexed decoder clause:
+   for any matching definition at a single-byte Wasm function index, with a
+   least-match witness, `emit_function_body` proves exact bytes and decoding
+   to the model's call/local-set/local-get/return sequence. The loop invariant
+   carries that selected-index evidence, and the build checks the proof
+   against `emit_call`'s least-match contract.    The general per-definition body decoder and source/module execution
+   simulation remain open. The later general compiler body-order witness now
+   derives conditional index correspondence when `bodies_decode` is supplied.
+   The uncached `wasm_run` test now also compiles a caller placed before its
+   callee and checks that the emitted call immediate is index 1, exercising
+   this nonzero-index case at runtime.
    The copied-local wrapping-addition body now also has a `decode_code`
    postcondition for arbitrary one-byte local indices, composed from the
    emitter's exact-byte theorem and the model's instruction decoder. A
@@ -1253,11 +1266,21 @@ implemented, not that the full compiler-correctness goal is proved.
   same index, conditional on `bodies_decode`; it does not establish that
   compiler-emitted bodies satisfy this premise. The fixed two-i32
   source/module composition now uses it to derive the selected callee's module
-  lookups from body-decoder evidence and the writer's fixed ordering; it still
-  does not derive general compiler-definition order or source-ID correspondence.
-  General supported-body decoding,
-  deriving compiler-to-source function-index/body correspondence, and a
-  general source/module execution simulation remain open TODO 4 obligations.
+  lookups from body-decoder evidence and the writer's fixed ordering. The
+  general `compile_module` result now also exposes an `EmittedBodyOrder`
+  witness: a proved body-loop invariant retains each zipped definition/body
+  pair in output order, and indexed lemmas recover the definition and body at
+  any position. `source-and-wasm-callee-selected-at-ordered-index` consumes
+  that witness, the `find_function_index` least-match evidence, and
+  `bodies_decode` to derive source selection and decoded module type/function
+  lookups at one index; parameter-count and body-code selection are derived
+  from the lists. This removes the previously assumed compiler definition/body
+  alignment from that bridge. The witness is not yet composed with the actual
+  frontend program table or a general emitted-body decoder, so it does not by
+  itself prove end-to-end call preservation.
+  General supported-body decoding, frontend-program-to-definition selection,
+  and a general source/module execution simulation remain open TODO 4
+  obligations.
   The function-index gap is not a mismatch of identifier types:
   `RattleDenotation.FunctionId` and MIR `ItemId` are both represented by
   natural numbers. `Rattle.mir.specs.Items.function_of` maps an individual MIR
@@ -1267,19 +1290,44 @@ implemented, not that the full compiler-correctness goal is proved.
   MIR definition list. `find-selected-definition-at-first-index` proves that
   when a definition is the first same-ID match at a list position, both the
   list search and constructed `Program.functions` select that exact source
-  function; the hypotheses match `find_function_index`'s successful-result
-  contract. The generic source-call composition does not yet consume those
-  hypotheses from the backend lookup or connect the selected definition to
-  the emitted Wasm position. The fixed call fixtures still state that
-  correspondence as a premise. Closing this requires composing the backend
-  lookup and ordered emitted-body evidence with this source-program lookup; it
-  must not be replaced with an unchecked assumption.
-  The compiler-side decoder gap also remains upstream of module decoding:
-  `compile_module.general` can lift `bodies_decode` to a module theorem, but
-  the body-emission loop has only shape-specific invariants and does not
-  retain a general per-definition `emit_function_body` decoder witness.
+  function. `find_function_index` now has a successful-lookup postcondition
+  proving that no earlier definition has the selected ID, and `emit_call`
+  propagates that least-match witness alongside its emitted index and selected
+  definition. The proof-gated backend build passes with the strengthened
+  contracts.   `source-and-wasm-callee-selected-at-shared-index` composes
+  that least-match condition with the source `Program` map and
+  `written-module-indexed-decoded-function`, deriving the source function and
+  decoded Wasm function/type lookups at the same index. The compiler's general
+  success contract now provides the zipped definition/body order witness used
+  by `source-and-wasm-callee-selected-at-ordered-index`; its `bodies_decode`
+  premise remains explicit because general emitter decoding is not proved.
+  The base `source-call-and-module-dispatch-preserve`
+  theorem still assumes its lookups, and fixed call fixtures still state
+  correspondence as a premise.
+  `source-call-and-module-dispatch-preserve-from-shared-index` now specializes
+  that dispatch composition to the same-index writer module and
+  derives both lookup premises from the shared-index theorem rather than
+  assuming them. The new ordered-index theorem can derive body alignment from
+  the compiler's output witness. A new
+  `source-call-and-module-dispatch-preserve-from-ordered-index` composes this
+  selection directly into the call dispatch theorem, deriving the source
+  function, body, code, function-type and function lookups at the same index.
+  It still requires `bodies_decode`, source result/value correspondence, and
+  the existing call/frame premises; these are not yet derived for arbitrary
+  successful compiler output.
+  The compiler-side decoder gap remains upstream of module decoding:
+  `compile_module.general` can lift `bodies_decode` to a module theorem, and
+  its body-emission loop now retains general definition/body order, but it does
+  not yet retain a per-definition `emit_function_body` decoder witness.
   Closing that gap requires a loop invariant that composes each emitted body
   with its decoded code across the zipped definition/layout traversal.
+  The immediate missing contract is below that loop: `emit_function_body`
+  and `emit_statements` have only shape-specific byte/decode ensures, while
+  the successful `Switch`, `Block`, `Loop`, and `Exit` emission paths do not
+  expose a compositional decoder relation. A general body proof therefore
+  first needs an emitted-instruction/code relation for every successful
+  statement branch, then a body-level decoder invariant and its lift through
+  `compile_module`.
   One additional shape-specific compiler theorem now covers wrapping
   multiplication assignment/return with any destination and operand locals
   below three. It derives the selected body bytes from a new body-loop
@@ -1288,11 +1336,17 @@ implemented, not that the full compiler-correctness goal is proved.
   i32 inputs (with the third local initialized to zero). This remains a
   shape-specific result and does not provide the general per-definition
   decoder witness needed by `compile_module.general`.
-  The generic source-call/module-dispatch theorem now treats the source
+  The generic source-call/module-dispatch theorem treats the source
   `FunctionId` and Wasm function index independently; it no longer assumes
-  `callee.id = function-index`. It still requires the source `Program.functions`
-  lookup and module function/type lookups as premises, so compiler-derived
-  selection and ordering correspondence remain open.
+  `callee.id = function-index`. Its ordered-index composition derives the
+  synthetic `Program.functions` and module function/type lookups from the
+  compiler body-order witness, conditional on body decoding. Actual frontend
+  program selection remains open because `compile_module` receives only MIR
+  definitions and no contract connects those definitions to the frontend
+  program table. General callee-result simulation also remains open: the
+  current call composition assumes the source/Wasm result relation and
+  successful caller writes, with no inductive relation composing general MIR
+  body evaluation and module execution through control flow and calls.
   `indexed-wrapping-mul-body-result-is-module-result` now composes a related
   source wrapping-multiplication result with execution of the parameterized
   indexed-local module. Given explicit source operand representations and local
@@ -1300,8 +1354,8 @@ implemented, not that the full compiler-correctness goal is proved.
   that the module returns the exact related body-result word. This provides a
   source-body/module-execution seam for the multiplication fixture, but is
   still conditional and shape-specific; it does not yet compose the compiler's
-  output theorem with source execution, or establish general body decoding,
-  function-index correspondence, or source/module simulation.
+  output theorem with general source execution, or establish general body
+  decoding, frontend-program selection, or source/module simulation.
 
 ## Problem and agreed approach
 

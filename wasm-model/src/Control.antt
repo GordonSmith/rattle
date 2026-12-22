@@ -85,11 +85,14 @@ mutual
     sequence-end : ControlSequence
     sequence-cons : ControlInstruction → ControlSequence → ControlSequence
 
-abbrev pub call-assignment-return-code : ControlSequence
-call-assignment-return-code =
-    sequence-cons (call-function 0)
+abbrev pub call-index-assignment-return-code : ℕ → ControlSequence
+call-index-assignment-return-code index =
+    sequence-cons (call-function index)
       (sequence-cons (basic (local-set 0))
         (sequence-cons (basic (local-get 0)) sequence-end))
+
+abbrev pub call-assignment-return-code : ControlSequence
+call-assignment-return-code = call-index-assignment-return-code 0
 
 abbrev pub i32-argument-call-assignment-return-code : ControlSequence
 i32-argument-call-assignment-return-code =

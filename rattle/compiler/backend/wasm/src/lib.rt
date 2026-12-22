@@ -13,6 +13,7 @@ use mir::{
 
 ghost { from Rattle.mir.specs.Internal.Parser use Bytes, Reads };
 ghost { from Rattle.mir.specs.Bodies use Body };
+ghost { from Rattle.wasm.types use FunctionDef };
 ghost { from native.List use get_elem? };
 ghost { from std.List use List };
 ghost { from RattleIntegers.Integer use floor_div, modulo, negsuc };
@@ -112,6 +113,7 @@ ghost {
 ghost {
     from WasmModel.Control use
         basic, call-assignment-return-code as call_assignment_return_code,
+        call-index-assignment-return-code as call_index_assignment_return_code,
         i32-argument-call-assignment-return-code
             as i32_argument_call_assignment_return_code,
         two-i32-argument-call-assignment-return-code
@@ -177,7 +179,7 @@ ghost {
 };
 ghost {
     from Rattle.wasm.specs.Definitions use
-        export-names as export_names, layout-counts as layout_counts,
+        EmittedBodyOrder, export-names as export_names, layout-counts as layout_counts,
         parameter-counts as parameter_counts
 };
 ghost {
@@ -1316,6 +1318,8 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
                     ≡ accepted
                         (written_module (parameter_counts definitions.now)
                             (export_names definitions.now) codes))
+            × ((entries : List (FunctionDef × Bytes))
+                × EmittedBodyOrder entries definitions.now bodies)
     }
     ensures constant_return_decodes {
         (only : _)
@@ -2696,6 +2700,43 @@ fn emit_function_body(
         → (bytes ≡ [ 1, 1, 0x7F, 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ])
           × (decode_code bytes
             ≡ accepted (one_i32_local_code call_assignment_return_code))
+    }
+    ensures direct_call_index_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → length definitions.now < 128
+        → (id : ℕ)
+        → (call-rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            function.now.body.bytes call-rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            call-rest []
+        → (index : ℕ)
+        → index < 128
+        → (definition : _)
+        → get_elem? definitions.now index ≡ Some definition
+        → definition.id ≡ id
+        → ((earlier : ℕ)
+            → earlier < index
+            → (before : _)
+            → get_elem? definitions.now earlier ≡ Some before
+            → before.id ≢ id)
+        → definition.function.now.parameters ≡ []
+        → definition.function.now.result ≡ Ty_.Int IntTy_.I32
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x10, index, 0x21, 0, 0x20, 0, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted
+                (one_i32_local_code (call_index_assignment_return_code index)))
     }
     ensures wrapping_i32_add_assignment {
         (bytes : Bytes)
@@ -4146,6 +4187,19 @@ fn find_function_index(definitions: &[FunctionDef<'_, '_>], id: ItemId) -> Optio
         → definition.id ≡ id
         → result ≡ Some 0
     }
+    ensures first_match {
+        (index : ℕ)
+        → result ≡ Some index
+        → index < length definitions.now
+        → (definition : _)
+        → get_elem? definitions.now index ≡ Some definition
+        → definition.id ≡ id
+        → ((earlier : ℕ)
+            → earlier < index
+            → (before : _)
+            → get_elem? definitions.now earlier ≡ Some before
+            → before.id ≢ id)
+    }
     ensures found {
         (index : ℕ)
         → result ≡ Some index
@@ -4190,7 +4244,12 @@ fn emit_call(
                 × (definition : _) × (
                     get_elem? definitions.now index ≡ Some definition
                     × (definition.id ≡ id
-                      × code.new ≡ code.old ++ [ 0x10, index, 0x21, local ]))))
+                      × (((earlier : ℕ)
+                          → earlier < index
+                          → (before : _)
+                          → get_elem? definitions.now earlier ≡ Some before
+                          → before.id ≢ id)
+                        × code.new ≡ code.old ++ [ 0x10, index, 0x21, local ])))))
     }
     ensures first_function {
         operands ≡ []
@@ -6909,6 +6968,44 @@ mod tests {
                 0x0B
             ]
         );
+    }
+
+    #[test]
+    fn compiles_direct_calls_to_later_definitions() {
+        let ty = Ty::Int(IntTy::I32);
+        let caller_id = ItemId::root("caller");
+        let callee_id = ItemId::root("callee");
+
+        let mut caller_body = BodyBuf::new();
+        caller_body.push(&Statement::Call(
+            0,
+            FunctionRef::Function(callee_id, List::empty()),
+            List::empty(),
+        ));
+        caller_body.push(&Statement::Return(Operand::Copy(0)));
+        let variables = [ty];
+        let caller = function(&[], &variables, &caller_body);
+
+        let mut callee_body = BodyBuf::new();
+        callee_body.push(&Statement::Return(Operand::Constant(ty, 42)));
+        let callee = function(&[], &[], &callee_body);
+        let definitions = [
+            FunctionDef {
+                id: caller_id,
+                export_name: Some("main"),
+                function: &caller,
+            },
+            FunctionDef {
+                id: callee_id,
+                export_name: None,
+                function: &callee,
+            },
+        ];
+
+        let bytes = compile_module(&definitions).unwrap();
+        assert!(bytes.windows(10).any(|body| {
+            body == [1, 1, 0x7F, 0x10, 1, 0x21, 0, 0x20, 0, 0x0B]
+        }));
     }
 
     #[test]

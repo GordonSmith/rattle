@@ -10,7 +10,7 @@ from RattleDenotation.Denotation use
     aborting, and_then, check_result, context_of, denotation, finish_with, goes_on, normally, or_fault,
     or-fault-some, prologue, reserving, returned_value, returning, run_body, run_function,
     run_statement,
-    run-call-statement-emits-invocation, write
+    run-call-statement-emits-invocation, write, Flow
 from RattleDenotation.Expressions use
     Locals, callee_too_deep, read, read_as, read_callee, scalar_value, update
 from RattleDenotation.Program use Program, enter, tree_for
@@ -104,9 +104,10 @@ from WasmModel.Writer use
     written-single-module-correct, two-i32-argument-call-codes,
     two-i32-argument-call-bodies-decode, two-i32-argument-call-written-module-components,
     written-module-indexed-decoded-function, written-two-i32-module-correct,
-    function-types, declared-from
+    bodies-decode, bodies-decode-select-code, function-types, declared-from
 from WasmModel.Decode use
-    Code, SequenceDecoder, SequenceEnd, decode-sequence, decode-sequence-step,
+    Code, SequenceDecoder, SequenceEnd, code-components, code-instructions, code-locals,
+    decode-sequence, decode-sequence-step,
     decode-code, decode-module, decode-step-local-get, decode-step-local-set, decoded-sequence,
     decodes-code-one-i32-local, decodes-end-byte, decodes-end-byte-with-fuel,
     decodes-wrapping-i32-sub-assignment-return-code, end-byte,
@@ -144,6 +145,9 @@ from Rattle.mir.specs.Meaning use function_ref_of, operand_of
 from Rattle.wasm.specs.CopyBody use
     CopyIndicesBelow, CopyStatements, copy-code, copy-decoder-fuel,
     copy-decoder-fuel-plus, copy-instructions, copy-instructions-byte-fuel
+from Rattle.wasm.specs.Definitions use
+    EmittedBodyOrder, emitted-body-order-definition-index,
+    parameter-counts, parameter-counts-at-index
 from native.List use get_elem?, length, replicate
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -237,6 +241,113 @@ program-from-mir-definitions-selected-at-first-index program definitions id inde
   program-from-mir-definitions-selected program definitions id definition
     (find-selected-definition-at-first-index definitions id index definition
       below found same earlier)
+
+pub source-and-wasm-callee-selected-at-shared-index :
+    (program : Program) (definitions : List FunctionDef) (id : FunctionId)
+    (index : ℕ) (definition : FunctionDef)
+    (parameters : List ℕ) (bodies : List Bytes) (codes : List Code)
+    (parameter-count : ℕ) (body : Bytes) (locals : TypeStack)
+    (instructions : ControlSequence)
+    → index < length definitions
+    → get_elem? definitions index ≡ some definition
+    → definition.id ≡ id
+    → ((earlier : ℕ) → earlier < index → (before : FunctionDef)
+        → get_elem? definitions earlier ≡ some before → before.id ≢ id)
+    → get_elem? parameters index ≡ some parameter-count
+    → get_elem? bodies index ≡ some body
+    → get_elem? codes index ≡ some (function-code locals instructions)
+    → bodies-decode bodies codes
+    → (program-from-mir-definitions program definitions).functions id
+        ≡ some (function_of definition.function.now)
+      × (decode-code body ≡ accepted (function-code locals instructions))
+      × (function-type-at index (function-types parameters)
+          ≡ found-function-type
+              (function-type (replicate parameter-count i32-ty) i32-result))
+      × (function-at index (declared-from zero codes)
+          ≡ found-function
+              (function-declaration index locals instructions))
+source-and-wasm-callee-selected-at-shared-index program definitions id index
+    definition parameters bodies codes parameter-count body locals instructions
+    below found same earlier parameters-found body-found code-found all-bodies-decode =
+  let source-selection =
+      program-from-mir-definitions-selected-at-first-index program definitions id index
+        definition below found same earlier in
+  let wasm-selection =
+      written-module-indexed-decoded-function parameters bodies codes index parameter-count
+        body locals instructions parameters-found body-found code-found all-bodies-decode in
+  (source-selection, wasm-selection.0, wasm-selection.1, wasm-selection.2)
+
+pub source-and-wasm-callee-selected-at-ordered-index :
+    (program : Program) (definitions : List FunctionDef)
+    (entries : List (FunctionDef × Bytes)) (id : FunctionId)
+    (index : ℕ) (definition : FunctionDef)
+    (bodies : List Bytes) (codes : List Code)
+    → EmittedBodyOrder entries definitions bodies
+    → index < length definitions
+    → get_elem? definitions index ≡ some definition
+    → definition.id ≡ id
+    → ((earlier : ℕ) → earlier < index → (before : FunctionDef)
+        → get_elem? definitions earlier ≡ some before → before.id ≢ id)
+    → bodies-decode bodies codes
+    → (body : Bytes) × (code : Code) × (
+        (program-from-mir-definitions program definitions).functions id
+            ≡ some (function_of definition.function.now)
+        × (decode-code body ≡ accepted code)
+        × (function-type-at index (function-types (parameter-counts definitions))
+            ≡ found-function-type
+                (function-type
+                  (replicate (length definition.function.now.parameters) i32-ty)
+                  i32-result))
+        × (function-at index (declared-from zero codes)
+            ≡ found-function
+                (function-declaration index (code-locals code) (code-instructions code)))
+        × (get_elem? entries index ≡ some (definition, body))
+        × (get_elem? bodies index ≡ some body)
+        × (get_elem? codes index ≡ some code))
+source-and-wasm-callee-selected-at-ordered-index program definitions entries id index
+    definition bodies codes order below definition-at-index definition-id earlier
+    all-bodies-decode =
+  let body-at-index =
+      emitted-body-order-definition-index entries definitions bodies order index
+        definition definition-at-index in
+  let parameters-found =
+      parameter-counts-at-index definitions index definition definition-at-index in
+  let code-at-index =
+      bodies-decode-select-code bodies codes index body-at-index.0 all-bodies-decode
+        body-at-index.1.1 in
+  let code-shape = code-components code-at-index.0 in
+  let code-found :
+      get_elem? codes index
+        ≡ some (function-code (code-locals code-at-index.0)
+          (code-instructions code-at-index.0)) =
+    grind (code-at-index.1.0, code-shape) in
+  let selected =
+      source-and-wasm-callee-selected-at-shared-index program definitions id index
+        definition (parameter-counts definitions) bodies codes
+        (length definition.function.now.parameters) body-at-index.0
+        (code-locals code-at-index.0) (code-instructions code-at-index.0)
+        below definition-at-index definition-id earlier parameters-found
+        body-at-index.1.1 code-found all-bodies-decode in
+  (body-at-index.0, code-at-index.0,
+    (selected.0, code-at-index.1.1.1, selected.2, selected.3,
+      body-at-index.1.0, body-at-index.1.1, code-at-index.1.0))
+
+pub source-program-callee-selected-at-shared-index :
+    (program : Program) (definitions : List FunctionDef) (id : FunctionId)
+    (index : ℕ) (definition : FunctionDef) (callee : Callee)
+    → index < length definitions
+    → get_elem? definitions index ≡ some definition
+    → definition.id ≡ id
+    → ((earlier : ℕ) → earlier < index → (before : FunctionDef)
+    → get_elem? definitions earlier ≡ some before → before.id ≢ id)
+    → callee.id ≡ id
+    → (program-from-mir-definitions program definitions).functions callee.id
+    ≡ some (function_of definition.function.now)
+source-program-callee-selected-at-shared-index program definitions id index definition callee
+    below found same earlier callee-id =
+  rw callee-id
+    (program-from-mir-definitions-selected-at-first-index program definitions id index
+  definition below found same earlier)
 
 pub written-indexed-wrapping-mul-module :
     (destination left right : ℕ)
@@ -2192,6 +2303,65 @@ call-followed-by-body-exposes-invocation context types source target name argume
     λ answer. finish_with context types source target answer)
     (and_then (run_body context types body)))
 
+abbrev pub SourceCallModuleDispatchResult :
+    (program : Program) → (source-function : SourceFunction)
+    → (context : Context) → (source-types : List Ty) → (source : Locals)
+    → (before after : List Value) → (target : Local) → (caller-rest : ControlSequence)
+    → (source-caller-body : Body) → (name : FunctionRef)
+    → (operands : List Operand) → (callee : Callee) → (values : List SourceValue)
+    → (module-arguments module-stack : List Value)
+    → (result : Concrete) → (source-value : SourceValue) → (returned : Word w32)
+    → (module-types : List FunctionType) → (functions : List Function)
+    → (exports : List FunctionExport) → (function-index module-type-index : ℕ)
+    → (module-parameters module-locals : TypeStack)
+    → (callee-body : ControlSequence) → (callers : List CallFrame) → Type 0
+SourceCallModuleDispatchResult program source-function context source-types source
+    before after target caller-rest source-caller-body name operands callee values
+    module-arguments module-stack result source-value returned module-types functions
+    exports function-index module-type-index module-parameters module-locals callee-body
+    callers =
+    run_statement context source-types (call target name operands) source
+        ≡ node (op (inr (invoke callee values result))
+            λ answer. finish_with context source-types source target answer)
+      × finish_with context source-types source target source-value
+          ≡ pure (normally (update source target source-value))
+      × LocalsRelated (update source target source-value) after
+      × execution-step (wasm-module module-types functions exports)
+          (execution-state
+            (control-state
+                (sequence-cons (call-function function-index)
+                  (sequence-cons (basic (local-set target)) caller-rest)) []
+                before module-stack)
+            i32-result callers)
+        ≡ execution-advanced
+            (execution-state
+                (control-state callee-body []
+                  (module-arguments ++ default-locals module-locals) [])
+                i32-result
+                (caller-frame
+                  (control-state
+                    (sequence-cons (basic (local-set target)) caller-rest) [] before [])
+                  i32-result ∷ callers))
+      × run-execution-steps 2 (wasm-module module-types functions exports)
+          (execution-state (control-state sequence-end [] [] [ i32-val returned ]) i32-result
+            (caller-frame
+              (control-state
+                (sequence-cons (basic (local-set target)) caller-rest) []
+                before [])
+              i32-result ∷ callers))
+        ≡ execution-advanced
+            (execution-state (control-state caller-rest [] after []) i32-result callers)
+      × (enter program (invoke callee values result)
+          ≡ node (op (inl (reserve for_frame))
+            λ _. reserving (builds_tables source-function) for_tables
+              (source-function-after-frame program.declarations source-function
+                callee.generic_args values result)))
+      × run_body context source-types
+          (call target name operands ⨾ source-caller-body) source
+          ≡ node (op (inr (invoke callee values result))
+              λ answer. finish_with context source-types source target answer
+                >>= and_then (run_body context source-types source-caller-body))
+
 pub source-call-and-module-dispatch-preserve :
     (program : Program) (source-function : SourceFunction)
     (context : Context) (source-types : List Ty) (source : Locals)
@@ -2295,6 +2465,167 @@ source-call-and-module-dispatch-preserve program source-function context source-
     call-followed-by-body-exposes-invocation context source-types source target name operands
       callee values result source-caller-body no-late callee-safe callee-read arguments-read
       result-typed)
+
+pub source-call-and-module-dispatch-preserve-from-shared-index :
+    (base-program : Program) (definitions : List FunctionDef) (id : FunctionId)
+    (function-index : ℕ) (definition : FunctionDef)
+    (parameters : List ℕ) (bodies : List Bytes) (codes : List Code)
+    (parameter-count : ℕ) (body : Bytes) (module-locals : TypeStack)
+    (instructions : ControlSequence) (exports : List FunctionExport)
+    (context : Context) (source-types : List Ty) (source : Locals)
+    (before after : List Value) (target : Local) (caller-rest : ControlSequence)
+    (source-caller-body : Body) (name : FunctionRef) (operands : List Operand)
+    (callee : Callee) (values : List SourceValue)
+    (module-arguments module-stack : List Value) (result : Concrete)
+    (source-value : SourceValue) (returned : Word w32) (callers : List CallFrame)
+    → (below : function-index < length definitions)
+    → (definition-found : get_elem? definitions function-index ≡ some definition)
+    → (definition-id : definition.id ≡ id)
+    → (first-match : (earlier : ℕ) → earlier < function-index
+        → (before-definition : FunctionDef)
+        → get_elem? definitions earlier ≡ some before-definition
+        → before-definition.id ≢ id)
+    → (parameters-found : get_elem? parameters function-index ≡ some parameter-count)
+    → (body-found : get_elem? bodies function-index ≡ some body)
+    → (code-found :
+        get_elem? codes function-index ≡ some (function-code module-locals instructions))
+    → (all-bodies-decode : bodies-decode bodies codes)
+    → (callee-id : callee.id ≡ id)
+    → (callee-safe : callee_too_deep context source name ≡ false)
+    → (callee-read : read_callee context source name ≡ some callee)
+    → (no-late : late_method (call target name operands) ≡ none)
+    → (arguments-read : traverse (read context source) operands ≡ some values)
+    → (result-typed : bind (get_elem? source-types target) (concrete context) ≡ some result)
+    → (related : LocalsRelated source before)
+    → (value-related : ValueRelated source-value (i32-val returned))
+    → (source-written : write context source-types source target source-value
+        ≡ some (update source target source-value))
+    → (target-written :
+        write-local target (i32-val returned) before ≡ locals-updated after)
+    → (non-generic : callee.generic_args ≡ [])
+    → (arguments-related : ParameterValuesRelated values module-arguments)
+    → (extracted : extract-call-arguments
+        (reverse-types-into (replicate parameter-count i32-ty) []) module-stack []
+        ≡ arguments-found module-arguments [])
+    → (arguments-match :
+        values-match-types (replicate parameter-count i32-ty) module-arguments ≡ true)
+    → SourceCallModuleDispatchResult
+        (program-from-mir-definitions base-program definitions)
+        (function_of definition.function.now)
+        context source-types source before after target caller-rest source-caller-body
+        name operands callee values module-arguments module-stack result source-value returned
+        (function-types parameters) (declared-from zero codes) exports function-index
+        function-index (replicate parameter-count i32-ty) module-locals instructions callers
+source-call-and-module-dispatch-preserve-from-shared-index base-program definitions id
+    function-index definition parameters bodies codes parameter-count body module-locals
+    instructions exports context source-types source before after target caller-rest
+    source-caller-body name operands callee values module-arguments module-stack result
+    source-value returned callers below definition-found definition-id first-match
+    parameters-found body-found code-found all-bodies-decode callee-id callee-safe
+    callee-read no-late arguments-read result-typed related value-related source-written
+    target-written non-generic arguments-related extracted arguments-match =
+  let selected =
+      source-and-wasm-callee-selected-at-shared-index base-program definitions id function-index
+        definition parameters bodies codes parameter-count body module-locals instructions
+        below definition-found definition-id first-match parameters-found body-found code-found
+        all-bodies-decode in
+  let source-function-found :
+      (program-from-mir-definitions base-program definitions).functions callee.id
+        ≡ some (function_of definition.function.now) =
+    source-program-callee-selected-at-shared-index base-program definitions id function-index
+      definition callee below definition-found definition-id first-match callee-id in
+  source-call-and-module-dispatch-preserve
+    (program-from-mir-definitions base-program definitions)
+    (function_of definition.function.now)
+    context source-types source before after target caller-rest source-caller-body
+    name operands callee values module-arguments module-stack result source-value returned
+    (function-types parameters) (declared-from zero codes) exports function-index function-index
+    (replicate parameter-count i32-ty) module-locals instructions callers callee-safe callee-read
+    source-function-found no-late arguments-read result-typed related value-related source-written
+    target-written non-generic arguments-related selected.3 selected.2 extracted arguments-match
+
+pub source-call-and-module-dispatch-preserve-from-ordered-index :
+    (base-program : Program) (definitions : List FunctionDef)
+    (entries : List (FunctionDef × Bytes)) (id : FunctionId)
+    (function-index : ℕ) (definition : FunctionDef)
+    (bodies : List Bytes) (codes : List Code) (exports : List FunctionExport)
+    (context : Context) (source-types : List Ty) (source : Locals)
+    (before after : List Value) (target : Local) (caller-rest : ControlSequence)
+    (source-caller-body : Body) (name : FunctionRef) (operands : List Operand)
+    (callee : Callee) (values : List SourceValue)
+    (module-arguments module-stack : List Value) (result : Concrete)
+    (source-value : SourceValue) (returned : Word w32) (callers : List CallFrame)
+    → EmittedBodyOrder entries definitions bodies
+    → (below : function-index < length definitions)
+    → (definition-found : get_elem? definitions function-index ≡ some definition)
+    → (definition-id : definition.id ≡ id)
+    → (first-match : (earlier : ℕ) → earlier < function-index
+        → (before-definition : FunctionDef)
+        → get_elem? definitions earlier ≡ some before-definition
+        → before-definition.id ≢ id)
+    → (all-bodies-decode : bodies-decode bodies codes)
+    → (callee-id : callee.id ≡ id)
+    → (callee-safe : callee_too_deep context source name ≡ false)
+    → (callee-read : read_callee context source name ≡ some callee)
+    → (no-late : late_method (call target name operands) ≡ none)
+    → (arguments-read : traverse (read context source) operands ≡ some values)
+    → (result-typed : bind (get_elem? source-types target) (concrete context) ≡ some result)
+    → (related : LocalsRelated source before)
+    → (value-related : ValueRelated source-value (i32-val returned))
+    → (source-written : write context source-types source target source-value
+        ≡ some (update source target source-value))
+    → (target-written :
+        write-local target (i32-val returned) before ≡ locals-updated after)
+    → (non-generic : callee.generic_args ≡ [])
+    → (arguments-related : ParameterValuesRelated values module-arguments)
+    → (extracted : extract-call-arguments
+        (reverse-types-into
+          (replicate (length definition.function.now.parameters) i32-ty) [])
+        module-stack [] ≡ arguments-found module-arguments [])
+    → (arguments-match :
+        values-match-types
+          (replicate (length definition.function.now.parameters) i32-ty)
+          module-arguments ≡ true)
+    → (body : Bytes) × (code : Code) × SourceCallModuleDispatchResult
+        (program-from-mir-definitions base-program definitions)
+        (function_of definition.function.now)
+        context source-types source before after target caller-rest source-caller-body
+        name operands callee values module-arguments module-stack result source-value returned
+        (function-types (parameter-counts definitions)) (declared-from zero codes) exports
+        function-index function-index
+        (replicate (length definition.function.now.parameters) i32-ty)
+        (code-locals code) (code-instructions code) callers
+source-call-and-module-dispatch-preserve-from-ordered-index base-program definitions entries id
+    function-index definition bodies codes exports context source-types source before after
+    target caller-rest source-caller-body name operands callee values module-arguments
+    module-stack result source-value returned callers order below definition-found definition-id
+    first-match all-bodies-decode callee-id callee-safe callee-read no-late arguments-read
+    result-typed related value-related source-written target-written non-generic
+    arguments-related extracted arguments-match =
+  let selected =
+      source-and-wasm-callee-selected-at-ordered-index base-program definitions entries id
+        function-index definition bodies codes order below definition-found definition-id
+        first-match all-bodies-decode in
+  let code = selected.1 in
+  let selection = selected.2 in
+  let source-function-found :
+      (program-from-mir-definitions base-program definitions).functions callee.id
+        ≡ some (function_of definition.function.now) =
+    rw callee-id selection.0 in
+  let dispatch =
+      source-call-and-module-dispatch-preserve
+        (program-from-mir-definitions base-program definitions)
+        (function_of definition.function.now)
+        context source-types source before after target caller-rest source-caller-body
+        name operands callee values module-arguments module-stack result source-value
+        returned (function-types (parameter-counts definitions))
+        (declared-from zero codes) exports function-index function-index
+        (replicate (length definition.function.now.parameters) i32-ty)
+        (code-locals code) (code-instructions code) callers callee-safe callee-read
+        source-function-found no-late arguments-read result-typed related value-related
+        source-written target-written non-generic arguments-related selection.3 selection.2
+        extracted arguments-match in
+  (selected.0, code, dispatch)
 
 pub nullary-direct-call-source-frame-simulation :
     (context : Context) (source-types : List Ty) (source : Locals)

@@ -8,7 +8,7 @@ pub mod Composition
 pub mod Writing
 
 from RattleGenerated.Prelude use
-  Ok, Some, [], inl, inr, refl, length, pos, true, ℕ, ℤ, ◌<◌, ◌≤◌, ◌≡◌, ◌++◌, ◌∷◌, ◌⊎◌,
+  Ok, Some, [], inl, inr, refl, length, pos, true, ℕ, ℤ, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌++◌, ◌∷◌, ◌⊎◌,
   ◌≥ℤ◌, ◌<ℤ◌, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌*◌
 from RattleGenerated.Logic use natural
 from std.List use List, append-nil, append_assoc, head-eq_of_cons-eq, tail-eq_of_cons-eq
@@ -135,7 +135,11 @@ from Rattle.wasm.crate.proofs.Writing use
   module-bytes-is, names-utf8-named, names-utf8-unnamed, parameter-counts-length, replicate-step,
   type-entries-step
 from native.List use get_elem?, get_elem?-eq-none, length-append, lengths, replicate
-from Rattle.wasm.crate.invariants use emit_call, emit_function_body, emit_statements
+from Rattle.wasm.crate.invariants use
+  EmittedBodyOrderState, ordered-bodies, emit_call, emit_function_body,
+  emit_statements
+from Rattle.wasm.specs.Definitions use EmittedBodyOrder
+from Rattle.wasm.types use FunctionDef
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Rattle.wasm.crate.needs use impl-Writer-write_section-returns-goal
@@ -180,6 +184,7 @@ from Rattle.wasm.crate.needs use
   emit_conditional-returns-clause-constant_i32_return_branches-goal,
   emit_conditional-returns-clause-constant_i32_return_branches_decode-goal,
   emit_function_body-returns-clause-direct_call_decodes-goal,
+  emit_function_body-returns-clause-direct_call_index_decodes-goal,
   emit_function_body-returns-clause-direct_i32_call_decodes-goal,
   emit_function_body-returns-clause-two_i32_argument_call_decodes-goal,
   emit_function_body-returns-clause-i32_parameter_return_decodes-goal,
@@ -277,7 +282,8 @@ from WasmModel.Machine use accepted
 from WasmModel.Decode use decode-module as decode_module
 from WasmModel.Decode use
   decode-sequence, decodes-one-byte-local-get, decodes-one-byte-local-set,
-  decodes-call-assignment-return-code, decodes-wrapping-i32-add-assignment-return-code,
+  decodes-call-assignment-return-code, decodes-call-index-assignment-return-code,
+  decodes-wrapping-i32-add-assignment-return-code,
   decodes-i32-constant-return-code, decodes-i32-constant-return-negative-code,
   decodes-i32-constant-return-two-byte-positive-code,
   decodes-i32-constant-return-three-byte-positive-code,
@@ -2856,6 +2862,99 @@ emit_function_body-loop-statements-preserved known =
         | inr (inr (inr (inr (inr other)))) ↦
             absurd (cc (return-statement, other.statement-is))
         ]
+      ],
+    λ function-shape id call-rest reads-call reads-return index index-small
+        definition definition-at definition-id no-earlier callee-parameters callee-result.
+      let state =
+        known.loop-statements.invariant.26 function-shape id call-rest
+          reads-call reads-return index index-small definition definition-at
+          definition-id no-earlier callee-parameters callee-result in
+      elim state [
+      | inl before ↦
+        let current-read :
+            Reads Grammar.statement known.in-Some-next.field-0
+              known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+          (rw known.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+        let current-and-initial-bytes :
+            known.loop-statements.statements.bytes
+              ≡ known.args.function.now.body.bytes =
+          ap (λ body. body.bytes) before.2 in
+        let expected-read = rw (sym current-and-initial-bytes) at reads-call in
+        let parsed =
+          Reads-deterministic Grammar.statement
+            known.in-Some-next.field-0
+            (Statement_.Call 0 (FunctionRef_variants.Function id []) [])
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes
+            call-rest current-read expected-read in
+        let expected-statement :
+            known.match-statement.statement
+              ≡ Statement_.Call 0 (FunctionRef_variants.Function id []) [] =
+          grind (parsed.0, known.match-statement.statement) in
+        let definitions-small : length known.args.definitions.now < 128 =
+          grind function-shape in
+        elim known.match-statement.branch [
+        | inl assignment ↦
+            absurd (cc (expected-statement, assignment.statement-is))
+        | inr (inl call) ↦
+          let local-zero : call.in-Call.field-0 ≡ 0 =
+            grind (call.in-Call.is, expected-statement) in
+          let callee-is :
+              call.in-Call.field-1
+                ≡ FunctionRef_variants.Function id [] =
+            grind (call.in-Call.is, expected-statement) in
+          let operands-empty : call.in-Call.field-2 ≡ [] =
+            grind (call.in-Call.is, expected-statement) in
+          let local-small : call.in-Call.field-0 < 128 =
+            omega local-zero in
+          let selected =
+            call.emit_call.ensures.direct call.in_ok-emit_call.is
+              operands-empty definitions-small local-small in
+          let selected-definition = selected.1.2.1 in
+          let selected-entry = selected.1.2.2.0 in
+          let selected-id-match = selected.1.2.2.1.0 in
+          let selected-least = selected.1.2.2.1.1.0 in
+          let selected-function-id : selected.1.1 ≡ id =
+            grind (callee-is, selected.1.2.0) in
+          let selected-definition-id : selected-definition.id ≡ id =
+            grind (selected-id-match, selected-function-id) in
+          let selected-index-equal : selected.0 ≡ index =
+            let order :
+                (selected.0 < index) ⊎
+                  ((index < selected.0) ⊎ (selected.0 ≡ index)) = omega in
+            elim order [
+            | inl selected-before-index ↦
+                absurd (grind (no-earlier selected.0 selected-before-index
+                  selected-definition selected-entry,
+                  selected-definition-id, definition-id))
+            | inr other ↦ elim other [
+              | inl index-before-selected ↦
+                  absurd (grind (selected-least index index-before-selected
+                    definition definition-at,
+                    selected-definition-id, definition-id))
+              | inr same ↦ same
+              ]
+            ] in
+          let call-bytes :
+              known.match-statement.code ≡ [
+                1, 1, 0x7F, 0x10, index, 0x21, 0
+              ] =
+            grind (before.1, selected.1.2.2.1.1.1,
+              known.match-statement.code, selected-index-equal) in
+          let remaining-count :
+              known.borrow-next-2.new.count ≡ 1 =
+            omega (before.0,
+              (rw known.in-Some-next.is at known.next-2.ensures.value.lower).1.0) in
+          let remaining-read :
+              Reads Grammar.statement (Statement_.Return (Operand_.Copy 0))
+                known.borrow-next-2.new.bytes [] =
+            rw (sym parsed.1) at reads-return in
+          inr (remaining-count, call-bytes, remaining-read)
+        | inr (inr (inl other)) ↦ absurd (cc (expected-statement, other.statement-is))
+        | inr (inr (inr (inl other))) ↦ absurd (cc (expected-statement, other.statement-is))
+        | inr (inr (inr (inr (inl other)))) ↦ absurd (cc (expected-statement, other.statement-is))
+        | inr (inr (inr (inr (inr other)))) ↦ absurd (cc (expected-statement, other.statement-is))
+        ]
+      | inr after ↦ grind (after.0)
       ]
   )
 
@@ -4347,6 +4446,56 @@ emit_function_body-returns-clause-direct_call_decodes
       definition-at-zero definition-id callee-parameters callee-result in
   (bytes-exact, rw bytes-exact decodes-call-assignment-return-code)
 
+pub emit_function_body-returns-clause-direct_call_index_decodes {𝓁} :
+    emit_function_body-returns-clause-direct_call_index_decodes-goal {𝓁}
+emit_function_body-returns-clause-direct_call_index_decodes
+      known output-bytes is-success variable-count-one local-count-one parameters-empty
+      variables-i32 result-i32 body-count-two definitions-small id call-rest reads-call
+      reads-return index index-small definition definition-at-index definition-id
+      no-earlier callee-parameters callee-result =
+  elim known.after-loop-statements.branch [
+  | inl way ↦
+    let post-call =
+      known.loop-statements.invariant.26
+        (variable-count-one, local-count-one, parameters-empty, variables-i32,
+          result-i32, body-count-two, definitions-small)
+        id call-rest reads-call reads-return index index-small definition
+        definition-at-index definition-id no-earlier callee-parameters callee-result in
+    elim post-call [
+    | inl before ↦ absurd (grind (before.0, known.loop-statements.statements.count))
+    | inr after ↦
+      let current-read :
+          Reads Grammar.statement way.in-Some-next.field-0
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes =
+        (rw way.in-Some-next.is at known.next-2.ensures.value.lower).1.1 in
+      let copy-is : way.in-Return.field-0 ≡ Operand_.Copy 0 =
+        let same = Reads-deterministic Grammar.statement
+            way.in-Some-next.field-0
+            (Statement_.Return (Operand_.Copy 0))
+            known.loop-statements.statements.bytes known.borrow-next-2.new.bytes []
+            current-read after.2 in
+        grind (same.0, way.in-Return.is) in
+      let returned-code :
+          way.borrow-emit_operand.new ≡
+            [ 1, 1, 0x7F, 0x10, index, 0x21, 0, 0x20, 0 ] =
+        grind (after.1, copy-is, variable-count-one,
+          local-count-one, parameters-empty, variables-i32, result-i32, body-count-two,
+          definitions-small,
+          way.emit_operand.ensures.unnamed-12 way.in_ok-emit_operand.is
+            0 copy-is omega,
+          way.code-is, append_assoc) in
+      let bytes-exact :
+          output-bytes ≡ [
+            1, 1, 0x7F, 0x10, index, 0x21, 0, 0x20, 0, 0x0B
+          ] =
+        grind (returned-code, known.push_byte-2.ensures.value,
+          known.finish.ensures.value, way.code-is, append_assoc, is-success) in
+      (bytes-exact, rw bytes-exact
+        (decodes-call-index-assignment-return-code index index-small))
+    ]
+  | inr way ↦ absurd (grind (known.if-not-returned.is, way.returned-is))
+  ]
+
 pub emit_function_body-returns-clause-direct_i32_call_decodes {𝓁} :
   emit_function_body-returns-clause-direct_i32_call_decodes-goal {𝓁}
 emit_function_body-returns-clause-direct_i32_call_decodes _ _ =
@@ -4776,6 +4925,8 @@ emit_call-returns-2-clause-direct known is-success operands-empty definitions-sm
   let lookup-bound : known.in-Some.field-0 < length known.args.definitions.now = found.0 in
   let index-bound : index < length known.args.definitions.now =
     grind (lookup-bound, known.in-Some.is, known.try_from.ensures.value, known.in-Ok.is) in
+  let lookup-index : known.in-Some.field-0 ≡ index =
+    grind (known.try_from.ensures.value, known.in-Ok.is) in
   let index-small : index < 128 = omega (index-bound, definitions-small) in
   let id = known.in-Function.field-0 in
   let definition = found.1 in
@@ -4785,13 +4936,26 @@ emit_call-returns-2-clause-direct known is-success operands-empty definitions-sm
   let entry-is :
       get_elem? known.args.definitions.now index ≡ Some definition =
     grind (found.2.0, known.try_from.ensures.value, known.in-Ok.is) in
+  let lookup-entry :
+      get_elem? known.args.definitions.now known.in-Some.field-0 ≡ Some definition =
+    grind (entry-is, known.try_from.ensures.value, known.in-Ok.is) in
   let definition-id : definition.id ≡ id = found.2.1.0 in
+  let first-match-from-lookup =
+    known.find_function_index.ensures.first_match known.in-Some.field-0
+      known.in-Some.is lookup-bound definition lookup-entry definition-id in
+  let first-match :
+      (earlier : ℕ) → earlier < index
+        → (before : _) → get_elem? known.args.definitions.now earlier ≡ Some before
+        → before.id ≢ id =
+    λ earlier earlier-small before before-found.
+      first-match-from-lookup earlier (rw lookup-index earlier-small)
+        before before-found in
   let code-is :
       known.args.code.new ≡ known.args.code.old ++ [ 0x10, index, 0x21, known.args.local ] =
     grind (known.emit_call_instruction.ensures.value index-small local-small,
       known.loop-parameters, is-success, operands-empty, definitions-small, local-small) in
   (index, (index-bound, id,
-    (callee-is, definition, (entry-is, (definition-id, code-is)))))
+    (callee-is, definition, (entry-is, (definition-id, (first-match, code-is))))))
 
 pub emit_call-returns-2-clause-first_i32_copy_argument {𝓁} :
   emit_call-returns-2-clause-first_i32_copy_argument-goal {𝓁}
@@ -7275,6 +7439,20 @@ compile_module-loop-definition-2-preserved known =
             grind (state.2, known.push-2.ensures.value, body-is))
         | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
       ])
+    ,
+    (let before = known.loop-definition-2.invariant.40 in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      let current = known.in-Some-next.field-0.0.now in
+      let body = known.in_ok-emit_function_body.field-0 in
+      elim before [
+        | ordered-bodies entries completed order alignment ↦
+          EmittedBodyOrderState.ordered-bodies (entries ++ [ (current, body) ])
+            (completed ++ [ current ])
+            (grind (known.push-2.ensures.value,
+              EmittedBodyOrder.snoc entries completed
+                known.loop-definition-2.function_bodies current body order))
+            (grind (alignment, zip-step.0.lower, append_assoc))
+      ])
   )
 
 pub compile_module-loop-definition-2-init {𝓁} :
@@ -8018,6 +8196,12 @@ compile_module-loop-definition-2-init known =
         grind (before, known.deref.ensures.value, known.iter-2.ensures.value,
           known.zip.ensures.right) in
       inl (left, right, known.new-function_bodies.ensures.value))
+    ,
+    (let empty-order : EmittedBodyOrder [] [] known.new-function_bodies.result =
+        grind (known.new-function_bodies.ensures.value, EmittedBodyOrder.empty) in
+      EmittedBodyOrderState.ordered-bodies [] [] empty-order
+        (grind (known.new-function_bodies.ensures.value, known.zip.ensures.left))
+    )
     )
 
 pub compile_module-returns-clause-direct_call {𝓁} :
@@ -8476,12 +8660,29 @@ compile_module-returns-clause-general known bytes is-ok =
     grind (written.4, known.try_from.ensures.value, known.in-Ok.is, known.len.ensures.value) in
   let in-range : all-bytes (module-bytes count parameters names emitted) ≡ true =
     grind (bytes-are, written.5) in
+  let order-state = known.loop-definition-2.invariant.40 in
+  let remaining-empty :
+      known.loop-definition-2.definition-iterator.left ≡ [] =
+    grind (known.in-None-next.is, known.next-2.ensures.value) in
+  let body-order :
+      (entries : List (FunctionDef × Bytes))
+        × EmittedBodyOrder entries definitions emitted =
+      elim order-state as (λ _.
+        (entries : List (FunctionDef × Bytes))
+          × EmittedBodyOrder entries definitions emitted) [
+        | ordered-bodies entries completed order aligned ↦
+          let completed-is : completed ≡ definitions =
+            grind (aligned, remaining-empty, append-nil) in
+          (entries,
+            grind (completed-is, known.deref-3.ensures.value, order))
+      ] in
   (emitted, emitted-length, bytes-are,
     λ codes decodes.
       grind (bytes-are,
         decodes-written-module count parameters names emitted codes
           (parameter-counts-length definitions) (export-names-length definitions) emitted-length
-          written.6 decodes types-short functions-short written.3 code-short in-range))
+          written.6 decodes types-short functions-short written.3 code-short in-range),
+    body-order)
 
 pub compile_module-returns-clause-direct_call_two_byte_negative_decodes {𝓁} :
   compile_module-returns-clause-direct_call_two_byte_negative_decodes-goal {𝓁}
@@ -8969,6 +9170,7 @@ compile_module-returns-clause-direct_call_five_byte_negative_decodes known
 pub compile_module-returns-clause-constant_i32_conditional_return_module_decodes {𝓁} :
     compile_module-returns-clause-constant_i32_conditional_return_module_decodes-goal {𝓁}
 unfolding compile_module-returns-clause-general i32-if-return-then-return-code
+  module-bytes section-bytes type-payload function-payload export-payload u32-bytes code-payload
 compile_module-returns-clause-constant_i32_conditional_return_module_decodes known only
     length-one only-at export generics-count generics-terms result entry parameters variables
     body-count condition-bits then-bits else-bits result-bits condition-small then-small
@@ -8997,9 +9199,10 @@ compile_module-returns-clause-constant_i32_conditional_return_module_decodes kno
     grind only (general.0, known.deref-3.ensures.value, body-is) in
   let bytes-are :
       bytes ≡ module-bytes 1 [ 0 ] [ some [ 109, 97, 105, 110 ] ] [ body ] =
-    grind (general.2, emitted-is, length-one, only-at, export,
+    grind only (general.2, emitted-is, length-one, only-at, export,
       generics-count, generics-terms, result, entry, parameters, variables, body-count,
-      known.deref-3.ensures.value) in
+      known.deref-2.range-items-field-0, known.deref-2.range-items-field-1,
+      known.deref-2.range-items-field-2, known.deref-3.ensures.value) in
   let decoded-bodies :
       bodies-decode [ body ]
         [ i32-if-return-then-return-code condition-bits then-bits else-bits result-bits ] =
@@ -9012,7 +9215,7 @@ compile_module-returns-clause-constant_i32_conditional_return_module_decodes kno
         ≡ accepted (written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
           [ i32-if-return-then-return-code
             condition-bits then-bits else-bits result-bits ]) =
-    grind (decoded, length-one, only-at, parameters, export) in
+    grind only (decoded, length-one, only-at, parameters, export) in
   let written-module-is :
       written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]
           [ i32-if-return-then-return-code

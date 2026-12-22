@@ -6,7 +6,8 @@ from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Path use refl, subst, ◌∙◌, ◌≡◌
 from WasmModel.Control use
     ControlInstruction, ControlSequence, ResultType, basic, block, branch, branch-if,
-    call-assignment-return-code, call-function, i32-argument-call-assignment-return-code,
+    call-assignment-return-code, call-index-assignment-return-code, call-function,
+    i32-argument-call-assignment-return-code,
     two-i32-argument-call-assignment-return-code,
     i32-result, i64-result, if-control, loop, no-result, return-control, sequence-cons,
     sequence-end, unreachable-control
@@ -394,6 +395,16 @@ expand-locals (local-group count value-type ∷ rest) =
 
 pub data Code : Type 0 where
   function-code : TypeStack → ControlSequence → Code
+
+abbrev pub code-locals : Code → TypeStack
+code-locals (function-code locals _) = locals
+
+abbrev pub code-instructions : Code → ControlSequence
+code-instructions (function-code _ instructions) = instructions
+
+pub code-components : (code : Code)
+    → code ≡ function-code (code-locals code) (code-instructions code)
+code-components (function-code locals instructions) = refl
 
 abbrev pub one-i32-local-code : ControlSequence → Code
 one-i32-local-code body = function-code [ i32-ty ] body
@@ -837,6 +848,48 @@ decodes-call-assignment-return-code =
         (sequence-cons (basic (local-get 0)) sequence-end)))
     (rw (decode-sequence-step 7 false
       [ 0x10, 0, 0x21, 0, 0x20, 0, 0x0B ]) call-local)
+
+pub decodes-call-index-assignment-return-code :
+    (index : ℕ) → index < 128
+    → decode-code [ 1, 1, 0x7F, 0x10, index, 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted
+            (one-i32-local-code (call-index-assignment-return-code index))
+unfolding decode-sequence decode-step then-read decode-instruction decode-indexed
+    read-index read-unsigned prepend-instruction byte-count call-index-assignment-return-code
+decodes-call-index-assignment-return-code index index-small =
+  let return-local :
+      decode-sequence 6 false [ 0x20, 0, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (basic (local-get 0)) sequence-end) end-byte []) =
+    rw (decode-step-local-get (decode-sequence 5) 0 [ 0x0B ]
+      sequence-end end-byte [] omega (decodes-end-byte-with-fuel 4)) refl in
+  let set-local :
+      decode-sequence 7 false [ 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (basic (local-set 0))
+              (sequence-cons (basic (local-get 0)) sequence-end))
+            end-byte []) =
+    rw (decode-step-local-set (decode-sequence 6) 0 [ 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-get 0)) sequence-end)
+      end-byte [] omega return-local) refl in
+  let call-local :
+      decode-sequence 8 false [ 0x10, index, 0x21, 0, 0x20, 0, 0x0B ]
+        ≡ accepted (decoded-sequence
+            (sequence-cons (call-function index)
+              (sequence-cons (basic (local-set 0))
+                (sequence-cons (basic (local-get 0)) sequence-end)))
+            end-byte []) =
+    rw (decode-step-call (decode-sequence 7) index [ 0x21, 0, 0x20, 0, 0x0B ]
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end))
+      end-byte [] index-small set-local) refl in
+  decodes-code-one-i32-local
+    [ 0x10, index, 0x21, 0, 0x20, 0, 0x0B ]
+    (sequence-cons (call-function index)
+      (sequence-cons (basic (local-set 0))
+        (sequence-cons (basic (local-get 0)) sequence-end)))
+    (rw (decode-sequence-step 7 false
+      [ 0x10, index, 0x21, 0, 0x20, 0, 0x0B ]) call-local)
 
 pub decodes-i32-argument-call-assignment-return-code :
     decode-code [ 1, 1, 0x7F, 0x20, 0, 0x10, 0, 0x21, 1, 0x20, 1, 0x0B ]
