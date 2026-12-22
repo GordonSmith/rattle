@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
+from native.Bool use eqb
 from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
 from RattleDenotation.Context use Context, concrete, has_type, have_types
 from RattleDenotation.Operations use Call, Op, call as invoke, for_frame, for_tables, reserve
@@ -15,7 +16,7 @@ from RattleDenotation.Expressions use
 from RattleDenotation.Program use Program, enter, tree_for
 from RattleDenotation.Tables use builds_tables, late_method
 from RattleLanguage.Syntax use
-    Body, Function as SourceFunction, FunctionRef, Generics, Local, Operand, Ty, add, assign,
+    Body, Function as SourceFunction, FunctionId, FunctionRef, Generics, Local, Operand, Ty, add, assign,
     binary, call, cond as syntax_cond,
     bool as bool_ty, constant, copy, function as source_function_ref, i32,
     int as int_ty, mul, operand, return, skip, sub, type_overflow, wrapping, ◌⨾◌
@@ -23,7 +24,7 @@ from RattleLanguage.Operators use constant_value, wrap
 from RattleTrees.Node use op
 from RattleTrees.Tree use Tree, node, pure, ◌>>=◌, ◌⊕◌
 from RattleTrees.Proofs.Tree use node-bind, pure-bind
-from RattleLanguage.Options use bind, is_some, traverse
+from RattleLanguage.Options use bind, find, is_some, traverse
 from RattleLanguage.Types use Concrete, Declarations, add_terms, part_of
 from Rattle.wasm.crate.proofs.Representation use
     LocalsRelated, ParameterValuesRelated, ValueRelated, initial-parameters-related,
@@ -42,6 +43,7 @@ from Rattle.mir.specs.Internal.Parser use Reads
 from Rattle.mir.specs.Bodies use body_of
 from Rattle.mir.specs.Items use function_of
 from Rattle.mir.specs.Types.Items.ItemFunction use Function as MirFunction
+from Rattle.wasm.types use FunctionDef
 use Rattle.mir.specs.Internal.Grammar
 from WasmModel.Control use
     ControlSequence, ControlState, ControlStepResult, basic, control-finished, control-next,
@@ -76,7 +78,12 @@ from WasmModel.Module use
     wrapping-sub-two-parameters-module,
     wrapping-sub-two-parameters-module-executes,
     wrapping-mul-two-parameters-module,
-    wrapping-mul-two-parameters-module-executes, execution-finished, run-export,
+    wrapping-mul-two-parameters-module-executes,
+    indexed-wrapping-mul-code, indexed-wrapping-mul-module,
+    indexed-wrapping-mul-module-validates,
+    indexed-wrapping-mul-module-executes, indexed-wrapping-mul-input-read,
+    indexed-wrapping-mul-input,
+    execution-finished, run-export,
     emitted-direct-call-module, emitted-direct-call-module-validates,
     emitted-direct-call-export-executes-to-constant,
     emitted-direct-call-start-state, emitted-direct-call-export-starts-at-caller,
@@ -96,7 +103,8 @@ from WasmModel.Writer use
     copy-code-written-module, written-module, written-constant-return-module,
     written-single-module-correct, two-i32-argument-call-codes,
     two-i32-argument-call-bodies-decode, two-i32-argument-call-written-module-components,
-    written-module-indexed-decoded-function, function-types, declared-from
+    written-module-indexed-decoded-function, written-two-i32-module-correct,
+    function-types, declared-from
 from WasmModel.Decode use
     Code, SequenceDecoder, SequenceEnd, decode-sequence, decode-sequence-step,
     decode-code, decode-module, decode-step-local-get, decode-step-local-set, decoded-sequence,
@@ -124,6 +132,7 @@ from WasmModel.Scalar use
 from native.Nat use mod-eq_of_lt
 from native.Bridge use le_prop
 from std.HLevel use Σ_prop_path
+from RattleLemmas.Proofs.Tests use eqb_of_eq, not-eqb_of_ne
 from Rattle.mir.specs.Bodies use body_of, statement_of, statement_with
 from Rattle.mir.specs.Lemmas.Bodies use body_of_next, body_of_none
 from Rattle.mir.types use
@@ -138,9 +147,107 @@ from Rattle.wasm.specs.CopyBody use
 from native.List use get_elem?, length, replicate
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
-from std.Option use none, some
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub source-functions-of-definitions :
+    List FunctionDef → FunctionId → Option SourceFunction
+source-functions-of-definitions definitions id =
+    bind (find (λ definition. eqb definition.id id) definitions)
+      (λ definition. some (function_of definition.function.now))
+
+abbrev pub program-from-mir-definitions :
+    Program → List FunctionDef → Program
+program-from-mir-definitions program definitions = record {
+    declarations = program.declarations;
+    functions = source-functions-of-definitions definitions;
+    statics = program.statics;
+    system_calls = program.system_calls;
+    foreign = program.foreign;
+}
+
+pub source-functions-of-definitions-selected :
+    (definitions : List FunctionDef) (id : FunctionId) (definition : FunctionDef)
+    → find (λ candidate. eqb candidate.id id) definitions ≡ some definition
+    → source-functions-of-definitions definitions id
+        ≡ some (function_of definition.function.now)
+unfolding source-functions-of-definitions
+source-functions-of-definitions-selected definitions id definition selected =
+    rw selected
+
+pub program-from-mir-definitions-selected :
+    (program : Program) (definitions : List FunctionDef)
+    (id : FunctionId) (definition : FunctionDef)
+    → find (λ candidate. eqb candidate.id id) definitions ≡ some definition
+    → (program-from-mir-definitions program definitions).functions id
+        ≡ some (function_of definition.function.now)
+unfolding program-from-mir-definitions
+program-from-mir-definitions-selected program definitions id definition selected =
+    source-functions-of-definitions-selected definitions id definition selected
+
+pub find-selected-definition-at-first-index :
+    (definitions : List FunctionDef) (id : FunctionId)
+    (index : ℕ) (definition : FunctionDef)
+    → index < length definitions
+    → get_elem? definitions index ≡ some definition
+    → definition.id ≡ id
+    → ((earlier : ℕ) → earlier < index → (before : FunctionDef)
+        → get_elem? definitions earlier ≡ some before → before.id ≢ id)
+    → find (λ candidate. eqb candidate.id id) definitions ≡ some definition
+find-selected-definition-at-first-index [] id index definition below found same earlier =
+    absurd (omega below)
+find-selected-definition-at-first-index (first ∷ rest) id zero definition
+    below found same earlier =
+  let selected : definition ≡ first = grind (found) in
+  let same-first : first.id ≡ id = grind (selected, same) in
+  let matches : eqb first.id id ≡ true = eqb_of_eq first.id id same-first in
+  grind (find, matches)
+find-selected-definition-at-first-index (first ∷ rest) id (suc index) definition
+    below found same earlier =
+  let index-below : index < length rest = omega (below) in
+  let selected : get_elem? rest index ≡ some definition = grind (found) in
+  let same-before : (earlier-index : ℕ) → earlier-index < index
+      → (before : FunctionDef) → get_elem? rest earlier-index ≡ some before
+      → before.id ≢ id =
+    λ earlier-index before-index before before-found.
+      earlier (suc earlier-index) (omega (before-index)) before
+        (grind (before-found)) in
+  let first-found : get_elem? (first ∷ rest) 0 ≡ some first = grind in
+  let first-differs : first.id ≢ id = earlier 0 (omega) first first-found in
+  let does-not-match : eqb first.id id ≡ false =
+      not-eqb_of_ne first.id id first-differs in
+  let later =
+      find-selected-definition-at-first-index rest id index definition
+        index-below selected same same-before in
+  grind (find, does-not-match, later)
+
+pub program-from-mir-definitions-selected-at-first-index :
+    (program : Program) (definitions : List FunctionDef) (id : FunctionId)
+    (index : ℕ) (definition : FunctionDef)
+    → index < length definitions
+    → get_elem? definitions index ≡ some definition
+    → definition.id ≡ id
+    → ((earlier : ℕ) → earlier < index → (before : FunctionDef)
+        → get_elem? definitions earlier ≡ some before → before.id ≢ id)
+    → (program-from-mir-definitions program definitions).functions id
+        ≡ some (function_of definition.function.now)
+program-from-mir-definitions-selected-at-first-index program definitions id index
+    definition below found same earlier =
+  program-from-mir-definitions-selected program definitions id definition
+    (find-selected-definition-at-first-index definitions id index definition
+      below found same earlier)
+
+pub written-indexed-wrapping-mul-module :
+    (destination left right : ℕ)
+    → written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+        [ wrapping-mul-assignment-return-code destination left right ]
+      ≡ indexed-wrapping-mul-module destination left right
+unfolding indexed-wrapping-mul-module indexed-wrapping-mul-code
+    wrapping-mul-assignment-return-code one-i32-local-code
+written-indexed-wrapping-mul-module destination left right =
+  rw (written-two-i32-module-correct
+        (wrapping-mul-assignment-return-code destination left right)) refl
 
 abbrev pub constant-if-return-module : ℕ → ℕ → ℕ → ℕ → WasmModule
 constant-if-return-module condition then-value else-value result-value =
@@ -1166,6 +1273,52 @@ wrapping-mul-body-result-is-module-result left right left-word right-word body-r
   rw (sym same-result) at execution
 
 -- Count actual model transitions, including the terminal transition.
+pub indexed-wrapping-mul-body-result-is-module-result :
+    (destination left-index right-index input-left input-right : ℕ)
+    (left right : ℤ) (left-word right-word body-word : Word w32)
+    → destination < 3 → left-index < 3 → right-index < 3
+    → ValueRelated (int i32 left) (i32-val left-word)
+    → ValueRelated (int i32 right) (i32-val right-word)
+    → read-local left-index
+        [ i32-val (normalize w32 input-left),
+          i32-val (normalize w32 input-right), i32-val (normalize w32 0) ]
+      ≡ local-value (i32-val left-word)
+    → read-local right-index
+        [ i32-val (normalize w32 input-left),
+          i32-val (normalize w32 input-right), i32-val (normalize w32 0) ]
+      ≡ local-value (i32-val right-word)
+    → ValueRelated (int i32 (wrap i32 (left *ℤ right))) (i32-val body-word)
+    → run-export 6 (indexed-wrapping-mul-module destination left-index right-index)
+        [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 input-left), i32-val (normalize w32 input-right) ]
+      ≡ accepted (execution-finished [ i32-val body-word ])
+unfolding indexed-wrapping-mul-input
+indexed-wrapping-mul-body-result-is-module-result destination left-index right-index
+    input-left input-right left right left-word right-word body-word destination-small
+    left-small right-small left-related right-related left-read right-read body-related =
+  let selected-left :
+      indexed-wrapping-mul-input left-index input-left input-right ≡ left-word =
+    grind (indexed-wrapping-mul-input-read left-index input-left input-right left-small,
+      left-read) in
+  let selected-right :
+      indexed-wrapping-mul-input right-index input-left input-right ≡ right-word =
+    grind (indexed-wrapping-mul-input-read right-index input-left input-right right-small,
+      right-read) in
+  let result-related =
+      wrapping-i32-mul-preserves-related left right left-word right-word
+        left-related right-related in
+  let same-result =
+      i32-related-target-unique (wrap i32 (left *ℤ right))
+        (wasm_mul {w = w32} left-word right-word) body-word result-related body-related in
+  let execution =
+      indexed-wrapping-mul-module-executes destination left-index right-index
+        input-left input-right destination-small left-small right-small in
+  let output-is-body-word =
+      ap (λ value. i32-val (wasm_mul {w = w32} value
+          (indexed-wrapping-mul-input right-index input-left input-right))) selected-left ∙
+        ap (λ value. i32-val (wasm_mul {w = w32} left-word value)) selected-right ∙ same-result in
+  rw output-is-body-word at execution
+
 pub data ControlRuns : ℕ → ControlState → ControlStepResult → Type 0 where
   last : (state : ControlState) (result : ControlStepResult)
       → control-step state ≡ result → ControlRuns 1 state result
@@ -2063,7 +2216,6 @@ pub source-call-and-module-dispatch-preserve :
     → write context source-types source target source-value
         ≡ some (update source target source-value)
     → write-local target (i32-val returned) before ≡ locals-updated after
-    → callee.id ≡ function-index
     → callee.generic_args ≡ []
     → ParameterValuesRelated values module-arguments
     → function-at function-index functions
@@ -2119,7 +2271,7 @@ source-call-and-module-dispatch-preserve program source-function context source-
     result source-value returned
     module-types functions exports function-index module-type-index module-parameters
     module-locals callee-body callers callee-safe callee-read source-function-found no-late
-    arguments-read result-typed related value-related source-written target-written callee-id
+    arguments-read result-typed related value-related source-written target-written
     non-generic arguments-related function-found type-found extracted arguments-match =
   let source-continuation =
       call-statement-node-and-answer-preserves context source-types source before after target name
@@ -3833,7 +3985,7 @@ compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes pro
         (normalize w32 first-bits) module-types functions exports 0 0
         module-parameters module-locals callee-body [] callee-safe callee-read
         source-function-found no-late arguments-read result-typed source-related first-related
-        source-written target-written callee-id non-generic parameter-values-related
+        source-written target-written non-generic parameter-values-related
         module-function-found type-found extracted arguments-match in
   let caller-body =
       call-followed-by-return-exposes-invocation context

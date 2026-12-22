@@ -5,6 +5,7 @@ from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, subst, sym, ◌≡◌
 from std.HLevel use Σ_prop_path
+from std.Logic use ◌⊎◌
 from WasmModel.Control use
     CallSignature, ControlFrame, ControlSequence, ControlState, ControlStepResult,
     CopyLocalTypes, ResultType,
@@ -1140,6 +1141,87 @@ pub wrapping-mul-two-parameters-module-executes :
     wrapping-mul-two-parameters-module-execution
 unfolding run-export wrapping-mul-two-parameters-module normalize mul
 wrapping-mul-two-parameters-module-executes left right = refl
+
+unfoldable pub indexed-wrapping-mul-code : ℕ → ℕ → ℕ → ControlSequence
+indexed-wrapping-mul-code destination left right =
+    sequence-cons (basic (local-get left))
+      (sequence-cons (basic (local-get right))
+        (sequence-cons (basic (i32-binary mul-op))
+          (sequence-cons (basic (local-set destination))
+            (sequence-cons (basic (local-get destination)) sequence-end))))
+
+unfoldable pub indexed-wrapping-mul-module : ℕ → ℕ → ℕ → WasmModule
+indexed-wrapping-mul-module destination left right =
+    wasm-module [ function-type [ i32-ty, i32-ty ] i32-result ]
+      [ function-declaration 0 [ i32-ty ]
+          (indexed-wrapping-mul-code destination left right) ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+pub indexed-wrapping-mul-module-validates :
+    (destination left right : ℕ)
+    → destination < 3 → left < 3 → right < 3
+    → validate-module (indexed-wrapping-mul-module destination left right)
+        ≡ accepted (indexed-wrapping-mul-module destination left right)
+unfolding validate-module finish-module-validation validate-module-functions validate-module-checks
+    function-call-signatures resolve-call-signature validate-functions bind-check validate-function
+    validate-function-with-calls validate-resolved-function function-type-at validate-function-body
+    validate-control-function validate-control-function-with-calls
+    indexed-wrapping-mul-module indexed-wrapping-mul-code
+    validate-module-exports function-exports-valid has-function function-at
+    valid-export-name-bytes export-name-absent
+    validate-step type-at validate-local-get validate-local-set
+indexed-wrapping-mul-module-validates destination left right destination-small left-small right-small =
+    grind (destination-small, left-small, right-small)
+
+abbrev pub indexed-wrapping-mul-input : ℕ → ℕ → ℕ → Word w32
+indexed-wrapping-mul-input zero left right = normalize w32 left
+indexed-wrapping-mul-input (suc zero) left right = normalize w32 right
+indexed-wrapping-mul-input (suc (suc zero)) _ _ = normalize w32 0
+indexed-wrapping-mul-input _ _ _ = normalize w32 0
+
+pub indexed-wrapping-mul-input-read :
+    (index input-left input-right : ℕ)
+    → index < 3
+    → read-local index
+        [ i32-val (normalize w32 input-left),
+          i32-val (normalize w32 input-right),
+          i32-val (normalize w32 0) ]
+      ≡ local-value
+          (i32-val (indexed-wrapping-mul-input index input-left input-right))
+unfolding read-local
+indexed-wrapping-mul-input-read zero input-left input-right _ = refl
+indexed-wrapping-mul-input-read (suc zero) input-left input-right _ = refl
+indexed-wrapping-mul-input-read (suc (suc zero)) input-left input-right _ = refl
+indexed-wrapping-mul-input-read (suc (suc (suc _))) _ _ small = absurd (omega small)
+
+pub indexed-wrapping-mul-zero :
+    mul {w = w32} (normalize w32 0) (normalize w32 0) ≡ normalize w32 0
+unfolding mul normalize
+indexed-wrapping-mul-zero = refl
+
+pub indexed-wrapping-mul-module-executes :
+    (destination left right input-left input-right : ℕ)
+    → destination < 3 → left < 3 → right < 3
+    → run-export 6
+        (indexed-wrapping-mul-module destination left right)
+        [ 109, 97, 105, 110 ]
+        [ i32-val (normalize w32 input-left), i32-val (normalize w32 input-right) ]
+      ≡ accepted (execution-finished [
+          i32-val (mul {w = w32}
+            (indexed-wrapping-mul-input left input-left input-right)
+            (indexed-wrapping-mul-input right input-left input-right))
+        ])
+unfolding run-export indexed-wrapping-mul-module indexed-wrapping-mul-code
+    indexed-wrapping-mul-input normalize mul
+indexed-wrapping-mul-module-executes destination left right input-left input-right
+    destination-small left-small right-small =
+  let destination-cases : (destination ≡ 0) ⊎ (destination ≡ 1) ⊎ (destination ≡ 2) =
+      omega destination-small in
+  let left-cases : (left ≡ 0) ⊎ (left ≡ 1) ⊎ (left ≡ 2) =
+      omega left-small in
+  let right-cases : (right ≡ 0) ⊎ (right ≡ 1) ⊎ (right ≡ 2) =
+      omega right-small in
+  grind (destination-cases, left-cases, right-cases, indexed-wrapping-mul-zero)
 
 pub wrapping-mul-two-parameters-overflows :
     run-export 6 wrapping-mul-two-parameters-module [ 109, 97, 105, 110 ]

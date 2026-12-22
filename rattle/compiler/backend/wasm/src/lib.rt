@@ -78,6 +78,7 @@ ghost {
         wrapping-sub-two-parameters-module-execution as wrapping_sub_two_parameters_module_execution,
         wrapping-add-two-parameters-module-validates as wrapping_add_two_parameters_module_validates,
         wrapping-add-two-parameters-module-execution as wrapping_add_two_parameters_module_execution,
+        indexed-wrapping-mul-input as indexed_wrapping_mul_input,
         constant-return-module as constant_return_module,
         constant-i32-assignment-return-module
             as constant_i32_assignment_return_module,
@@ -93,7 +94,7 @@ ghost {
         run-execution-steps as run_execution_steps
 };
 ghost { use WasmModel.Scalar };
-ghost { from WasmModel.Scalar use normalize, w32 };
+ghost { from WasmModel.Scalar use mul, normalize, w32 };
 ghost {
     from WasmModel.Decode use
         SequenceDecoder, decode-instruction as decode_instruction, decoded
@@ -2420,6 +2421,59 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
           × (validate_module wrapping_mul_two_parameters_module
               ≡ accepted wrapping_mul_two_parameters_module)
           × wrapping_mul_two_parameters_module_execution
+    }
+    ensures two_i32_parameter_mul_assignment_return_local_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ [
+            Ty_.Int IntTy_.I32, Ty_.Int IntTy_.I32
+          ]
+        → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → only.function.now.body.count ≡ 2
+        → (destination left right : ℕ)
+        → destination < 3
+        → left < 3
+        → right < 3
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign destination
+                (Rvalue_.Binary
+                    (BinaryOp_.Mul Mode_.Wrapping) (Ty_.Int IntTy_.I32)
+                    (Operand_.Copy left) (Operand_.Copy right)))
+            only.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy destination))
+            assign_rest []
+        → (input_left input_right : ℕ)
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (decode_module bytes
+            ≡ accepted
+                (written_module [ 2 ] [ Some [ 109, 97, 105, 110 ] ]
+                    [ wrapping_mul_assignment_return_code destination left right ]))
+          × (validate_module
+              (written_module [ 2 ] [ Some [ 109, 97, 105, 110 ] ]
+                [ wrapping_mul_assignment_return_code destination left right ])
+              ≡ accepted
+                  (written_module [ 2 ] [ Some [ 109, 97, 105, 110 ] ]
+                    [ wrapping_mul_assignment_return_code destination left right ]))
+          × run_export 6
+              (written_module [ 2 ] [ Some [ 109, 97, 105, 110 ] ]
+                [ wrapping_mul_assignment_return_code destination left right ])
+              [ 109, 97, 105, 110 ]
+              [ Machine.i32-val (normalize w32 input_left),
+                Machine.i32-val (normalize w32 input_right) ]
+            ≡ accepted (Module.execution-finished [
+                Machine.i32-val (mul { w = w32 }
+                  (indexed_wrapping_mul_input left input_left input_right)
+                  (indexed_wrapping_mul_input right input_left input_right))
+              ])
     }
     ensures copy_sequence_assignment_return_decodes {
         (only : _)

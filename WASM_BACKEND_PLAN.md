@@ -1258,22 +1258,50 @@ implemented, not that the full compiler-correctness goal is proved.
   General supported-body decoding,
   deriving compiler-to-source function-index/body correspondence, and a
   general source/module execution simulation remain open TODO 4 obligations.
-  The function-index gap is an interface boundary, not just an unproved
-  `find_function_index` fact: `RattleDenotation.Program.functions` is keyed by
-  natural `FunctionId`s, whereas `compile_module` consumes ordered MIR
-  definitions carrying `ItemId`s. `Rattle.mir.specs.Items.function_of` maps an
-  individual MIR function to source syntax, but no current theorem builds the
-  denotation program's function map from the compiler's ordered definitions
-  or equates its keys with the emitted Wasm positions. The fixed call fixtures
-  state that correspondence as a premise. Closing this requires a proved
-  frontend/compiler linkage or an explicit trusted boundary for that mapping;
-  it cannot be derived from the backend's current inputs alone.
+  The function-index gap is not a mismatch of identifier types:
+  `RattleDenotation.FunctionId` and MIR `ItemId` are both represented by
+  natural numbers. `Rattle.mir.specs.Items.function_of` maps an individual MIR
+  function to source syntax, and `find_function_index` searches the ordered
+  definitions by the same numeric ID. `Composition.antt` now constructs a
+  source `Program` whose function map selects `function_of` from the ordered
+  MIR definition list. `find-selected-definition-at-first-index` proves that
+  when a definition is the first same-ID match at a list position, both the
+  list search and constructed `Program.functions` select that exact source
+  function; the hypotheses match `find_function_index`'s successful-result
+  contract. The generic source-call composition does not yet consume those
+  hypotheses from the backend lookup or connect the selected definition to
+  the emitted Wasm position. The fixed call fixtures still state that
+  correspondence as a premise. Closing this requires composing the backend
+  lookup and ordered emitted-body evidence with this source-program lookup; it
+  must not be replaced with an unchecked assumption.
   The compiler-side decoder gap also remains upstream of module decoding:
   `compile_module.general` can lift `bodies_decode` to a module theorem, but
   the body-emission loop has only shape-specific invariants and does not
   retain a general per-definition `emit_function_body` decoder witness.
   Closing that gap requires a loop invariant that composes each emitted body
   with its decoded code across the zipped definition/layout traversal.
+  One additional shape-specific compiler theorem now covers wrapping
+  multiplication assignment/return with any destination and operand locals
+  below three. It derives the selected body bytes from a new body-loop
+  invariant and proves that the compiled module decodes, validates, and
+  executes as the corresponding parameterized model module for arbitrary
+  i32 inputs (with the third local initialized to zero). This remains a
+  shape-specific result and does not provide the general per-definition
+  decoder witness needed by `compile_module.general`.
+  The generic source-call/module-dispatch theorem now treats the source
+  `FunctionId` and Wasm function index independently; it no longer assumes
+  `callee.id = function-index`. It still requires the source `Program.functions`
+  lookup and module function/type lookups as premises, so compiler-derived
+  selection and ordering correspondence remain open.
+  `indexed-wrapping-mul-body-result-is-module-result` now composes a related
+  source wrapping-multiplication result with execution of the parameterized
+  indexed-local module. Given explicit source operand representations and local
+  reads matching the two arguments or zero-initialized third local, it proves
+  that the module returns the exact related body-result word. This provides a
+  source-body/module-execution seam for the multiplication fixture, but is
+  still conditional and shape-specific; it does not yet compose the compiler's
+  output theorem with source execution, or establish general body decoding,
+  function-index correspondence, or source/module simulation.
 
 ## Problem and agreed approach
 

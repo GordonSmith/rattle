@@ -690,6 +690,19 @@ pub written-single-module-correct :
 unfolding written-module function-types declared-from exports-from written-single-module replicate
 written-single-module-correct (function-code locals body) = refl
 
+abbrev pub written-two-i32-module : Code → WasmModule
+written-two-i32-module (function-code locals body) =
+    wasm-module [ function-type [ i32-ty, i32-ty ] i32-result ]
+      [ function-declaration 0 locals body ]
+      [ function-export [ 109, 97, 105, 110 ] 0 ]
+
+pub written-two-i32-module-correct :
+    (code : Code)
+    → written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ] [ code ]
+      ≡ written-two-i32-module code
+unfolding written-module function-types declared-from exports-from written-two-i32-module replicate
+written-two-i32-module-correct (function-code locals body) = refl
+
 pub written-constant-return-module :
     (bits : ℕ)
     → written-module [ 0 ] [ some [ 109, 97, 105, 110 ] ]

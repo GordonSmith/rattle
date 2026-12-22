@@ -60,7 +60,9 @@ from WasmModel.Decode use
   decodes-i32-argument-call-assignment-return-code,
   decodes-two-i32-argument-call-assignment-return-code,
   decodes-i32-parameter-return-code,
-  decodes-i32-constant-assignment-return-code
+  decodes-i32-constant-assignment-return-code,
+  wrapping-mul-assignment-return-code,
+  decodes-wrapping-i32-mul-assignment-return-code
 from WasmModel.Control use
   i32-argument-call-assignment-return-code,
   two-i32-argument-call-assignment-return-code
@@ -81,7 +83,10 @@ from WasmModel.Module use
 from WasmModel.Module use
   two-i32-argument-call-module, two-i32-argument-call-module-validates,
   two-i32-argument-call-export-executes
-from WasmModel.Scalar use normalize, w32 as wasm_w32
+from WasmModel.Module use
+  indexed-wrapping-mul-module, indexed-wrapping-mul-module-validates,
+  indexed-wrapping-mul-module-executes, indexed-wrapping-mul-input
+from WasmModel.Scalar use normalize, mul as wasm_mul, w32 as wasm_w32
 from WasmModel.Writer use
   all-bytes-of-items, bodies-decode, decodes-written-module, module-in-range,
   i32-argument-call-codes, i32-argument-call-bodies-decode,
@@ -114,7 +119,7 @@ from WasmModel.Writer use
   two-parameter-mul-assignment-return-literal-bytes
 from Rattle.wasm.crate.proofs.Composition use
   copy-indices-have-i32, copy-instructions-decode-code,
-  constant-if-return-written-module
+  constant-if-return-written-module, written-indexed-wrapping-mul-module
 from Rattle.wasm.specs.Definitions use export-names, layout-counts, parameter-counts
 from Rattle.wasm.specs.CopyBody use
   CopyIndicesBelow, CopyStatementView, CopyStatements,
@@ -247,6 +252,7 @@ from Rattle.wasm.crate.needs use
   compile_module-returns-clause-two_parameter_assignment_return_decodes-goal,
   compile_module-returns-clause-two_parameter_sub_assignment_return_decodes-goal,
   compile_module-returns-clause-two_parameter_mul_assignment_return_decodes-goal,
+  compile_module-returns-clause-two_i32_parameter_mul_assignment_return_local_decodes-goal,
   compile_module-returns-in_err-emit_function_body-clause-two_parameter_sub_assignment_return-goal
 from WasmModel.Writer use decodes-two-parameter-assignment-return-literal-bytes
 from WasmModel.Writer use decodes-two-parameter-sub-assignment-return-literal-bytes
@@ -6663,8 +6669,7 @@ compile_module-loop-definition-2-preserved known =
             grind (initial.2, known.push-2.ensures.value, body-is),
             code-is)
         | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
-        ])
-    ,
+        ]),
     (λ first second definitions-length first-at second-at distinct first-export second-export
         first-generics-count first-generics-terms first-result first-entry first-parameters
         first-variables first-body-count first-body-read second-generics-count
@@ -7230,6 +7235,45 @@ compile_module-loop-definition-2-preserved known =
           grind (state.1, zip-step.1.lower),
           grind (known.push-2.ensures.value, body-is), code-is)
       | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
+      ])
+    ,
+    (λ only length-one only-at generics-count generics-terms result entry parameters
+        variables body-count destination left right destination-small left-small right-small
+        assign-rest assign-read return-read.
+      let before = known.loop-definition-2.invariant.39 only length-one only-at
+          generics-count generics-terms result entry parameters variables body-count
+          destination left right destination-small left-small right-small assign-rest
+          assign-read return-read in
+      let zip-step = rw known.in-Some-next.is at known.next-2.ensures.value in
+      elim before [
+        | inl state ↦
+          let is-only : known.in-Some-next.field-0.0.now ≡ only =
+            grind (state.0, zip-step.0.lower) in
+          let is-layout : known.in-Some-next.field-0.1.now ≡ (2, 1, 3) =
+            grind (state.1, zip-step.1.lower) in
+          let emitted =
+              known.emit_function_body.ensures.two_i32_parameter_mul_assignment_decodes
+                known.in_ok-emit_function_body.field-0
+                known.in_ok-emit_function_body.is
+                (grind is-layout)
+                (grind is-layout)
+                (grind (is-only, parameters))
+                (grind (is-only, variables))
+                (grind (is-only, result))
+                (grind (is-only, body-count))
+                destination left right (omega destination-small) (omega left-small)
+                (omega right-small) assign-rest (grind (is-only, assign-read))
+                (grind (is-only, return-read)) in
+          let body-is :
+              known.in_ok-emit_function_body.field-0 ≡ [
+                1, 1, 0x7F, 0x20, left, 0x20, right, 0x6C, 0x21, destination,
+                0x20, destination, 0x0B
+              ] =
+            grind (known.in_ok-emit_function_body.is, emitted.0) in
+          inr (grind (state.0, zip-step.0.lower, is-only),
+            grind (state.1, zip-step.1.lower, is-layout),
+            grind (state.2, known.push-2.ensures.value, body-is))
+        | inr finished ↦ absurd (grind (finished.0, zip-step.0.lower))
       ])
   )
 
@@ -7959,6 +8003,18 @@ compile_module-loop-definition-2-init known =
       let left : known.zip.result.left ≡ [ only ] =
         grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
       let right : known.zip.result.right ≡ [ (0, 1, 1) ] =
+        grind (before, known.deref.ensures.value, known.iter-2.ensures.value,
+          known.zip.ensures.right) in
+      inl (left, right, known.new-function_bodies.ensures.value))
+    ,
+    (λ only length-one only-at generics-count generics-terms result entry parameters
+        variables body-count destination left-local right-local destination-small left-small
+        right-small assign-rest assign-read return-read.
+      let before = known.loop-definition.invariant.3 only length-one only-at generics-count
+          generics-terms result entry parameters variables in
+      let left : known.zip.result.left ≡ [ only ] =
+        grind (length-one, only-at, known.iter.ensures.value, known.zip.ensures.left) in
+      let right : known.zip.result.right ≡ [ (2, 1, 3) ] =
         grind (before, known.deref.ensures.value, known.iter-2.ensures.value,
           known.zip.ensures.right) in
       inl (left, right, known.new-function_bodies.ensures.value))
@@ -10847,3 +10903,76 @@ compile_module-returns-clause-two_parameter_mul_assignment_return_decodes known
     rw bytes-exact decodes-two-parameter-mul-assignment-return-literal-bytes in
   (decoded, wrapping_mul_two_parameters_module_validates,
     wrapping_mul_two_parameters_module_executes)
+
+pub compile_module-returns-clause-two_i32_parameter_mul_assignment_return_local_decodes {𝓁} :
+  compile_module-returns-clause-two_i32_parameter_mul_assignment_return_local_decodes-goal {𝓁}
+unfolding compile_module-returns-clause-general
+compile_module-returns-clause-two_i32_parameter_mul_assignment_return_local_decodes known
+    only length-one only-at export generics-count generics-terms result entry parameters
+    variables body-count destination left right destination-small left-small right-small
+    assign-rest assign-read return-read input-left input-right bytes is-ok =
+  let output-body =
+      known.loop-definition-2.invariant.39 only length-one only-at generics-count
+        generics-terms result entry parameters variables body-count destination left right
+        destination-small left-small right-small assign-rest assign-read return-read in
+  let general = compile_module-returns-clause-general known bytes is-ok in
+  let bodies :
+      general.0 ≡ [
+        [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6C, 0x21, destination,
+          0x20, destination, 0x0B ]
+      ] =
+    grind (only, general.0, known.deref-3.ensures.value, output-body) in
+  let body-decodes =
+      decodes-wrapping-i32-mul-assignment-return-code destination left right
+        (omega destination-small) (omega left-small) (omega right-small) in
+  let fit-literal :
+      bodies-decode
+        [ [ 1, 1, 0x7F, 0x20, left, 0x20, right, 0x6C, 0x21, destination,
+            0x20, destination, 0x0B ] ]
+        [ wrapping-mul-assignment-return-code destination left right ] =
+    (omega, body-decodes, tt) in
+  let fit :
+      bodies-decode general.0 [ wrapping-mul-assignment-return-code destination left right ] =
+    subst (λ bodies. bodies-decode bodies
+      [ wrapping-mul-assignment-return-code destination left right ])
+      (sym bodies) fit-literal in
+  let decoded :
+      decode_module bytes
+        ≡ accepted
+            (written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+              [ wrapping-mul-assignment-return-code destination left right ]) =
+    grind (general.3 [ wrapping-mul-assignment-return-code destination left right ] fit,
+      only, length-one, only-at, export, parameters) in
+  let module-is-indexed :
+      written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+          [ wrapping-mul-assignment-return-code destination left right ]
+        ≡ indexed-wrapping-mul-module destination left right =
+    written-indexed-wrapping-mul-module destination left right in
+  let validates-indexed =
+      indexed-wrapping-mul-module-validates destination left right
+        destination-small left-small right-small in
+  let validates-written :
+      validate-module
+          (written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+            [ wrapping-mul-assignment-return-code destination left right ])
+        ≡ accepted
+            (written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+              [ wrapping-mul-assignment-return-code destination left right ]) =
+    rw module-is-indexed validates-indexed in
+  let executes-indexed =
+        indexed-wrapping-mul-module-executes destination left right input-left input-right
+          destination-small left-small right-small in
+  let executes-written :
+        run_export 6
+            (written-module [ 2 ] [ some [ 109, 97, 105, 110 ] ]
+              [ wrapping-mul-assignment-return-code destination left right ])
+            [ 109, 97, 105, 110 ]
+            [ i32-val (normalize wasm_w32 input-left),
+              i32-val (normalize wasm_w32 input-right) ]
+          ≡ accepted (execution-finished [
+              i32-val (wasm_mul {w = wasm_w32}
+                (indexed-wrapping-mul-input left input-left input-right)
+                (indexed-wrapping-mul-input right input-left input-right))
+            ]) =
+    rw module-is-indexed executes-indexed in
+  (decoded, validates-written, executes-written)

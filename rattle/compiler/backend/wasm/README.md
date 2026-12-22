@@ -321,14 +321,24 @@ into the source caller continuation. The general function-index
 correspondence is not derived. General supported-body decoding, compiler-
 derived function-index/body correspondence, and source/module callee-body
 simulation therefore remain unproved.
-The missing function-index bridge is also a boundary between the current
-interfaces: `RattleDenotation.Program.functions` is keyed by the natural
-`FunctionId`, while `compile_module` receives an ordered list of MIR
-definitions whose functions carry `ItemId`s. `Rattle.mir.specs.Items.function_of`
-maps an individual MIR function to source syntax, but the backend proofs do
-not construct the denotation program's function map from that ordered
-definition list or prove that its numeric keys match the emitted Wasm
-positions. The fixed fixtures supply the lookup correspondence explicitly.
+The missing function-index bridge is not a mismatch of identifier types:
+`FunctionId` and MIR `ItemId` are both represented by natural numbers.
+`Rattle.mir.specs.Items.function_of` maps an individual MIR function to source
+syntax, and `find_function_index` searches definitions by that numeric ID, but
+`Composition.antt` now constructs a source `Program` whose function map selects
+`function_of` from the ordered MIR definition list.
+`find-selected-definition-at-first-index` proves that when a definition is
+the first same-ID match at a list position, both the list search and
+constructed `Program.functions` select that exact source function. Its
+hypotheses match `find_function_index`'s successful-result contract, but the
+generic source-call composition does not yet consume those hypotheses from
+the backend lookup or connect the selected definition to the emitted Wasm
+position.
+The generic
+`source-call-and-module-dispatch-preserve` theorem no longer assumes that the
+source callee ID equals the Wasm function index: it takes source-map and module
+function lookups independently. It still assumes both lookups rather than
+deriving them from the compiler's definition list.
 The same checked output-to-model bridge now covers wrapping subtraction:
 `two_parameter_sub_assignment_return_decodes` proves that a `main` with two
 i32 parameters, one result local, `result = parameter0 - parameter1`, and a
@@ -454,6 +464,19 @@ modules; it is not a general theorem for arbitrary `compile_module` output.
 Corresponding `compiled-wrapping-add-assignment-return-preserves` and
 `compiled-wrapping-sub-assignment-return-preserves` theorems now establish the
 same conditional body-level composition for wrapping addition and subtraction.
+The compiler also proves a broader parameterized multiplication case:
+`two_i32_parameter_mul_assignment_return_local_decodes` covers any destination
+and operand locals below three for the two-parameter/one-local assignment and
+return shape. The actual module bytes decode and the corresponding parameterized
+module validates and executes for arbitrary i32 arguments, reading the selected
+arguments or zero-initialized local as required by the indices. This remains a
+shape-specific result, not a decoder witness for every successfully emitted
+supported body. `indexed-wrapping-mul-body-result-is-module-result` now
+connects the conditional source-body result to execution of this parameterized
+module when the source result is related to the product and the selected local
+reads match the module's two arguments and zero-initialized local. It is still
+a conditional, shape-specific composition and does not establish a general
+source/module simulation.
 
 `emit_function_body` proves complete body decoding for i32 constant returns
 across all five signed-LEB immediate widths, including every negative i32 bit
