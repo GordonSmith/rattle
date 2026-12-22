@@ -780,12 +780,17 @@ implemented, not that the full compiler-correctness goal is proved.
    control-stack/call-state simulation remains open: `Control.control-step`
    returns `control-stuck` for `call-function`, while `Module.execution-step`
    resolves calls against a module function table and maintains `CallFrame`s.
-   The existing `ControlRuns` relation therefore cannot cover direct calls;
-   one fixed nullary-call composition now combines source callee execution,
-   caller-side source effects, and module frame dispatch/return under an
-   explicit decoded-module premise. The corresponding compiler fixture proves
-   that premise for its emitted module. A general module-aware execution
-   relation and source-call effect relation across arbitrary calls remain open.
+   The    existing `ControlRuns` relation therefore cannot cover direct calls.
+   `source-function-enter-reserves-frame` now derives the generic source
+   `Program.enter` reservation and post-reservation callee denotation.
+   `source-call-and-module-dispatch-preserve` combines that source frame entry
+   with the generic module callee-entry step and caller-frame result write,
+   under explicit lookup, argument, index, and related-result premises.
+   Compiled-byte decoding is packaged with fixed one- and two-argument
+   fixtures, and a fixed nullary composition connects source callee execution
+   to module frame dispatch/return. Deriving these premises from arbitrary
+   compiler output, relating the source and module callee bodies, and proving
+   a general source/module execution relation remain open.
    `initial-parameters-related` covers arbitrary represented parameter lists
    and zero-initialized extra locals, but deriving those representations from
    arbitrary well-typed calls remains open. Addition, subtraction and
@@ -1237,9 +1242,38 @@ implemented, not that the full compiler-correctness goal is proved.
   build and uncached `wasm_run` pass. The fixed nullary direct-call composition
   also exposes the source call operation and answer continuation alongside
   the module's callee-entry and caller-frame result-write steps, using the
-  decoded-module premise. General supported-body decoding and module-aware
-  source-to-module call/frame simulation beyond these fixed fixtures remain
-  open TODO 4 obligations.
+  decoded-module premise. `source-function-enter-reserves-frame` and the
+  extended generic `source-call-and-module-dispatch-preserve` expose the
+  source `reserve for_frame` operation and module `CallFrame` push together
+  under explicit correspondence premises; the generic theorem now also
+  exposes the source `run_body` equation for any explicit caller continuation,
+  without relating that continuation to Wasm control flow.
+  `WasmModel.Writer.written-module-indexed-decoded-function` composes that
+  selected-body decoder fact with the module's type and function lookups at the
+  same index, conditional on `bodies_decode`; it does not establish that
+  compiler-emitted bodies satisfy this premise. The fixed two-i32
+  source/module composition now uses it to derive the selected callee's module
+  lookups from body-decoder evidence and the writer's fixed ordering; it still
+  does not derive general compiler-definition order or source-ID correspondence.
+  General supported-body decoding,
+  deriving compiler-to-source function-index/body correspondence, and a
+  general source/module execution simulation remain open TODO 4 obligations.
+  The function-index gap is an interface boundary, not just an unproved
+  `find_function_index` fact: `RattleDenotation.Program.functions` is keyed by
+  natural `FunctionId`s, whereas `compile_module` consumes ordered MIR
+  definitions carrying `ItemId`s. `Rattle.mir.specs.Items.function_of` maps an
+  individual MIR function to source syntax, but no current theorem builds the
+  denotation program's function map from the compiler's ordered definitions
+  or equates its keys with the emitted Wasm positions. The fixed call fixtures
+  state that correspondence as a premise. Closing this requires a proved
+  frontend/compiler linkage or an explicit trusted boundary for that mapping;
+  it cannot be derived from the backend's current inputs alone.
+  The compiler-side decoder gap also remains upstream of module decoding:
+  `compile_module.general` can lift `bodies_decode` to a module theorem, but
+  the body-emission loop has only shape-specific invariants and does not
+  retain a general per-definition `emit_function_body` decoder witness.
+  Closing that gap requires a loop invariant that composes each emitted body
+  with its decoded code across the zipped definition/layout traversal.
 
 ## Problem and agreed approach
 

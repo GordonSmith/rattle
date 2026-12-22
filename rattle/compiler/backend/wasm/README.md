@@ -222,15 +222,30 @@ argument-stack extraction and typed-argument premises for i32-returning
 callees. `WasmModel.Writer.written-module-indexed-lookups` proves that at any
 selected list position, `declared-from` preserves the corresponding function
 body and type index, while `function-types` preserves the parameter count.
+`WasmModel.Writer.written-module-indexed-decoded-function` composes that
+per-position body-decoding fact with the type and function lookups at the same
+module index. Neither result proves that compiler-emitted bodies satisfy the
+`bodies_decode` premise, or that a source function ID corresponds to the
+selected compiler definition. The fixed two-i32 source/module composition now
+uses this lemma to derive the selected callee's module lookups from its body
+decoder evidence and the writer's fixed module ordering; it still does not
+derive general compiler-definition order or source-ID correspondence.
 These are model-side ordering facts; they do not yet derive compiler
 definition order or source-function-ID mapping.
-`source-call-and-module-dispatch-preserve` composes the dispatch with the
-source call effect and caller continuation for related parameter lists.
-It assumes the source callee ID equals the module function index, no generic
-arguments, and successful lookup/extraction premises. It does not derive that
-mapping from compiler output, nor prove that the selected module body
-implements the source callee or returns a related result. Changing the
-compiler decoder clause
+`source-function-enter-reserves-frame` now proves generically that, when a
+source function is selected by `Program.functions`, `Program.enter` begins
+with `reserve for_frame` and continues with that function's table setup and
+denotation. `source-call-and-module-dispatch-preserve` composes this source
+frame entry with the caller's source call effect, module callee-entry step,
+and caller-frame result write for related parameter lists. It still assumes
+that the source callee ID equals the module function index, no generic
+arguments, and successful source/module lookup and stack-extraction premises.
+The generic composition also exposes a `run_body` equation for an arbitrary
+explicit source continuation after the call; it does not relate that body to
+the Wasm caller's remaining control sequence.
+It does not derive that mapping from compiler output, nor prove that the
+selected module body implements the source callee or returns a related result.
+Changing the compiler decoder clause
 to claim the old nullary module is rejected by the proof gate.
 `nullary-direct-call-source-frame-simulation` specializes this seam to the
 fixed emitted two-function fixture: it pairs the source call operation and
@@ -271,7 +286,9 @@ and `one-return-function-meaning` derives the source function through
 `Program.functions` entry equals that mapped MIR function. The included
 `Program.enter` result exposes `reserve for_frame` with a continuation
 returning that source value; the composition does not interpret the
-reservation or relate it to the Wasm module's call-frame setup. It proves the
+reservation. The generic dispatch theorem now exposes that reservation beside
+the Wasm call-frame push, but does not equate their subsequent execution
+states. It proves the
 caller's invocation matches the one passed to `Program.enter`, and binding
 that entry into the caller continuation yields the reservation node with the
 source value supplied to the continuation. This is still only the fixed
@@ -286,8 +303,8 @@ callee-entry step, the two-step caller-frame result write, and the model's
 seven-step exported result for any related i32 input. It still assumes source
 call resolution, the `Program.functions` index-0 lookup, runnability and
 result-checking, related argument/local states, and successful writes; it does
-not derive the MIR-to-module function-index mapping or relate
-`reserve for_frame` to Wasm call-frame setup. The
+not derive the MIR-to-module function-index mapping or prove a semantic
+correspondence between `reserve for_frame` and Wasm call-frame setup. The
 `compiled-i32-argument-call-source-module-dispatch-preserves` theorem now
 accepts and returns the module-decoding premise established by the compiler
 clause above, while keeping the source-side assumptions explicit. The caller's
@@ -300,11 +317,18 @@ steps read that local and finish the caller with the same i32 value. The source
 write premise determines the Wasm locals used by this final return. This is
 still a fixed fixture. It derives the invocation identity from the callee's ID
 and empty generic arguments, then binds the proved `Program.enter` reservation
-into the source caller continuation. The relation between that reservation
-and Wasm call-frame setup is not derived, nor is the compiler's general
-function-index correspondence.
-General supported-body decoding and module-aware source-call preservation
-therefore remain unproved.
+into the source caller continuation. The general function-index
+correspondence is not derived. General supported-body decoding, compiler-
+derived function-index/body correspondence, and source/module callee-body
+simulation therefore remain unproved.
+The missing function-index bridge is also a boundary between the current
+interfaces: `RattleDenotation.Program.functions` is keyed by the natural
+`FunctionId`, while `compile_module` receives an ordered list of MIR
+definitions whose functions carry `ItemId`s. `Rattle.mir.specs.Items.function_of`
+maps an individual MIR function to source syntax, but the backend proofs do
+not construct the denotation program's function map from that ordered
+definition list or prove that its numeric keys match the emitted Wasm
+positions. The fixed fixtures supply the lookup correspondence explicitly.
 The same checked output-to-model bridge now covers wrapping subtraction:
 `two_parameter_sub_assignment_return_decodes` proves that a `main` with two
 i32 parameters, one result local, `result = parameter0 - parameter1`, and a

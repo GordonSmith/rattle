@@ -4,9 +4,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
 from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
 from RattleDenotation.Context use Context, concrete, has_type, have_types
-from RattleDenotation.Operations use Call, Op, call as invoke, for_frame, reserve
+from RattleDenotation.Operations use Call, Op, call as invoke, for_frame, for_tables, reserve
 from RattleDenotation.Denotation use
-    and_then, check_result, context_of, denotation, finish_with, goes_on, normally, or_fault,
+    aborting, and_then, check_result, context_of, denotation, finish_with, goes_on, normally, or_fault,
     or-fault-some, prologue, reserving, returned_value, returning, run_body, run_function,
     run_statement,
     run-call-statement-emits-invocation, write
@@ -18,10 +18,10 @@ from RattleLanguage.Syntax use
     Body, Function as SourceFunction, FunctionRef, Generics, Local, Operand, Ty, add, assign,
     binary, call, cond as syntax_cond,
     bool as bool_ty, constant, copy, function as source_function_ref, i32,
-    int as int_ty, mul, operand, return, skip, sub, wrapping, ◌⨾◌
+    int as int_ty, mul, operand, return, skip, sub, type_overflow, wrapping, ◌⨾◌
 from RattleLanguage.Operators use constant_value, wrap
 from RattleTrees.Node use op
-from RattleTrees.Tree use node, pure, ◌>>=◌, ◌⊕◌
+from RattleTrees.Tree use Tree, node, pure, ◌>>=◌, ◌⊕◌
 from RattleTrees.Proofs.Tree use node-bind, pure-bind
 from RattleLanguage.Options use bind, is_some, traverse
 from RattleLanguage.Types use Concrete, Declarations, add_terms, part_of
@@ -94,7 +94,9 @@ from WasmModel.Module use
     i32-argument-call-export-executes
 from WasmModel.Writer use
     copy-code-written-module, written-module, written-constant-return-module,
-    written-single-module-correct
+    written-single-module-correct, two-i32-argument-call-codes,
+    two-i32-argument-call-bodies-decode, two-i32-argument-call-written-module-components,
+    written-module-indexed-decoded-function, function-types, declared-from
 from WasmModel.Decode use
     Code, SequenceDecoder, SequenceEnd, decode-sequence, decode-sequence-step,
     decode-code, decode-module, decode-step-local-get, decode-step-local-set, decoded-sequence,
@@ -829,6 +831,31 @@ constant-return-source-function-runs context bits value reads =
     constant-i32-read-is-typed context (λ _. none) bits value reads,
     constant-return-source-run context [] (λ _. none) bits value reads,
     pure-bind)
+
+abbrev pub source-function-after-frame :
+    Declarations → SourceFunction → List Concrete → List SourceValue → Concrete
+    → Tree (Op ⊕ Call) SourceValue
+source-function-after-frame declarations function generic-arguments arguments result = do
+  context ← or_fault (context_of declarations function generic-arguments)
+  cond (goes_on context function arguments result)
+    (or_fault (check_result context function result)
+      >>= λ _. run_function context function arguments)
+    (aborting type_overflow)
+
+pub source-function-enter-reserves-frame :
+    (program : Program) (callee : Callee) (arguments : List SourceValue)
+    (result : Concrete) (function : SourceFunction)
+    → program.functions callee.id ≡ some function
+    → enter program (invoke callee arguments result)
+        ≡ node (op (inl (reserve for_frame))
+            λ _. reserving (builds_tables function) for_tables
+              (source-function-after-frame program.declarations function
+                callee.generic_args arguments result))
+unfolding enter tree_for denotation prologue reserving builds_tables
+    source-function-after-frame
+source-function-enter-reserves-frame program callee arguments result function
+    function-found =
+  rw function-found refl
 
 pub constant-return-callee-denotation :
     (declarations : Declarations) (bits : ℕ)
@@ -1988,9 +2015,35 @@ source-call-and-module-frame-return-preserve context source-types source before 
         returned callers target-written in
   (source-continuation.0, source-continuation.1, source-continuation.2, module-continuation)
 
+pub call-followed-by-body-exposes-invocation :
+  (context : Context) (types : List Ty) (source : Locals)
+  (target : Local) (name : FunctionRef) (arguments : List Operand)
+  (callee : Callee) (values : List SourceValue) (result : Concrete) (body : Body)
+  → late_method (call target name arguments) ≡ none
+  → callee_too_deep context source name ≡ false
+  → read_callee context source name ≡ some callee
+  → traverse (read context source) arguments ≡ some values
+  → bind (get_elem? types target) (concrete context) ≡ some result
+  → run_body context types (call target name arguments ⨾ body) source
+      ≡ node (op (inr (invoke callee values result))
+          λ answer. finish_with context types source target answer
+            >>= and_then (run_body context types body))
+unfolding run_body reserving
+call-followed-by-body-exposes-invocation context types source target name arguments
+    callee values result body no-late callee-safe callee-read arguments-read
+    result-typed =
+  rw (no-late,
+    run-call-statement-emits-invocation context types target name arguments source
+      callee values result callee-safe callee-read arguments-read result-typed)
+  (node-bind (op (inr (invoke callee values result))
+    λ answer. finish_with context types source target answer)
+    (and_then (run_body context types body)))
+
 pub source-call-and-module-dispatch-preserve :
+    (program : Program) (source-function : SourceFunction)
     (context : Context) (source-types : List Ty) (source : Locals)
     (before after : List Value) (target : Local) (caller-rest : ControlSequence)
+    (source-caller-body : Body)
     (name : FunctionRef)
     (operands : List Operand) (callee : Callee) (values : List SourceValue)
     (module-arguments module-stack : List Value)
@@ -2001,6 +2054,8 @@ pub source-call-and-module-dispatch-preserve :
     (callee-body : ControlSequence) (callers : List CallFrame)
     → callee_too_deep context source name ≡ false
     → read_callee context source name ≡ some callee
+    → program.functions callee.id ≡ some source-function
+    → late_method (call target name operands) ≡ none
     → traverse (read context source) operands ≡ some values
     → bind (get_elem? source-types target) (concrete context) ≡ some result
     → LocalsRelated source before
@@ -2049,12 +2104,23 @@ pub source-call-and-module-dispatch-preserve :
               i32-result ∷ callers))
         ≡ execution-advanced
             (execution-state (control-state caller-rest [] after []) i32-result callers)
-source-call-and-module-dispatch-preserve context source-types source before after target caller-rest name
-    operands callee values module-arguments module-stack result source-value returned
+      × (enter program (invoke callee values result)
+          ≡ node (op (inl (reserve for_frame))
+            λ _. reserving (builds_tables source-function) for_tables
+              (source-function-after-frame program.declarations source-function
+                callee.generic_args values result)))
+      × run_body context source-types
+          (call target name operands ⨾ source-caller-body) source
+          ≡ node (op (inr (invoke callee values result))
+              λ answer. finish_with context source-types source target answer
+                >>= and_then (run_body context source-types source-caller-body))
+source-call-and-module-dispatch-preserve program source-function context source-types source
+    before after target caller-rest source-caller-body name operands callee values module-arguments module-stack
+    result source-value returned
     module-types functions exports function-index module-type-index module-parameters
-    module-locals callee-body callers callee-safe callee-read arguments-read result-typed
-    related value-related source-written target-written callee-id non-generic arguments-related
-    function-found type-found extracted arguments-match =
+    module-locals callee-body callers callee-safe callee-read source-function-found no-late
+    arguments-read result-typed related value-related source-written target-written callee-id
+    non-generic arguments-related function-found type-found extracted arguments-match =
   let source-continuation =
       call-statement-node-and-answer-preserves context source-types source before after target name
         operands callee values result source-value (i32-val returned)
@@ -2069,7 +2135,14 @@ source-call-and-module-dispatch-preserve context source-types source before afte
   let returned =
       resumed-call-writes-i32-result module-types functions exports target caller-rest
         before after returned callers target-written in
-  (source-continuation.0, source-continuation.1, source-continuation.2, dispatch, returned)
+  let entered =
+      source-function-enter-reserves-frame program callee values result source-function
+        source-function-found in
+  (source-continuation.0, source-continuation.1, source-continuation.2, dispatch,
+    returned, entered,
+    call-followed-by-body-exposes-invocation context source-types source target name operands
+      callee values result source-caller-body no-late callee-safe callee-read arguments-read
+      result-typed)
 
 pub nullary-direct-call-source-frame-simulation :
     (context : Context) (source-types : List Ty) (source : Locals)
@@ -3654,6 +3727,12 @@ pub compiled-two-i32-argument-call-source-module-dispatch-preserves :
       × (run-export 8 two-i32-argument-call-module [ 109, 97, 105, 110 ]
           [ i32-val (normalize w32 first-bits), i32-val (normalize w32 second-bits) ]
         ≡ accepted (execution-finished [ i32-val (normalize w32 first-bits) ]))
+      × (enter program (invoke callee [ first, second ] result)
+          ≡ node (op (inl (reserve for_frame))
+              λ _. reserving (builds_tables (function_of callee-function)) for_tables
+                (source-function-after-frame program.declarations
+                  (function_of callee-function) callee.generic_args
+                  [ first, second ] result)))
 unfolding replicate reverse-types-into normalize write-local rebuild-local
     two-i32-argument-call-module
 compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes program
@@ -3710,17 +3789,26 @@ compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes pro
   let module-locals : TypeStack = [ i32-ty ] in
   let reversed-parameters :
       reverse-types-into module-parameters [] ≡ [ i32-ty, i32-ty ] = refl in
+  let module-bodies = [
+        [ 1, 1, 127, 0x20, 0, 0x0B ],
+        [ 1, 1, 127, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B ]
+      ] in
+  let module-index-lookups =
+      written-module-indexed-decoded-function [ 2, 2 ] module-bodies
+        two-i32-argument-call-codes 0 2 [ 1, 1, 127, 0x20, 0, 0x0B ] [ i32-ty ] callee-body
+        refl refl refl two-i32-argument-call-bodies-decode in
+  let generated-module-fields :
+      (function-types [ 2, 2 ] ≡ module-types)
+        × (declared-from zero two-i32-argument-call-codes ≡ functions) =
+    two-i32-argument-call-written-module-components in
   let module-function-found :
       function-at 0 functions
         ≡ found-function (function-declaration 0 [ i32-ty ] callee-body) =
-    function-at-zero-cons (function-declaration 0 [ i32-ty ] callee-body)
-      [ function-declaration 1 [ i32-ty ]
-          two-i32-argument-call-assignment-return-code ] in
+    rw (sym generated-module-fields.1) module-index-lookups.2 in
   let type-found :
       function-type-at 0 module-types
         ≡ found-function-type (function-type [ i32-ty, i32-ty ] i32-result) =
-    function-type-at-zero-cons (function-type [ i32-ty, i32-ty ] i32-result)
-      [ function-type [ i32-ty, i32-ty ] i32-result ] in
+    rw (sym generated-module-fields.0) module-index-lookups.1 in
   let extracted :
       extract-call-arguments (reverse-types-into module-parameters []) module-stack []
         ≡ arguments-found module-arguments [] =
@@ -3730,19 +3818,23 @@ compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes pro
   let arguments-match : values-match-types module-parameters module-arguments ≡ true =
     two-i32-call-values-match-types
       (normalize w32 first-bits) (normalize w32 second-bits) in
+  let source-function-found :
+      program.functions callee.id ≡ some (function_of callee-function) =
+    ap program.functions callee-id ∙ function-found in
   let dispatch =
-      source-call-and-module-dispatch-preserve context
+      source-call-and-module-dispatch-preserve program (function_of callee-function) context
         [ int_ty i32, int_ty i32, int_ty i32 ]
         (λ index. get_elem? [ first, second ] index)
         [ i32-val (normalize w32 first-bits), i32-val (normalize w32 second-bits),
           i32-val (normalize w32 0) ] after 2
-        (sequence-cons (basic (local-get 2)) sequence-end) name [ copy 0, copy 1 ] callee
+        (sequence-cons (basic (local-get 2)) sequence-end)
+        (return (copy 2) ⨾ skip) name [ copy 0, copy 1 ] callee
         [ first, second ] module-arguments module-stack result first
         (normalize w32 first-bits) module-types functions exports 0 0
         module-parameters module-locals callee-body [] callee-safe callee-read
-        arguments-read result-typed source-related first-related source-written
-        target-written callee-id non-generic parameter-values-related module-function-found
-        type-found extracted arguments-match in
+        source-function-found no-late arguments-read result-typed source-related first-related
+        source-written target-written callee-id non-generic parameter-values-related
+        module-function-found type-found extracted arguments-match in
   let caller-body =
       call-followed-by-return-exposes-invocation context
         [ int_ty i32, int_ty i32, int_ty i32 ]
@@ -3801,7 +3893,8 @@ compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes pro
     parsed-caller-body, caller-return,
     entered.0, invocation,
     simp (entered.0, callee-id, invocation, node-bind) refl,
-    entered.1, two-i32-argument-call-export-executes first-bits second-bits)
+    entered.1, two-i32-argument-call-export-executes first-bits second-bits,
+    dispatch.5)
 
 pub compiled-direct-call-and-return-preserves :
   (bytes : List ℕ) (bits : ℕ) (program : Program) (mir-function : _)
