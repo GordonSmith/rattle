@@ -98,7 +98,23 @@ ghost { use WasmModel.Scalar };
 ghost { from WasmModel.Scalar use mul, normalize, w32 };
 ghost {
     from WasmModel.Decode use
-        SequenceDecoder, decode-instruction as decode_instruction, decoded
+        SequenceDecoder, decode-instruction as decode_instruction, decoded,
+        decodes-one-byte-i32-constant as decodes_one_byte_i32_constant,
+        decodes-one-byte-negative-i32-constant
+            as decodes_one_byte_negative_i32_constant,
+        decodes-two-byte-negative-i32-constant
+            as decodes_two_byte_negative_i32_constant,
+        decodes-three-byte-negative-i32-constant
+            as decodes_three_byte_negative_i32_constant,
+        decodes-four-byte-negative-i32-constant
+            as decodes_four_byte_negative_i32_constant,
+        decodes-five-byte-negative-i32-constant
+            as decodes_five_byte_negative_i32_constant,
+        i32-constant-instruction as i32_constant_instruction,
+        decodes-two-byte-i32-constant as decodes_two_byte_i32_constant,
+        decodes-three-byte-i32-constant as decodes_three_byte_i32_constant,
+        decodes-four-byte-i32-constant as decodes_four_byte_i32_constant,
+        decodes-five-byte-i32-constant as decodes_five_byte_i32_constant
 };
 ghost {
     from WasmModel.Decode use
@@ -4149,6 +4165,213 @@ fn emit_assignment(
         → result ≡ Ok tt
         → code.new ≡ code.old ++ [ 0x20, left, 0x20, right, 0x6A, 0x21, 0 ]
     }
+    ensures constant_i32_assignment_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (bits : ℕ)
+        → bits < 64
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41 (bits ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits)
+                (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_two_byte_positive_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (bits : ℕ)
+        → 64 ≤ bits
+        → bits < 8192
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits)
+                (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_three_byte_positive_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (bits : ℕ)
+        → 8192 ≤ bits
+        → bits < 1048576
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits)
+                (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_four_byte_positive_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (bits : ℕ)
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384 % 128 + 128) ∷ (bits / 2097152) ∷
+              0x21 ∷ 0 ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits)
+                (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_five_byte_positive_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (bits : ℕ)
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384 % 128 + 128) ∷ (bits / 2097152 % 128 + 128) ∷
+              (bits / 268435456) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits)
+                (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_one_byte_negative_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (n : ℕ)
+        → n < 64
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((128 - suc (n % 128)) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted
+                (decoded (i32_constant_instruction (4294967295 - n))
+                    (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_two_byte_negative_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (n : ℕ)
+        → 64 ≤ n
+        → n < 8192
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((128 - suc (n % 128) + 128) ∷
+              (128 - suc (n / 128 % 128)) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted
+                (decoded (i32_constant_instruction (4294967295 - n))
+                    (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_three_byte_negative_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (n : ℕ)
+        → 8192 ≤ n
+        → n < 1048576
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((128 - suc (n % 128) + 128) ∷
+              (128 - suc (n / 128 % 128) + 128) ∷
+              (128 - suc (n / 16384 % 128)) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted
+                (decoded (i32_constant_instruction (4294967295 - n))
+                    (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_four_byte_negative_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((128 - suc (n % 128) + 128) ∷
+              (128 - suc (n / 128 % 128) + 128) ∷
+              (128 - suc (n / 16384 % 128) + 128) ∷
+              (128 - suc (n / 2097152 % 128)) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted
+                (decoded (i32_constant_instruction (4294967295 - n))
+                    (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
+    ensures constant_i32_assignment_five_byte_negative_decodes {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (decode_instruction recur 0x41
+            ((128 - suc (n % 128) + 128) ∷
+              (128 - suc (n / 128 % 128) + 128) ∷
+              (128 - suc (n / 16384 % 128) + 128) ∷
+              (128 - suc (n / 2097152 % 128) + 128) ∷
+              (128 - suc (n / 268435456 % 128)) ∷ 0x21 ∷ 0 ∷ rest)
+            ≡ accepted
+                (decoded (i32_constant_instruction (4294967295 - n))
+                    (0x21 ∷ 0 ∷ rest)))
+        × (decode_instruction recur 0x21 (0 ∷ rest)
+            ≡ accepted (decoded (basic (Machine.local-set 0)) rest))
+    }
 {
     if local >= local_count {
         return Err(Error::IllTypedMir);
@@ -5020,6 +5243,183 @@ fn emit_rvalue(
         × (decode_instruction recur 0x20 (source ∷ rest)
             ≡ accepted (decoded (basic (Machine.local-get source)) rest))
     }
+    ensures constant_i32_decodes {
+        (bits : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → bits < 64
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [ 0x41, bits ])
+        × (decode_instruction recur 0x41 (bits ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits) rest))
+    }
+    ensures constant_i32_two_byte_decodes {
+        (bits : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 64 ≤ bits
+        → bits < 8192
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures constant_i32_three_byte_positive_decodes {
+        (bits : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 8192 ≤ bits
+        → bits < 1048576
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures constant_i32_four_byte_positive_decodes {
+        (bits : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384 % 128 + 128) ∷ (bits / 2097152) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures constant_i32_five_byte_positive_decodes {
+        (bits : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) bits)
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384 % 128 + 128) ∷ (bits / 2097152 % 128 + 128) ∷
+              (bits / 268435456) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures constant_i32_one_byte_negative_decodes {
+        (n : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → n < 64
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128)
+        ])
+          × (decode_instruction recur 0x41
+                ((128 - suc (n % 128)) ∷ rest)
+              ≡ accepted
+                  (decoded
+                    (i32_constant_instruction (4294967295 - n)) rest))
+    }
+    ensures constant_i32_two_byte_negative_decodes {
+        (n : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 64 ≤ n
+        → n < 8192
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128)
+        ])
+          × (decode_instruction recur 0x41
+                ((128 - suc (n % 128) + 128) ∷
+                  (128 - suc (n / 128 % 128)) ∷ rest)
+              ≡ accepted
+                  (decoded
+                    (i32_constant_instruction (4294967295 - n)) rest))
+    }
+    ensures constant_i32_three_byte_negative_decodes {
+        (n : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 8192 ≤ n
+        → n < 1048576
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128)
+        ])
+          × (decode_instruction recur 0x41
+                ((128 - suc (n % 128) + 128) ∷
+                  (128 - suc (n / 128 % 128) + 128) ∷
+                  (128 - suc (n / 16384 % 128)) ∷ rest)
+              ≡ accepted
+                  (decoded
+                    (i32_constant_instruction (4294967295 - n)) rest))
+    }
+    ensures constant_i32_four_byte_negative_decodes {
+        (n : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 1048576 ≤ n
+        → n < 134217728
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128)
+        ])
+          × (decode_instruction recur 0x41
+                ((128 - suc (n % 128) + 128) ∷
+                  (128 - suc (n / 128 % 128) + 128) ∷
+                  (128 - suc (n / 16384 % 128) + 128) ∷
+                  (128 - suc (n / 2097152 % 128)) ∷ rest)
+              ≡ accepted
+                  (decoded
+                    (i32_constant_instruction (4294967295 - n)) rest))
+    }
+    ensures constant_i32_five_byte_negative_decodes {
+        (n : ℕ)
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 134217728 ≤ n
+        → n < 2147483648
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128) + 128,
+            128 - suc (n / 268435456 % 128)
+        ])
+          × (decode_instruction recur 0x41
+                ((128 - suc (n % 128) + 128) ∷
+                  (128 - suc (n / 128 % 128) + 128) ∷
+                  (128 - suc (n / 16384 % 128) + 128) ∷
+                  (128 - suc (n / 2097152 % 128) + 128) ∷
+                  (128 - suc (n / 268435456 % 128)) ∷ rest)
+              ≡ accepted
+                  (decoded
+                    (i32_constant_instruction (4294967295 - n)) rest))
+    }
 {
     match rvalue {
         Rvalue::Operand(operand) => emit_operand(code, operand, expected_ty, function),
@@ -5702,6 +6102,69 @@ fn emit_operand(
         → bits < 2
         → result ≡ Ok tt
         × code.new ≡ code.old ++ [ 0x41, bits ]
+    }
+    ensures constant_i32_decodes {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → bits < 64
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → (code.new ≡ code.old ++ [ 0x41, bits ])
+        × (decode_instruction recur 0x41 (bits ∷ rest)
+            ≡ accepted (decoded (i32_constant_instruction bits) rest))
+    }
+    ensures constant_i32_two_byte_decodes {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 64 ≤ bits
+        → bits < 8192
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures constant_i32_three_byte_positive_decodes {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 8192 ≤ bits
+        → bits < 1048576
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures constant_i32_four_byte_positive_decodes {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 1048576 ≤ bits
+        → bits < 134217728
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384 % 128 + 128) ∷ (bits / 2097152) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
+    }
+    ensures constant_i32_five_byte_positive_decodes {
+        (bits : ℕ)
+        → operand ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → 134217728 ≤ bits
+        → bits < 2147483648
+        → result ≡ Ok tt
+        → (rest : List ℕ) (recur : SequenceDecoder)
+        → decode_instruction recur 0x41
+            ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+              (bits / 16384 % 128 + 128) ∷ (bits / 2097152 % 128 + 128) ∷
+              (bits / 268435456) ∷ rest)
+          ≡ accepted (decoded (i32_constant_instruction bits) rest)
     }
 {
     match operand {

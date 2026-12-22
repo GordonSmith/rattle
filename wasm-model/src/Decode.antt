@@ -1446,6 +1446,17 @@ pub reads-one-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
 unfolding read-signed continue-signed
 reads-one-byte-positive-s32 encoded rest below = grind_qf
 
+abbrev pub i32-constant-instruction : ℕ → ControlInstruction
+i32-constant-instruction bits = basic (push-i32 (normalize w32 bits))
+
+pub decodes-one-byte-i32-constant : (recur : SequenceDecoder) (bits : ℕ) (rest : List ℕ)
+    → bits < 64
+    → decode-instruction recur 0x41 (bits ∷ rest)
+        ≡ accepted (decoded (i32-constant-instruction bits) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-one-byte-i32-constant recur bits rest below =
+    rw (reads-one-byte-positive-s32 bits rest below) refl
+
 pub decodes-i32-constant-assignment-return-code : (bits : ℕ)
     → bits < 64
     → decode-code
@@ -1820,6 +1831,45 @@ pub reads-five-byte-positive-s32 : (encoded : ℕ) (rest : List ℕ)
 unfolding read-signed continue-signed
 reads-five-byte-positive-s32 encoded rest below = grind_qf
 
+pub decodes-two-byte-i32-constant : (recur : SequenceDecoder) (bits : ℕ) (rest : List ℕ)
+    → bits < 8192
+    → decode-instruction recur 0x41 ((bits % 128 + 128) ∷ (bits / 128) ∷ rest)
+        ≡ accepted (decoded (i32-constant-instruction bits) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-two-byte-i32-constant recur bits rest below =
+    rw (reads-two-byte-positive-s32 bits rest below) refl
+
+pub decodes-three-byte-i32-constant : (recur : SequenceDecoder) (bits : ℕ) (rest : List ℕ)
+    → bits < 1048576
+    → decode-instruction recur 0x41
+        ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+          (bits / 16384) ∷ rest)
+      ≡ accepted (decoded (i32-constant-instruction bits) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-three-byte-i32-constant recur bits rest below =
+    rw (reads-three-byte-positive-s32 bits rest below) refl
+
+pub decodes-four-byte-i32-constant : (recur : SequenceDecoder) (bits : ℕ) (rest : List ℕ)
+    → bits < 134217728
+    → decode-instruction recur 0x41
+        ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+          (bits / 16384 % 128 + 128) ∷ (bits / 2097152) ∷ rest)
+      ≡ accepted (decoded (i32-constant-instruction bits) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-four-byte-i32-constant recur bits rest below =
+    rw (reads-four-byte-positive-s32 bits rest below) refl
+
+pub decodes-five-byte-i32-constant : (recur : SequenceDecoder) (bits : ℕ) (rest : List ℕ)
+    → bits < 2147483648
+    → decode-instruction recur 0x41
+        ((bits % 128 + 128) ∷ (bits / 128 % 128 + 128) ∷
+          (bits / 16384 % 128 + 128) ∷ (bits / 2097152 % 128 + 128) ∷
+          (bits / 268435456) ∷ rest)
+      ≡ accepted (decoded (i32-constant-instruction bits) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-five-byte-i32-constant recur bits rest below =
+    rw (reads-five-byte-positive-s32 bits rest below) refl
+
 pub decodes-i32-constant-assignment-return-five-byte-positive-code : (bits : ℕ)
     → 134217728 ≤ bits
     → bits < 2147483648
@@ -1902,6 +1952,16 @@ pub reads-one-byte-negative-s32 : (n : ℕ) (rest : List ℕ)
       ≡ accepted (decoded (4294967295 - n) rest)
 unfolding read-signed continue-signed
 reads-one-byte-negative-s32 n rest below = grind_qf
+
+pub decodes-one-byte-negative-i32-constant : (recur : SequenceDecoder) (n : ℕ)
+    (rest : List ℕ)
+    → n < 64
+    → decode-instruction recur 0x41 ((128 - suc (n % 128)) ∷ rest)
+        ≡ accepted
+            (decoded (i32-constant-instruction (4294967295 - n)) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-one-byte-negative-i32-constant recur n rest below =
+    rw (reads-one-byte-negative-s32 n rest below) refl
 
 pub decodes-i32-constant-assignment-return-one-byte-negative-code : (n : ℕ)
     → n < 64
@@ -2058,6 +2118,64 @@ pub reads-five-byte-negative-s32 : (n : ℕ) (rest : List ℕ)
       ≡ accepted (decoded (4294967295 - n) rest)
 unfolding read-signed continue-signed
 reads-five-byte-negative-s32 n rest below = grind_qf
+
+pub decodes-two-byte-negative-i32-constant : (recur : SequenceDecoder) (n : ℕ)
+    (rest : List ℕ)
+    → 64 ≤ n
+    → n < 8192
+    → decode-instruction recur 0x41
+        ((128 - suc (n % 128) + 128) ∷
+          (128 - suc (n / 128 % 128)) ∷ rest)
+        ≡ accepted
+            (decoded (i32-constant-instruction (4294967295 - n)) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-two-byte-negative-i32-constant recur n rest lower upper =
+    rw (reads-two-byte-negative-s32 n rest upper) refl
+
+pub decodes-three-byte-negative-i32-constant : (recur : SequenceDecoder) (n : ℕ)
+    (rest : List ℕ)
+    → 8192 ≤ n
+    → n < 1048576
+    → decode-instruction recur 0x41
+        ((128 - suc (n % 128) + 128) ∷
+          (128 - suc (n / 128 % 128) + 128) ∷
+          (128 - suc (n / 16384 % 128)) ∷ rest)
+        ≡ accepted
+            (decoded (i32-constant-instruction (4294967295 - n)) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-three-byte-negative-i32-constant recur n rest lower upper =
+    rw (reads-three-byte-negative-s32 n rest upper) refl
+
+pub decodes-four-byte-negative-i32-constant : (recur : SequenceDecoder) (n : ℕ)
+    (rest : List ℕ)
+    → 1048576 ≤ n
+    → n < 134217728
+    → decode-instruction recur 0x41
+        ((128 - suc (n % 128) + 128) ∷
+          (128 - suc (n / 128 % 128) + 128) ∷
+          (128 - suc (n / 16384 % 128) + 128) ∷
+          (128 - suc (n / 2097152 % 128)) ∷ rest)
+        ≡ accepted
+            (decoded (i32-constant-instruction (4294967295 - n)) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-four-byte-negative-i32-constant recur n rest lower upper =
+    rw (reads-four-byte-negative-s32 n rest upper) refl
+
+pub decodes-five-byte-negative-i32-constant : (recur : SequenceDecoder) (n : ℕ)
+    (rest : List ℕ)
+    → 134217728 ≤ n
+    → n < 2147483648
+    → decode-instruction recur 0x41
+        ((128 - suc (n % 128) + 128) ∷
+          (128 - suc (n / 128 % 128) + 128) ∷
+          (128 - suc (n / 16384 % 128) + 128) ∷
+          (128 - suc (n / 2097152 % 128) + 128) ∷
+          (128 - suc (n / 268435456 % 128)) ∷ rest)
+        ≡ accepted
+            (decoded (i32-constant-instruction (4294967295 - n)) rest)
+unfolding decode-instruction decode-indexed read-index then-read
+decodes-five-byte-negative-i32-constant recur n rest lower upper =
+    rw (reads-five-byte-negative-s32 n rest upper) refl
 
 pub decodes-i32-constant-assignment-return-three-byte-negative-code : (n : ℕ)
     → 8192 ≤ n

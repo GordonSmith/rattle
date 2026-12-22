@@ -63,6 +63,14 @@ and complete model decoding for a nullary i32 constant return across the full
 32-bit range, including all five signed-LEB widths for positive and negative
 values. It also proves a direct-call case: a nullary call to function index
 zero, assigned to the sole i32 local and returned.
+At the instruction level, `emit_operand` and `emit_rvalue` expose decoder
+results for nonnegative i32 constants across the one- through five-byte
+signed-LEB ranges; `emit_rvalue` now covers negative constants in all five
+widths as well. `emit_assignment` composes both sign ranges with a `local.set`
+decoder step for a single constant assignment to local 0. The separate
+fixed-shape assignment/return contracts also decode negative constants. These
+are reusable instruction-level and fixed-shape facts, not an induction over
+arbitrary function-body statements.
 Signed-LEB byte correctness is proved for every i32 value, but this remains a
 serialization/emission result rather than a general MIR-to-Wasm preservation
 theorem. Section lengths above `u32::MAX` are outside the current
@@ -150,7 +158,16 @@ still a fixed fixture, not a general body-decoding theorem.
 `compiled-i32-argument-call-source-module-dispatch-preserves` now packages the
 source caller/callee and module frame simulation with an explicit premise that
 the compiled bytes decode to this model; the compiler clause above establishes
-that premise for the fixture.
+that premise for the fixture. The fixed identity-callee theorem derives source
+call runnability and result-type checking from the concrete i32 result and
+typed input, rather than assuming those two facts. Under an explicit
+caller/callee context equality, the one-argument composition derives the source
+caller write from that typed input and proves the corresponding Wasm local
+update. The two-argument composition derives both its source write and Wasm
+target-local update from context equality, first-argument typing, and the
+represented call result. These remain fixture-specific results; source/Wasm
+input relations, source call resolution, and general call/frame simulation are
+not derived.
 The emitter also proves the fixed body
 `[1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B]` for a
 two-i32-parameter caller that passes both copied parameters and returns the
@@ -315,8 +332,11 @@ the source `Call` operation, its call-then-return continuation, the Wasm
 callee-entry step, the two-step caller-frame result write, and the model's
 seven-step exported result for any related i32 input. It still assumes source
 call resolution, the `Program.functions` index-0 lookup, runnability and
-result-checking, related argument/local states, and successful writes; it does
-not derive the MIR-to-module function-index mapping or prove a semantic
+result-checking, and related argument/local states. For the one- and
+two-argument fixtures, caller/callee context equality and typed inputs derive
+the source writes, and the represented results derive the Wasm local updates.
+The generic dispatch theorem still requires write correspondence explicitly.
+It does not derive the MIR-to-module function-index mapping or prove a semantic
 correspondence between `reserve for_frame` and Wasm call-frame setup. The
 `compiled-i32-argument-call-source-module-dispatch-preserves` theorem now
 accepts and returns the module-decoding premise established by the compiler

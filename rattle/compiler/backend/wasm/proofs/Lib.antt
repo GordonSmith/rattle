@@ -50,6 +50,11 @@ from WasmModel.Decode use
   decodes-i32-constant-return-three-byte-negative-code,
   decodes-i32-constant-return-four-byte-negative-code,
   decodes-i32-constant-return-five-byte-negative-code,
+  decodes-one-byte-negative-i32-constant,
+  decodes-two-byte-negative-i32-constant,
+  decodes-three-byte-negative-i32-constant,
+  decodes-four-byte-negative-i32-constant,
+  decodes-five-byte-negative-i32-constant,
   decodes-i32-constant-assignment-return-two-byte-positive-code,
   decodes-i32-constant-assignment-return-three-byte-positive-code,
   decodes-i32-constant-assignment-return-four-byte-positive-code,
@@ -218,8 +223,25 @@ from Rattle.wasm.crate.needs use
   emit_function_body-returns-clause-constant_i32_assignment_three_byte_positive_decodes-goal,
   emit_function_body-returns-clause-constant_i32_assignment_four_byte_positive_decodes-goal,
   emit_function_body-returns-clause-constant_i32_assignment_five_byte_positive_decodes-goal
-from Rattle.wasm.crate.needs use emit_operand-returns-clause-unnamed-12-goal
+from Rattle.wasm.crate.needs use
+  emit_operand-returns-clause-unnamed-12-goal,
+  emit_operand-returns-clause-constant_i32_decodes-goal,
+  emit_operand-returns-clause-constant_i32_two_byte_decodes-goal,
+  emit_operand-returns-clause-constant_i32_three_byte_positive_decodes-goal,
+  emit_operand-returns-clause-constant_i32_four_byte_positive_decodes-goal,
+  emit_operand-returns-clause-constant_i32_five_byte_positive_decodes-goal
 from Rattle.wasm.crate.needs use emit_operand-returns-clause-copy_decodes-goal
+from Rattle.wasm.crate.needs use
+  emit_rvalue-returns-clause-constant_i32_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_two_byte_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_three_byte_positive_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_four_byte_positive_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_five_byte_positive_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_one_byte_negative_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_two_byte_negative_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_three_byte_negative_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_four_byte_negative_decodes-goal,
+  emit_rvalue-returns-clause-constant_i32_five_byte_negative_decodes-goal
 from Rattle.wasm.crate.needs use
   emit_rvalue-returns-clause-constant_i32-goal,
   emit_rvalue-returns-clause-constant_i32_two_byte-goal,
@@ -254,6 +276,18 @@ from Rattle.wasm.crate.needs use emit_assignment-returns-clause-two_i32_paramete
 from Rattle.wasm.crate.needs use
   emit_assignment-returns-clause-two_i32_parameter_mul_decodes-goal
 from Rattle.wasm.crate.needs use
+  emit_assignment-returns-clause-constant_i32_assignment_decodes-goal
+from Rattle.wasm.crate.needs use
+  emit_assignment-returns-clause-constant_i32_assignment_two_byte_positive_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_three_byte_positive_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_four_byte_positive_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_five_byte_positive_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_one_byte_negative_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_two_byte_negative_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_three_byte_negative_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_four_byte_negative_decodes-goal,
+  emit_assignment-returns-clause-constant_i32_assignment_five_byte_negative_decodes-goal
+from Rattle.wasm.crate.needs use
   compile_module-returns-clause-two_parameter_assignment_return_decodes-goal,
   compile_module-returns-clause-two_parameter_sub_assignment_return_decodes-goal,
   compile_module-returns-clause-two_parameter_mul_assignment_return_decodes-goal,
@@ -282,6 +316,9 @@ from WasmModel.Machine use accepted
 from WasmModel.Decode use decode-module as decode_module
 from WasmModel.Decode use
   decode-sequence, decodes-one-byte-local-get, decodes-one-byte-local-set,
+  decodes-one-byte-i32-constant, decodes-two-byte-i32-constant,
+  decodes-three-byte-i32-constant, decodes-four-byte-i32-constant,
+  decodes-five-byte-i32-constant,
   decodes-call-assignment-return-code, decodes-call-index-assignment-return-code,
   decodes-wrapping-i32-add-assignment-return-code,
   decodes-i32-constant-return-code, decodes-i32-constant-return-negative-code,
@@ -858,6 +895,37 @@ emit_operand-returns-clause-copy_decodes known success local copy small rest rec
   (emit_operand-returns-clause-unnamed-12 known success local copy small,
     decodes-one-byte-local-get recur local rest small)
 
+pub emit_operand-returns-clause-constant_i32_decodes {𝓁} :
+  emit_operand-returns-clause-constant_i32_decodes-goal {𝓁}
+emit_operand-returns-clause-constant_i32_decodes
+    known bits operand-is expected-is small success rest recur =
+  grind (decodes-one-byte-i32-constant recur bits rest small,
+    operand-is, expected-is, small, success)
+
+pub emit_operand-returns-clause-constant_i32_two_byte_decodes {𝓁} :
+  emit_operand-returns-clause-constant_i32_two_byte_decodes-goal {𝓁}
+emit_operand-returns-clause-constant_i32_two_byte_decodes
+    known bits operand-is expected-is lower upper success rest recur =
+  decodes-two-byte-i32-constant recur bits rest upper
+
+pub emit_operand-returns-clause-constant_i32_three_byte_positive_decodes {𝓁} :
+  emit_operand-returns-clause-constant_i32_three_byte_positive_decodes-goal {𝓁}
+emit_operand-returns-clause-constant_i32_three_byte_positive_decodes
+    known bits operand-is expected-is lower upper success rest recur =
+  decodes-three-byte-i32-constant recur bits rest upper
+
+pub emit_operand-returns-clause-constant_i32_four_byte_positive_decodes {𝓁} :
+  emit_operand-returns-clause-constant_i32_four_byte_positive_decodes-goal {𝓁}
+emit_operand-returns-clause-constant_i32_four_byte_positive_decodes
+    known bits operand-is expected-is lower upper success rest recur =
+  decodes-four-byte-i32-constant recur bits rest upper
+
+pub emit_operand-returns-clause-constant_i32_five_byte_positive_decodes {𝓁} :
+  emit_operand-returns-clause-constant_i32_five_byte_positive_decodes-goal {𝓁}
+emit_operand-returns-clause-constant_i32_five_byte_positive_decodes
+    known bits operand-is expected-is lower upper success rest recur =
+  decodes-five-byte-i32-constant recur bits rest upper
+
 pub emit_rvalue-returns-clause-wrapping_i32_add {𝓁} :
   emit_rvalue-returns-clause-wrapping_i32_add-goal {𝓁}
 emit_rvalue-returns-clause-wrapping_i32_add known left right rvalue-is expected-is
@@ -991,6 +1059,202 @@ emit_rvalue-returns-clause-constant_i32_five_byte_positive known bits rvalue-is
         grind (way, emitted, operand-success, rvalue-is, expected-is,
           at-least, below, success)
     | inr way ↦ absurd (grind (way, rvalue-is))
+  ]
+
+pub emit_rvalue-returns-clause-constant_i32_one_byte_negative_decodes {𝓁} :
+    emit_rvalue-returns-clause-constant_i32_one_byte_negative_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_one_byte_negative_decodes
+      known n rvalue-is expected-is small success rest recur =
+    elim known.after-match-rvalue.branch [
+    | inl way ↦
+      let operand-is :
+          way.in-Operand.field-0
+            ≡ Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n) =
+        cc (rvalue-is, way.in-Operand.is) in
+      let operand-success : way.emit_operand.result ≡ Ok tt =
+        grind (way.value-is, success, rvalue-is) in
+      let bits-lower : 4294967232 ≤ 4294967295 - n = omega small in
+      let bits-upper : 4294967295 - n < 4294967296 = omega small in
+      let emitted =
+        way.emit_operand.ensures.constant_i32_one_byte_negative
+          (4294967295 - n) operand-is expected-is bits-lower bits-upper in
+      let byte : ℕ = 128 - suc (n % 128) in
+      let byte-at-least : 64 ≤ byte = omega small in
+      let byte-below : byte < 128 = omega small in
+      let immediate-is :
+          modulo (signed (natural 32) (4294967295 - n)) 128 ≡ byte =
+        let source-bits : 4294967168 + byte ≡ 4294967295 - n = omega small in
+        rw (sym source-bits)
+          (one-byte-negative-immediate byte byte-at-least byte-below) in
+      grind (way, emitted, immediate-is,
+        decodes-one-byte-negative-i32-constant recur n rest small)
+    | inr way ↦ absurd (grind (way, rvalue-is))
+    ]
+
+pub emit_rvalue-returns-clause-constant_i32_two_byte_negative_decodes {𝓁} :
+    emit_rvalue-returns-clause-constant_i32_two_byte_negative_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_two_byte_negative_decodes
+      known n rvalue-is expected-is lower upper success rest recur =
+    elim known.after-match-rvalue.branch [
+    | inl way ↦
+      let operand-is :
+          way.in-Operand.field-0
+            ≡ Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n) =
+        cc (rvalue-is, way.in-Operand.is) in
+      let bits-lower : 4294959104 ≤ 4294967295 - n = omega (lower, upper) in
+      let bits-upper : 4294967295 - n < 4294967232 = omega (lower, upper) in
+      let emitted =
+        way.emit_operand.ensures.constant_i32_two_byte_negative
+          (4294967295 - n) operand-is expected-is bits-lower bits-upper in
+      let immediate = two-byte-negative-immediate n lower upper in
+      grind (way, emitted, immediate,
+        decodes-two-byte-negative-i32-constant recur n rest lower upper)
+    | inr way ↦ absurd (grind (way, rvalue-is))
+    ]
+
+pub emit_rvalue-returns-clause-constant_i32_three_byte_negative_decodes {𝓁} :
+    emit_rvalue-returns-clause-constant_i32_three_byte_negative_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_three_byte_negative_decodes
+      known n rvalue-is expected-is lower upper success rest recur =
+    elim known.after-match-rvalue.branch [
+    | inl way ↦
+      let operand-is :
+          way.in-Operand.field-0
+            ≡ Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n) =
+        cc (rvalue-is, way.in-Operand.is) in
+      let bits-lower : 4293918720 ≤ 4294967295 - n = omega (lower, upper) in
+      let bits-upper : 4294967295 - n < 4294959104 = omega (lower, upper) in
+      let emitted =
+        way.emit_operand.ensures.constant_i32_three_byte_negative
+          (4294967295 - n) operand-is expected-is bits-lower bits-upper in
+      let immediate = three-byte-negative-immediate n lower upper in
+      grind (way, emitted, immediate,
+        decodes-three-byte-negative-i32-constant recur n rest lower upper)
+    | inr way ↦ absurd (grind (way, rvalue-is))
+    ]
+
+pub emit_rvalue-returns-clause-constant_i32_four_byte_negative_decodes {𝓁} :
+    emit_rvalue-returns-clause-constant_i32_four_byte_negative_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_four_byte_negative_decodes
+      known n rvalue-is expected-is lower upper success rest recur =
+    elim known.after-match-rvalue.branch [
+    | inl way ↦
+      let operand-is :
+          way.in-Operand.field-0
+            ≡ Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n) =
+        cc (rvalue-is, way.in-Operand.is) in
+      let bits-lower : 4160749568 ≤ 4294967295 - n = omega (lower, upper) in
+      let bits-upper : 4294967295 - n < 4293918720 = omega (lower, upper) in
+      let emitted =
+        way.emit_operand.ensures.constant_i32_four_byte_negative
+          (4294967295 - n) operand-is expected-is bits-lower bits-upper in
+      let immediate = four-byte-negative-immediate n lower upper in
+      grind (way, emitted, immediate,
+        decodes-four-byte-negative-i32-constant recur n rest lower upper)
+    | inr way ↦ absurd (grind (way, rvalue-is))
+    ]
+
+pub emit_rvalue-returns-clause-constant_i32_five_byte_negative_decodes {𝓁} :
+    emit_rvalue-returns-clause-constant_i32_five_byte_negative_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_five_byte_negative_decodes
+      known n rvalue-is expected-is lower upper success rest recur =
+    elim known.after-match-rvalue.branch [
+    | inl way ↦
+      let operand-is :
+          way.in-Operand.field-0
+            ≡ Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n) =
+        cc (rvalue-is, way.in-Operand.is) in
+      let bits-lower : 2147483648 ≤ 4294967295 - n = omega (lower, upper) in
+      let bits-upper : 4294967295 - n < 4160749568 = omega (lower, upper) in
+      let emitted =
+        way.emit_operand.ensures.constant_i32_five_byte_negative
+          (4294967295 - n) operand-is expected-is bits-lower bits-upper in
+      let immediate = five-byte-negative-immediate n lower upper in
+      grind (way, emitted, immediate,
+        decodes-five-byte-negative-i32-constant recur n rest lower upper)
+    | inr way ↦ absurd (grind (way, rvalue-is))
+    ]
+
+pub emit_rvalue-returns-clause-constant_i32_decodes {𝓁} :
+  emit_rvalue-returns-clause-constant_i32_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_decodes
+    known bits rvalue-is expected-is small success rest recur =
+  elim known.after-match-rvalue.branch [
+  | inl way ↦
+    let operand-is :
+        way.in-Operand.field-0 ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      cc (rvalue-is, way.in-Operand.is) in
+    let operand-success : way.emit_operand.result ≡ Ok tt =
+      grind (way.value-is, success, rvalue-is) in
+    let decoded =
+      way.emit_operand.ensures.constant_i32_decodes
+        bits operand-is expected-is small operand-success rest recur in
+    grind (way, decoded, operand-success, rvalue-is, expected-is, small, success)
+  | inr way ↦ absurd (grind (way, rvalue-is))
+  ]
+
+pub emit_rvalue-returns-clause-constant_i32_two_byte_decodes {𝓁} :
+  emit_rvalue-returns-clause-constant_i32_two_byte_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_two_byte_decodes
+    known bits rvalue-is expected-is lower upper success rest recur =
+  elim known.after-match-rvalue.branch [
+  | inl way ↦
+    let operand-is :
+        way.in-Operand.field-0 ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      cc (rvalue-is, way.in-Operand.is) in
+    let operand-success : way.emit_operand.result ≡ Ok tt =
+      grind (way.value-is, success, rvalue-is) in
+    grind (way.emit_operand.ensures.constant_i32_two_byte_decodes
+      bits operand-is expected-is lower upper operand-success rest recur)
+  | inr way ↦ absurd (grind (way, rvalue-is))
+  ]
+
+pub emit_rvalue-returns-clause-constant_i32_three_byte_positive_decodes {𝓁} :
+  emit_rvalue-returns-clause-constant_i32_three_byte_positive_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_three_byte_positive_decodes
+    known bits rvalue-is expected-is lower upper success rest recur =
+  elim known.after-match-rvalue.branch [
+  | inl way ↦
+    let operand-is :
+        way.in-Operand.field-0 ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      cc (rvalue-is, way.in-Operand.is) in
+    let operand-success : way.emit_operand.result ≡ Ok tt =
+      grind (way.value-is, success, rvalue-is) in
+    grind (way.emit_operand.ensures.constant_i32_three_byte_positive_decodes
+      bits operand-is expected-is lower upper operand-success rest recur)
+  | inr way ↦ absurd (grind (way, rvalue-is))
+  ]
+
+pub emit_rvalue-returns-clause-constant_i32_four_byte_positive_decodes {𝓁} :
+  emit_rvalue-returns-clause-constant_i32_four_byte_positive_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_four_byte_positive_decodes
+    known bits rvalue-is expected-is lower upper success rest recur =
+  elim known.after-match-rvalue.branch [
+  | inl way ↦
+    let operand-is :
+        way.in-Operand.field-0 ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      cc (rvalue-is, way.in-Operand.is) in
+    let operand-success : way.emit_operand.result ≡ Ok tt =
+      grind (way.value-is, success, rvalue-is) in
+    grind (way.emit_operand.ensures.constant_i32_four_byte_positive_decodes
+      bits operand-is expected-is lower upper operand-success rest recur)
+  | inr way ↦ absurd (grind (way, rvalue-is))
+  ]
+
+pub emit_rvalue-returns-clause-constant_i32_five_byte_positive_decodes {𝓁} :
+  emit_rvalue-returns-clause-constant_i32_five_byte_positive_decodes-goal {𝓁}
+emit_rvalue-returns-clause-constant_i32_five_byte_positive_decodes
+    known bits rvalue-is expected-is lower upper success rest recur =
+  elim known.after-match-rvalue.branch [
+  | inl way ↦
+    let operand-is :
+        way.in-Operand.field-0 ≡ Operand_.Constant (Ty_.Int IntTy_.I32) bits =
+      cc (rvalue-is, way.in-Operand.is) in
+    let operand-success : way.emit_operand.result ≡ Ok tt =
+      grind (way.value-is, success, rvalue-is) in
+    grind (way.emit_operand.ensures.constant_i32_five_byte_positive_decodes
+      bits operand-is expected-is lower upper operand-success rest recur)
+  | inr way ↦ absurd (grind (way, rvalue-is))
   ]
 
 pub emit_rvalue-returns-clause-constant_i32_one_byte_negative {𝓁} :
@@ -1469,6 +1733,231 @@ emit_assignment-returns-clause-two_i32_parameter_copy_decodes known
       destination-small, local-is, local-count-is, append_assoc, success),
     rvalue-bytes.1,
     decodes-one-byte-local-set recur destination rest (omega destination-small))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    bits bits-small rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-decoding =
+    known.emit_rvalue.ensures.constant_i32_decodes bits rvalue-is expected-is
+      bits-small known.in_ok-emit_rvalue.is (0x21 ∷ 0 ∷ rest) recur in
+  (rvalue-decoding.1,
+    decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_two_byte_positive_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_two_byte_positive_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_two_byte_positive_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    bits lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let first =
+    known.emit_rvalue.ensures.constant_i32_two_byte_decodes bits rvalue-is
+      expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (first, decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_three_byte_positive_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_three_byte_positive_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_three_byte_positive_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    bits lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let first =
+    known.emit_rvalue.ensures.constant_i32_three_byte_positive_decodes bits
+      rvalue-is expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (first, decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_four_byte_positive_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_four_byte_positive_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_four_byte_positive_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    bits lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let first =
+    known.emit_rvalue.ensures.constant_i32_four_byte_positive_decodes bits
+      rvalue-is expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (first, decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_five_byte_positive_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_five_byte_positive_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_five_byte_positive_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    bits lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let first =
+    known.emit_rvalue.ensures.constant_i32_five_byte_positive_decodes bits
+      rvalue-is expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (first, decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_one_byte_negative_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_one_byte_negative_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_one_byte_negative_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    n small rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-decoding =
+    known.emit_rvalue.ensures.constant_i32_one_byte_negative_decodes n
+      rvalue-is expected-is small known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (rvalue-decoding.1,
+    decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_two_byte_negative_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_two_byte_negative_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_two_byte_negative_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    n lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-decoding =
+    known.emit_rvalue.ensures.constant_i32_two_byte_negative_decodes n
+      rvalue-is expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (rvalue-decoding.1,
+    decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_three_byte_negative_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_three_byte_negative_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_three_byte_negative_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    n lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-decoding =
+    known.emit_rvalue.ensures.constant_i32_three_byte_negative_decodes n
+      rvalue-is expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (rvalue-decoding.1,
+    decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_four_byte_negative_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_four_byte_negative_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_four_byte_negative_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    n lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-decoding =
+    known.emit_rvalue.ensures.constant_i32_four_byte_negative_decodes n
+      rvalue-is expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (rvalue-decoding.1,
+    decodes-one-byte-local-set recur 0 rest (omega local-zero))
+
+pub emit_assignment-returns-clause-constant_i32_assignment_five_byte_negative_decodes {𝓁} :
+  emit_assignment-returns-clause-constant_i32_assignment_five_byte_negative_decodes-goal {𝓁}
+emit_assignment-returns-clause-constant_i32_assignment_five_byte_negative_decodes
+    known parameters-empty variables-i32 local-count-one local-zero
+    n lower upper rvalue-is success rest recur =
+  let cloned-parameters-empty : known.clone.result ≡ [] =
+    grind (known.clone.ensures.value, parameters-empty) in
+  let cloned-variables-i32 :
+      known.clone-2.result ≡ [ Ty_.Int IntTy_.I32 ] =
+    grind (known.clone-2.ensures.value, variables-i32) in
+  let local-type-is :
+      known.local_type.result ≡ Some (Ty_.Int IntTy_.I32) =
+    known.local_type.ensures.first_i32_variable
+      cloned-parameters-empty cloned-variables-i32 local-zero in
+  let expected-is : known.in-Some.field-0 ≡ Ty_.Int IntTy_.I32 =
+    grind (local-type-is, known.in-Some.is) in
+  let rvalue-decoding =
+    known.emit_rvalue.ensures.constant_i32_five_byte_negative_decodes n
+      rvalue-is expected-is lower upper known.in_ok-emit_rvalue.is
+      (0x21 ∷ 0 ∷ rest) recur in
+  (rvalue-decoding.1,
+    decodes-one-byte-local-set recur 0 rest (omega local-zero))
 
 pub emit_call_instruction-returns {𝓁} :
   emit_call_instruction-returns-goal {𝓁}

@@ -204,15 +204,19 @@ implemented, not that the full compiler-correctness goal is proved.
    `Composition.antt` also derives the identity callee's source behavior from
    its parsed MIR body and connects a fixed caller's call/return continuation,
    `Program.enter`, Wasm callee entry, and caller-frame result write under
-   explicit lookup, typing, representation, and write premises. These remain
-   fixture-specific: compiler body order and conditional source/Wasm index
+   explicit lookup, typing, representation, and context premises. The fixed
+   one- and two-argument specializations derive their source writes and
+   corresponding Wasm local updates. The generic dispatch theorem still takes
+   write correspondence explicitly. These remain fixture-specific: compiler
+   body order and conditional source/Wasm index
    selection are now proved, but actual frontend program lookup is not yet
    tied to the compiler definitions, and the source frame reservation is not
    related to Wasm frame setup. The fixed call theorem now retains the caller's
    full post-call continuation: two model steps resume the caller and write
    the callee result to local 2, leaving `local.get 2` pending; two more steps
-   read that local and finish the caller with the same i32 result. The source write premise
-   determines the caller's Wasm locals for this final result. It also binds the
+   read that local and finish the caller with the same i32 result. The fixed
+   specializations derive those caller-local states from the represented
+   result; the general theorem still requires write correspondence. It also binds the
    proved `Program.enter` reservation into the parsed caller continuation, after
    deriving the invocation identity from the callee ID and generic arguments;
    this still does not identify that source reservation with Wasm frame setup.
@@ -241,6 +245,31 @@ implemented, not that the full compiler-correctness goal is proved.
    proof is parametric in all bounded copy and return indices. This closes the
    copy-only arbitrary-input execution seam, not general supported-body
    preservation.
+   The emitted-body decoder seam has compositional instruction-level coverage
+   for nonnegative i32 constants: `emit_operand` proves decoding for each
+   one- through five-byte signed-LEB range, `emit_rvalue` propagates those
+   results, and `emit_assignment` composes them with the `local.set` decoder
+   step for a single constant assignment to local 0. `emit_rvalue` now also
+   proves decoding for negative i32 constants across all five signed-LEB
+   widths, using the model's negative s32 readers and relating emitted
+   immediates to their signed bit patterns. The separate fixed-shape
+   `emit_assignment` contracts now compose each negative rvalue decoder with
+   the `local.set` decoder step for a single constant assignment to local 0.
+   The fixed-shape assignment/return contracts also decode negative constants.
+   This still does not provide a statement-list induction or decode structured
+   control, so it does not discharge `bodies_decode` for general compiler
+   output. The `wasm.dev` trial, proof-gated `wasm` and `model` builds, and
+   uncached `wasm_run` and `model_test` pass with these decoder clauses.
+   The fixed identity-callee call composition also now derives source
+   runnability and result-type checking from the matched concrete i32 result
+   and typed input, removing those two assumptions from that theorem. It
+   remains a fixed callee body and still needs the source/Wasm input relation,
+   and a shared-index/program correspondence. With an explicit equality
+   between the caller and callee contexts, the one-argument composition now
+   derives the source local write from the typed input and derives the Wasm
+   caller-local update. The two-argument composition likewise derives both
+   the source write and Wasm caller-local update from context equality,
+   first-argument typing, and the represented call result.
    A further conditional slice proves exact emission for a constant Bool
    condition with one constant-i32 return in each arm, followed by a
    top-level constant-i32 return. `emit_function_body` proves the complete
@@ -960,6 +989,12 @@ implemented, not that the full compiler-correctness goal is proved.
   packages; the former temporary local toolchain is no longer needed.
 - TODO 7 is deferred by the user's explicit no-push/no-publish/no-merge
   instruction. No remote publication or parent submodule-pin update was made.
+- The fixed one- and two-argument caller compositions now derive source and
+  Wasm local writes from context equality, typed inputs, and the represented
+  call results. The proof-gated `wasm` and `model` builds, uncached
+  `wasm_run` and `model_test`, and `git diff --check` pass. General emitted-body
+  decoding, frontend program-to-definition selection, and general source/module
+  call simulation remain open TODO 4 obligations.
 - The assignment-then-return extension described under TODO 4 is retained:
   the proof-gated `//compiler/backend/wasm:wasm` build and uncached
   `//compiler/backend/wasm:wasm_run` test pass, and
@@ -1181,7 +1216,11 @@ implemented, not that the full compiler-correctness goal is proved.
   for that parsed body. `compiled-i32-argument-call-source-module-dispatch-preserves`
   packages this source/frame result with an explicit decoder premise for the
   compiled module; `compile_module.i32_argument_call_decodes` establishes that
-  premise for the fixed fixture. The source composition still requires
+  premise for the fixed fixture. The one- and two-argument theorems derive
+  their caller source writes from caller/callee context equality and typed
+  inputs, and derive the Wasm local updates for their represented call
+  results. The source
+  composition still requires
   explicit source call resolution, program function lookup,
   runnability/result-checking, related argument/local states, and successful
   writes; it does not derive MIR-to-module function-index order or interpret
@@ -1278,6 +1317,14 @@ implemented, not that the full compiler-correctness goal is proved.
   alignment from that bridge. The witness is not yet composed with the actual
   frontend program table or a general emitted-body decoder, so it does not by
   itself prove end-to-end call preservation.
+  The concrete selection path is
+  [`wasm_adapter::compile`](rattle/compiler/backend/wasm/emit/adapter/src/lib.rt):
+  it flattens `Unit::functions()`, finds exports and direct callees by ID,
+  trims supported variables, constructs `FunctionDef`s, and calls
+  `compile_module`. `Unit` stores `PackedFunction` MIR, not the source
+  interpreter's `Program`; no contract currently relates the adapter's chosen
+  definitions to `Program.functions`, and there is no proved source-to-MIR
+  translation relation to supply that link.
   General supported-body decoding, frontend-program-to-definition selection,
   and a general source/module execution simulation remain open TODO 4
   obligations.
@@ -1294,7 +1341,7 @@ implemented, not that the full compiler-correctness goal is proved.
   proving that no earlier definition has the selected ID, and `emit_call`
   propagates that least-match witness alongside its emitted index and selected
   definition. The proof-gated backend build passes with the strengthened
-  contracts.   `source-and-wasm-callee-selected-at-shared-index` composes
+  contracts. `source-and-wasm-callee-selected-at-shared-index` composes
   that least-match condition with the source `Program` map and
   `written-module-indexed-decoded-function`, deriving the source function and
   decoded Wasm function/type lookups at the same index. The compiler's general

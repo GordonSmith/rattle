@@ -4,10 +4,11 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
 from native.Bool use eqb
 from RattleIntegers.Integer use ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌
-from RattleDenotation.Context use Context, concrete, has_type, have_types
+from RattleDenotation.Context use Context, concrete, has_type, have_types, type_layout
 from RattleDenotation.Operations use Call, Op, call as invoke, for_frame, for_tables, reserve
 from RattleDenotation.Denotation use
-    aborting, and_then, check_result, context_of, denotation, finish_with, goes_on, normally, or_fault,
+    aborting, and_then, can_start, check_result, context_of, denotation, finish_with, goes_on,
+    normally, or_fault,
     or-fault-some, prologue, reserving, returned_value, returning, run_body, run_function,
     run_statement,
     run-call-statement-emits-invocation, write, Flow
@@ -2986,6 +2987,29 @@ abbrev pub i32-parameter-return-context : Declarations → Context
 i32-parameter-return-context declarations =
   constant-return-context declarations 0
 
+pub i32-parameter-return-call-requirements :
+    (declarations : Declarations) (expected : Concrete) (value : SourceValue)
+    → concrete (i32-parameter-return-context declarations) (int_ty i32)
+        ≡ some expected
+    → has_type (i32-parameter-return-context declarations) value (int_ty i32)
+        ≡ true
+    → goes_on (i32-parameter-return-context declarations)
+        i32-parameter-return-function [ value ] expected ≡ true
+      × check_result (i32-parameter-return-context declarations)
+          i32-parameter-return-function expected ≡ some tt
+unfolding goes_on check_result can_start have_types has_type type_layout
+    i32-parameter-return-function
+i32-parameter-return-call-requirements declarations expected value
+    result-concrete value-typed = grind (result-concrete, value-typed)
+
+pub i32-argument-call-target-write : (bits : ℕ)
+    → write-local 1 (i32-val (normalize w32 bits))
+        [ i32-val (normalize w32 bits), i32-val (normalize w32 0) ]
+      ≡ locals-updated
+          [ i32-val (normalize w32 bits), i32-val (normalize w32 bits) ]
+unfolding write-local rebuild-local normalize
+i32-argument-call-target-write _ = grind
+
 pub i32-parameter-return-callee-denotation :
     (declarations : Declarations) (expected : Concrete) (value : SourceValue)
     → goes_on (i32-parameter-return-context declarations)
@@ -3258,9 +3282,10 @@ two-parameter-values-related first second target-first target-second first-relat
 pub compiled-i32-argument-call-source-module-dispatch-preserves :
     (module-bytes : List ℕ) (program : Program) (callee-function : MirFunction)
     (caller-function : MirFunction) (rest : Bytes) (context : Context)
-    (after : List Value) (name : FunctionRef) (callee : Callee)
+    (name : FunctionRef) (callee : Callee)
     (source-value : SourceValue) (bits : ℕ) (result : Concrete)
     → decode-module module-bytes ≡ accepted i32-argument-call-module
+    → context ≡ i32-parameter-return-context program.declarations
     → callee.id ≡ 0
     → callee.generic_args ≡ []
     → caller-function.body.count ≡ 2
@@ -3279,12 +3304,6 @@ pub compiled-i32-argument-call-source-module-dispatch-preserves :
     → bind (get_elem? [ int_ty i32, int_ty i32 ] 1) (concrete context)
         ≡ some result
     → ValueRelated source-value (i32-val (normalize w32 bits))
-    → write context [ int_ty i32, int_ty i32 ]
-        (λ index. get_elem? [ source-value ] index) 1 source-value
-        ≡ some (update (λ index. get_elem? [ source-value ] index) 1 source-value)
-    → write-local 1 (i32-val (normalize w32 bits))
-        [ i32-val (normalize w32 bits), i32-val (normalize w32 0) ]
-        ≡ locals-updated after
     → program.functions 0 ≡ some (function_of callee-function)
     → callee-function.entry ≡ Entry_variants.Start
     → callee-function.generics.parameter_count ≡ 0
@@ -3295,10 +3314,6 @@ pub compiled-i32-argument-call-source-module-dispatch-preserves :
     → callee-function.body.count ≡ 1
     → Reads Grammar.statement
         (Statement_.Return (Operand_.Copy 0)) callee-function.body.bytes []
-    → goes_on (i32-parameter-return-context program.declarations)
-        i32-parameter-return-function [ source-value ] result ≡ true
-    → check_result (i32-parameter-return-context program.declarations)
-        i32-parameter-return-function result ≡ some tt
     → has_type (i32-parameter-return-context program.declarations)
         source-value (int_ty i32) ≡ true
     → (decode-module module-bytes ≡ accepted i32-argument-call-module)
@@ -3328,7 +3343,8 @@ pub compiled-i32-argument-call-source-module-dispatch-preserves :
               (return (copy 1) ⨾ skip))
         ≡ pure (returning source-value))
       × LocalsRelated
-          (update (λ index. get_elem? [ source-value ] index) 1 source-value) after
+          (update (λ index. get_elem? [ source-value ] index) 1 source-value)
+          [ i32-val (normalize w32 bits), i32-val (normalize w32 bits) ]
       × execution-step i32-argument-call-module
           (execution-state
             (control-state
@@ -3362,7 +3378,7 @@ pub compiled-i32-argument-call-source-module-dispatch-preserves :
         ≡ execution-advanced
             (execution-state
               (control-state (sequence-cons (basic (local-get 1)) sequence-end)
-                [] after [])
+                [] [ i32-val (normalize w32 bits), i32-val (normalize w32 bits) ] [])
               i32-result [])
       × run-export 7 i32-argument-call-module [ 109, 97, 105, 110 ]
           [ i32-val (normalize w32 bits) ]
@@ -3385,11 +3401,11 @@ pub compiled-i32-argument-call-source-module-dispatch-preserves :
                   (return (copy 1) ⨾ skip)))
 unfolding i32-argument-call-module replicate read update
 compiled-i32-argument-call-source-module-dispatch-preserves module-bytes program
-    callee-function caller-function rest context after name callee source-value
-    bits result decoded callee-id non-generic caller-body-count caller-call-read caller-return-read
-    name-is callee-safe callee-read arguments-read no-late result-typed value-related
-    source-written target-written function-found entry generics-count generics-terms
-    parameters function-result variables body-count body-read runnable result-checked typed =
+    callee-function caller-function rest context name callee source-value
+    bits result decoded context-is callee-id non-generic caller-body-count caller-call-read
+    caller-return-read name-is callee-safe callee-read arguments-read no-late result-typed
+    value-related function-found entry generics-count generics-terms
+    parameters function-result variables body-count body-read typed =
   let parameter-values-related :
       ParameterValuesRelated [ source-value ] [ i32-val (normalize w32 bits) ] =
     one-parameter-values-related source-value (i32-val (normalize w32 bits))
@@ -3409,10 +3425,17 @@ compiled-i32-argument-call-source-module-dispatch-preserves module-bytes program
         [ i32-val (normalize w32 bits), i32-val (normalize w32 0) ] =
     rw (sym (ap (λ locals. [ i32-val (normalize w32 bits) ] ++ locals) default-local))
       source-related-with-default in
+  let source-written :
+      write context [ int_ty i32, int_ty i32 ]
+          (λ index. get_elem? [ source-value ] index) 1 source-value
+        ≡ some (update (λ index. get_elem? [ source-value ] index) 1 source-value) =
+      grind (context-is, typed, write) in
+  let target-written = i32-argument-call-target-write bits in
   let dispatch =
       source-call-and-module-frame-return-preserve context
         [ int_ty i32, int_ty i32 ] (λ index. get_elem? [ source-value ] index)
-        [ i32-val (normalize w32 bits), i32-val (normalize w32 0) ] after 1 name
+        [ i32-val (normalize w32 bits), i32-val (normalize w32 0) ]
+        [ i32-val (normalize w32 bits), i32-val (normalize w32 bits) ] 1 name
         [ copy 0 ] callee [ source-value ] result source-value (normalize w32 bits)
         [ function-type [ i32-ty ] i32-result, function-type [ i32-ty ] i32-result ]
         [ function-declaration 0 [ i32-ty ]
@@ -3472,10 +3495,17 @@ compiled-i32-argument-call-source-module-dispatch-preserves module-bytes program
             (update (λ index. get_elem? [ source-value ] index) 1 source-value)
             1 source-value
             (grind)) in
+  let callee-result-concrete :
+      concrete (i32-parameter-return-context program.declarations) (int_ty i32)
+        ≡ some result =
+    grind (result-typed) in
+  let call-requirements =
+      i32-parameter-return-call-requirements program.declarations result
+        source-value callee-result-concrete typed in
   let entered =
       mir-i32-parameter-return-program-enter program callee-function result source-value
         function-found entry generics-count generics-terms parameters function-result variables
-        body-count body-read runnable result-checked typed in
+        body-count body-read call-requirements.0 call-requirements.1 typed in
   let invocation :
       invoke callee [ source-value ] result
         ≡ invoke (record { id = 0; generic_args = [] }) [ source-value ] result =
@@ -4064,7 +4094,7 @@ compiled-constant-i32-assignment-five-byte-negative-preserves module-bytes
 pub compiled-two-i32-argument-call-source-module-dispatch-preserves :
     (module-bytes : List ℕ) (program : Program)
     (callee-function caller-function : MirFunction) (rest : Bytes)
-    (context : Context) (after : List Value) (name : FunctionRef) (callee : Callee)
+    (context : Context) (name : FunctionRef) (callee : Callee)
     (first second : SourceValue) (first-bits second-bits : ℕ) (result : Concrete)
     → decode-module module-bytes ≡ accepted two-i32-argument-call-module
     → context ≡ two-i32-parameter-return-context program.declarations
@@ -4087,13 +4117,6 @@ pub compiled-two-i32-argument-call-source-module-dispatch-preserves :
         ≡ some result
     → ValueRelated first (i32-val (normalize w32 first-bits))
     → ValueRelated second (i32-val (normalize w32 second-bits))
-    → write context [ int_ty i32, int_ty i32, int_ty i32 ]
-        (λ index. get_elem? [ first, second ] index) 2 first
-        ≡ some (update (λ index. get_elem? [ first, second ] index) 2 first)
-    → write-local 2 (i32-val (normalize w32 first-bits))
-        [ i32-val (normalize w32 first-bits),
-          i32-val (normalize w32 second-bits), i32-val (normalize w32 0) ]
-        ≡ locals-updated after
     → program.functions 0 ≡ some (function_of callee-function)
     → callee-function.entry ≡ Entry_variants.Start
     → callee-function.generics.parameter_count ≡ 0
@@ -4124,7 +4147,10 @@ pub compiled-two-i32-argument-call-source-module-dispatch-preserves :
         ≡ pure (normally
             (update (λ index. get_elem? [ first, second ] index) 2 first)))
       × LocalsRelated
-          (update (λ index. get_elem? [ first, second ] index) 2 first) after
+          (update (λ index. get_elem? [ first, second ] index) 2 first)
+          [ i32-val (normalize w32 first-bits),
+            i32-val (normalize w32 second-bits),
+            i32-val (normalize w32 first-bits) ]
       × execution-step two-i32-argument-call-module
           (execution-state
             (control-state
@@ -4164,12 +4190,16 @@ pub compiled-two-i32-argument-call-source-module-dispatch-preserves :
             (execution-state
               (control-state
                 (sequence-cons (basic (local-get 2)) sequence-end) []
-                after []) i32-result [])
+                [ i32-val (normalize w32 first-bits),
+                  i32-val (normalize w32 second-bits),
+                  i32-val (normalize w32 first-bits) ] []) i32-result [])
       × run-execution-steps 2 two-i32-argument-call-module
           (execution-state
             (control-state
               (sequence-cons (basic (local-get 2)) sequence-end) []
-              after [])
+                [ i32-val (normalize w32 first-bits),
+                  i32-val (normalize w32 second-bits),
+                  i32-val (normalize w32 first-bits) ] [])
             i32-result [])
         ≡ execution-finished [ i32-val (normalize w32 first-bits) ]
       × run_body context [ int_ty i32, int_ty i32, int_ty i32 ]
@@ -4219,11 +4249,11 @@ pub compiled-two-i32-argument-call-source-module-dispatch-preserves :
 unfolding replicate reverse-types-into normalize write-local rebuild-local
     two-i32-argument-call-module
 compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes program
-    callee-function caller-function rest context after name callee first second
+    callee-function caller-function rest context name callee first second
     first-bits second-bits result decoded context-is callee-id non-generic
     caller-body-count caller-call-read caller-return-read
     name-is callee-safe callee-read arguments-read no-late result-typed first-related
-    second-related source-written target-written function-found entry generics-count
+    second-related function-found entry generics-count
     generics-terms parameters function-result variables body-count body-read runnable
     result-checked first-typed second-typed =
   let parameter-values-related :
@@ -4250,6 +4280,20 @@ compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes pro
     rw (sym (ap (λ locals.
         [ i32-val (normalize w32 first-bits), i32-val (normalize w32 second-bits) ]
           ++ locals) default-local)) source-related-with-default in
+  let source-written :
+      write context [ int_ty i32, int_ty i32, int_ty i32 ]
+          (λ index. get_elem? [ first, second ] index) 2 first
+        ≡ some (update (λ index. get_elem? [ first, second ] index) 2 first) =
+    grind (context-is, first-typed, write) in
+  let target-written :
+      write-local 2 (i32-val (normalize w32 first-bits))
+          [ i32-val (normalize w32 first-bits),
+            i32-val (normalize w32 second-bits), i32-val (normalize w32 0) ]
+        ≡ locals-updated
+            [ i32-val (normalize w32 first-bits),
+              i32-val (normalize w32 second-bits),
+              i32-val (normalize w32 first-bits) ] =
+    refl in
   let module-types = [
         function-type [ i32-ty, i32-ty ] i32-result,
         function-type [ i32-ty, i32-ty ] i32-result
@@ -4309,7 +4353,10 @@ compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes pro
         [ int_ty i32, int_ty i32, int_ty i32 ]
         (λ index. get_elem? [ first, second ] index)
         [ i32-val (normalize w32 first-bits), i32-val (normalize w32 second-bits),
-          i32-val (normalize w32 0) ] after 2
+          i32-val (normalize w32 0) ]
+        [ i32-val (normalize w32 first-bits),
+          i32-val (normalize w32 second-bits),
+          i32-val (normalize w32 first-bits) ] 2
         (sequence-cons (basic (local-get 2)) sequence-end)
         (return (copy 2) ⨾ skip) name [ copy 0, copy 1 ] callee
         [ first, second ] module-arguments module-stack result first
@@ -4356,23 +4403,8 @@ compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes pro
   let invocation =
       ap (λ selected. invoke selected [ first, second ] result)
         (cc (callee-id, non-generic)) in
-  let target-local-written-exact :
-      write-local 2 (i32-val (normalize w32 first-bits))
-          [ i32-val (normalize w32 first-bits),
-            i32-val (normalize w32 second-bits), i32-val (normalize w32 0) ]
-        ≡ locals-updated
-            [ i32-val (normalize w32 first-bits),
-              i32-val (normalize w32 second-bits),
-              i32-val (normalize w32 first-bits) ] =
-    refl in
-  let after-is :
-      after ≡ [ i32-val (normalize w32 first-bits),
-                i32-val (normalize w32 second-bits),
-                i32-val (normalize w32 first-bits) ] =
-    cc (target-written, target-local-written-exact) in
   (decoded, dispatch.0, dispatch.1, dispatch.2, dispatch.3, dispatch.4,
-    rw (after-is)
-      (two-i32-argument-call-caller-finishes first-bits second-bits),
+    two-i32-argument-call-caller-finishes first-bits second-bits,
     parsed-caller-body, caller-return,
     entered.0, invocation,
     simp (entered.0, callee-id, invocation, node-bind) refl,
