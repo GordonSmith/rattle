@@ -2154,6 +2154,120 @@ nullary-direct-call-source-frame-simulation context source-types source after na
   (source-call.0, source-call.1, source-call.2,
     emitted-direct-call-enters-callee bits, caller-return)
 
+pub compiled-nullary-direct-call-source-frame-preserves :
+    (bytes : List ℕ) (program : Program) (function : _)
+    (bits : ℕ) (expected : Concrete) (source-value : SourceValue)
+    (context : Context) (source-types : List Ty) (source : Locals)
+    (after : List Value) (name : FunctionRef) (callee : Callee)
+    (result : Concrete)
+    → decode-module bytes ≡ accepted (emitted-direct-call-module bits)
+    → program.functions 0 ≡ some (function_of function)
+    → function.entry ≡ Entry_variants.Start
+    → function.generics.parameter_count ≡ 0
+    → function.generics.terms ≡ []
+    → function.parameters ≡ []
+    → function.result ≡ Ty_.Int IntTy_.I32
+    → function.variables ≡ []
+    → function.body.count ≡ 1
+    → Reads Grammar.statement
+        (Statement_.Return (Operand_.Constant (Ty_.Int IntTy_.I32) bits))
+        function.body.bytes []
+    → goes_on (constant-return-context program.declarations bits)
+        (constant-return-function bits) [] expected ≡ true
+    → check_result (constant-return-context program.declarations bits)
+        (constant-return-function bits) expected ≡ some tt
+    → read (constant-return-context program.declarations bits) (λ _. none)
+        (constant (int_ty i32) bits) ≡ some source-value
+    → expected ≡ result
+    → callee.id ≡ 0
+    → callee.generic_args ≡ []
+    → callee_too_deep context source name ≡ false
+    → read_callee context source name ≡ some callee
+    → bind (get_elem? source-types 0) (concrete context) ≡ some result
+    → LocalsRelated source [ i32-val (normalize w32 0) ]
+    → write context source-types source 0 source-value
+        ≡ some (update source 0 source-value)
+    → write-local 0 (i32-val (normalize w32 bits))
+        [ i32-val (normalize w32 0) ] ≡ locals-updated after
+    → (decode-module bytes ≡ accepted (emitted-direct-call-module bits))
+      × (invoke callee [] result
+          ≡ invoke (record { id = 0; generic_args = [] }) [] expected)
+      × (run_function (constant-return-context program.declarations bits)
+          (constant-return-function bits) [] ≡ pure source-value)
+      × (validate-module (emitted-direct-call-module bits)
+          ≡ accepted (emitted-direct-call-module bits))
+      × (run-export 6 (emitted-direct-call-module bits)
+          [ 109, 97, 105, 110 ] []
+          ≡ accepted (execution-finished [ i32-val (normalize w32 bits) ]))
+      × ValueRelated source-value (i32-val (normalize w32 bits))
+      × (run_statement context source-types (call 0 name []) source
+          ≡ node (op (inr (invoke callee [] result))
+              λ answer. finish_with context source-types source 0 answer))
+      × (finish_with context source-types source 0 source-value
+          ≡ pure (normally (update source 0 source-value)))
+      × LocalsRelated (update source 0 source-value) after
+      × (execution-step (emitted-direct-call-module bits)
+          (execution-state
+            (control-state
+              (sequence-cons (call-function 0)
+                (sequence-cons (basic (local-set 0))
+                  (sequence-cons (basic (local-get 0)) sequence-end)))
+              [] [ i32-val (normalize w32 0) ] [])
+            i32-result [])
+          ≡ execution-advanced
+              (execution-state
+                (control-state
+                  (sequence-cons (basic (push-i32 (normalize w32 bits))) sequence-end)
+                  [] [] [])
+                i32-result
+                [ caller-frame
+                    (control-state
+                      (sequence-cons (basic (local-set 0))
+                        (sequence-cons (basic (local-get 0)) sequence-end))
+                      [] [ i32-val (normalize w32 0) ] [])
+                    i32-result ]))
+      × (run-execution-steps 2 (emitted-direct-call-module bits)
+          (execution-state
+            (control-state sequence-end [] [] [ i32-val (normalize w32 bits) ])
+            i32-result
+            [ caller-frame
+                (control-state
+                  (sequence-cons (basic (local-set 0))
+                    (sequence-cons (basic (local-get 0)) sequence-end))
+                  [] [ i32-val (normalize w32 0) ] [])
+                i32-result ])
+          ≡ execution-advanced
+              (execution-state
+                (control-state
+                  (sequence-cons (basic (local-get 0)) sequence-end)
+                  [] after [])
+                i32-result []))
+unfolding emitted-direct-call-module
+compiled-nullary-direct-call-source-frame-preserves bytes program function bits
+    expected source-value context source-types source after name callee result
+    decoded function-found entry generics-count generics-terms parameters
+    function-result variables body-count body-read runnable result-checked
+    reads expected-result callee-index non-generic callee-safe callee-read
+    result-typed related source-written target-written =
+  let callee-simulation =
+      source-and-wasm-constant-callee-results-related program function bits
+        expected source-value function-found entry generics-count generics-terms
+        parameters function-result variables body-count body-read runnable
+        result-checked reads in
+  let frame-simulation =
+      nullary-direct-call-source-frame-simulation context source-types source after
+        name callee result source-value bits callee-index non-generic callee-safe
+        callee-read result-typed related callee-simulation.4 source-written
+        target-written in
+  let invocation-is :
+      invoke callee [] result
+        ≡ invoke (record { id = 0; generic_args = [] }) [] expected =
+    grind (callee-index, non-generic, expected-result) in
+  (decoded, invocation-is, callee-simulation.1, callee-simulation.2,
+    callee-simulation.3, callee-simulation.4, frame-simulation.0,
+    frame-simulation.1, frame-simulation.2, frame-simulation.3,
+    frame-simulation.4)
+
 pub compiled-direct-call-operation-preserves :
     (bytes : List ℕ) (bits : ℕ) (context : Context) (source-types : List Ty)
     (source : Locals) (before after : List Value) (target : Local) (name : FunctionRef)
@@ -2585,11 +2699,12 @@ two-parameter-values-related first second target-first target-second first-relat
     second-related (suc (suc index)) value assigned =
   absurd (grind_qf only assigned)
 
-pub i32-argument-call-source-module-dispatch-preserves :
-    (program : Program) (callee-function : MirFunction)
+pub compiled-i32-argument-call-source-module-dispatch-preserves :
+    (module-bytes : List ℕ) (program : Program) (callee-function : MirFunction)
     (caller-function : MirFunction) (rest : Bytes) (context : Context)
     (after : List Value) (name : FunctionRef) (callee : Callee)
     (source-value : SourceValue) (bits : ℕ) (result : Concrete)
+    → decode-module module-bytes ≡ accepted i32-argument-call-module
     → callee.id ≡ 0
     → callee.generic_args ≡ []
     → caller-function.body.count ≡ 2
@@ -2630,7 +2745,8 @@ pub i32-argument-call-source-module-dispatch-preserves :
         i32-parameter-return-function result ≡ some tt
     → has_type (i32-parameter-return-context program.declarations)
         source-value (int_ty i32) ≡ true
-    → (run_statement context [ int_ty i32, int_ty i32 ]
+    → (decode-module module-bytes ≡ accepted i32-argument-call-module)
+      × (run_statement context [ int_ty i32, int_ty i32 ]
           (call 1 name [ copy 0 ])
           (λ index. get_elem? [ source-value ] index)
         ≡ node (op (inr (invoke callee [ source-value ] result))
@@ -2712,9 +2828,9 @@ pub i32-argument-call-source-module-dispatch-preserves :
                 (run_body context [ int_ty i32, int_ty i32 ]
                   (return (copy 1) ⨾ skip)))
 unfolding i32-argument-call-module replicate read update
-i32-argument-call-source-module-dispatch-preserves program callee-function
-    caller-function rest context after name callee source-value bits result
-    callee-id non-generic caller-body-count caller-call-read caller-return-read
+compiled-i32-argument-call-source-module-dispatch-preserves module-bytes program
+    callee-function caller-function rest context after name callee source-value
+    bits result decoded callee-id non-generic caller-body-count caller-call-read caller-return-read
     name-is callee-safe callee-read arguments-read no-late result-typed value-related
     source-written target-written function-found entry generics-count generics-terms
     parameters function-result variables body-count body-read runnable result-checked typed =
@@ -2809,7 +2925,7 @@ i32-argument-call-source-module-dispatch-preserves program callee-function
         ≡ invoke (record { id = 0; generic_args = [] }) [ source-value ] result =
     ap (λ selected. invoke selected [ source-value ] result)
       (cc (callee-id, non-generic)) in
-  (dispatch.0, dispatch.1, caller-body, caller-return, dispatch.2,
+  (decoded, dispatch.0, dispatch.1, caller-body, caller-return, dispatch.2,
     i32-argument-call-enters-callee bits, dispatch.3, i32-argument-call-export-executes bits,
   entered.0, entered.1, invocation, parsed-caller-body)
 
@@ -3389,10 +3505,12 @@ compiled-constant-i32-assignment-five-byte-negative-preserves module-bytes
       reads typed fits in
   (decoded-module, preserved.1, preserved.2, preserved.3, preserved.4)
 
-pub two-i32-argument-call-source-module-dispatch-preserves :
-    (program : Program) (callee-function caller-function : MirFunction) (rest : Bytes)
+pub compiled-two-i32-argument-call-source-module-dispatch-preserves :
+    (module-bytes : List ℕ) (program : Program)
+    (callee-function caller-function : MirFunction) (rest : Bytes)
     (context : Context) (after : List Value) (name : FunctionRef) (callee : Callee)
     (first second : SourceValue) (first-bits second-bits : ℕ) (result : Concrete)
+    → decode-module module-bytes ≡ accepted two-i32-argument-call-module
     → context ≡ two-i32-parameter-return-context program.declarations
     → callee.id ≡ 0
     → callee.generic_args ≡ []
@@ -3438,7 +3556,8 @@ pub two-i32-argument-call-source-module-dispatch-preserves :
         first (int_ty i32) ≡ true
     → has_type (two-i32-parameter-return-context program.declarations)
         second (int_ty i32) ≡ true
-    → (run_statement context [ int_ty i32, int_ty i32, int_ty i32 ]
+    → (decode-module module-bytes ≡ accepted two-i32-argument-call-module)
+      × (run_statement context [ int_ty i32, int_ty i32, int_ty i32 ]
           (call 2 name [ copy 0, copy 1 ])
           (λ index. get_elem? [ first, second ] index)
         ≡ node (op (inr (invoke callee [ first, second ] result))
@@ -3537,9 +3656,10 @@ pub two-i32-argument-call-source-module-dispatch-preserves :
         ≡ accepted (execution-finished [ i32-val (normalize w32 first-bits) ]))
 unfolding replicate reverse-types-into normalize write-local rebuild-local
     two-i32-argument-call-module
-two-i32-argument-call-source-module-dispatch-preserves program callee-function
-    caller-function rest context after name callee first second first-bits second-bits result
-    context-is callee-id non-generic caller-body-count caller-call-read caller-return-read
+compiled-two-i32-argument-call-source-module-dispatch-preserves module-bytes program
+    callee-function caller-function rest context after name callee first second
+    first-bits second-bits result decoded context-is callee-id non-generic
+    caller-body-count caller-call-read caller-return-read
     name-is callee-safe callee-read arguments-read no-late result-typed first-related
     second-related source-written target-written function-found entry generics-count
     generics-terms parameters function-result variables body-count body-read runnable
@@ -3675,7 +3795,7 @@ two-i32-argument-call-source-module-dispatch-preserves program callee-function
                 i32-val (normalize w32 second-bits),
                 i32-val (normalize w32 first-bits) ] =
     cc (target-written, target-local-written-exact) in
-  (dispatch.0, dispatch.1, dispatch.2, dispatch.3, dispatch.4,
+  (decoded, dispatch.0, dispatch.1, dispatch.2, dispatch.3, dispatch.4,
     rw (after-is)
       (two-i32-argument-call-caller-finishes first-bits second-bits),
     parsed-caller-body, caller-return,

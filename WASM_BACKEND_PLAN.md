@@ -781,8 +781,11 @@ implemented, not that the full compiler-correctness goal is proved.
    returns `control-stuck` for `call-function`, while `Module.execution-step`
    resolves calls against a module function table and maintains `CallFrame`s.
    The existing `ControlRuns` relation therefore cannot cover direct calls;
-   bridging it requires a module-aware execution relation and a source-call
-   effect relation, neither of which is established here.
+   one fixed nullary-call composition now combines source callee execution,
+   caller-side source effects, and module frame dispatch/return under an
+   explicit decoded-module premise. The corresponding compiler fixture proves
+   that premise for its emitted module. A general module-aware execution
+   relation and source-call effect relation across arbitrary calls remain open.
    `initial-parameters-related` covers arbitrary represented parameter lists
    and zero-initialized extra locals, but deriving those representations from
    arbitrary well-typed calls remains open. Addition, subtraction and
@@ -1157,10 +1160,14 @@ implemented, not that the full compiler-correctness goal is proved.
   exported execution. The caller's two-statement MIR body is now parsed as a
   call to function 0 with copied local 0, followed by a return of local 1; the
   source-call/module composition also gives the resulting `run_body` equation
-  for that parsed body. The source composition still requires explicit source
-  call resolution, program function lookup, runnability/result-checking,
-  related argument/local states, and successful writes; it does not derive
-  MIR-to-module function-index order or interpret `reserve for_frame`.
+  for that parsed body. `compiled-i32-argument-call-source-module-dispatch-preserves`
+  packages this source/frame result with an explicit decoder premise for the
+  compiled module; `compile_module.i32_argument_call_decodes` establishes that
+  premise for the fixed fixture. The source composition still requires
+  explicit source call resolution, program function lookup,
+  runnability/result-checking, related argument/local states, and successful
+  writes; it does not derive MIR-to-module function-index order or interpret
+  `reserve for_frame`.
   The emitter now proves and decodes the caller body for a fixed two-i32
   argument call followed by a return of its destination local. The model also
   proves a corresponding two-parameter module's complete body decoding,
@@ -1171,7 +1178,11 @@ implemented, not that the full compiler-correctness goal is proved.
   connects those emitted bodies to the complete module bytes, proving that
   the output decodes to the two-parameter module, validates, and returns the
   first input for both supplied i32 arguments. This remains a fixed-shape
-  case, not general body preservation.
+  case, not general body preservation. The companion
+  `compiled-two-i32-argument-call-source-module-dispatch-preserves` composition
+  carries the module decoder premise alongside source callee execution,
+  frame dispatch, caller continuation, and export execution; the compiler
+  clause establishes that premise for this fixture.
   The constant-assignment slice now has helper-level emission contracts:
   `emit_rvalue` emits `[0x41, bits]` and `emit_assignment` emits
   `[0x41, bits, 0x21, 0]` for `bits < 64`. `emit_function_body` composes those
@@ -1215,16 +1226,19 @@ implemented, not that the full compiler-correctness goal is proved.
   and uncached `wasm_run` pass after this five-byte extension. Negative
   assignment constants now also have compiler body/module decoding,
   validation, execution, and parsed-source body preservation through the
-  three-byte signed-LEB range (`4294967295 - n`, `n < 1048576`). Exact-byte
-  checks cover -64, -1, -65, -8192, -8193, and -1048576. The model decoder
-  and parsed-source simulation extend through the four- and five-byte
-  negative ranges; runtime tests check exact compiler output at -1048577,
-  -134217728, -134217729, and -2147483648. The compiler's assignment-body
-  decoder/module proof does not yet cover those last two ranges. The
-  proof-gated backend build and uncached `wasm_run` pass. The general
-  supported-body decoder theorem and source-to-module call simulation remain
-  open TODO 4 obligations.
-  General supported-body decoding and source-to-module call simulation remain
+  five-byte signed-LEB range (`4294967295 - n`, `n < 2147483648`). Compiler
+  body/module guarantees now include exact bytes, decoding, validation, and
+  execution across all negative widths; uncached runtime checks cover -64,
+  -1, -65, -8192, -8193, -1048576, -1048577, -134217728, -134217729, and
+  -2147483648. The existing parsed-source simulation covers the same
+  four- and five-byte negative ranges under explicit MIR-read and typing
+  premises, and the compiler guarantees establish its decoded-module premise
+  for this fixed one-local assignment/return shape. The proof-gated backend
+  build and uncached `wasm_run` pass. The fixed nullary direct-call composition
+  also exposes the source call operation and answer continuation alongside
+  the module's callee-entry and caller-frame result-write steps, using the
+  decoded-module premise. General supported-body decoding and module-aware
+  source-to-module call/frame simulation beyond these fixed fixtures remain
   open TODO 4 obligations.
 
 ## Problem and agreed approach

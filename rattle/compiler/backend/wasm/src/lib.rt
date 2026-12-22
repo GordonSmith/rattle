@@ -1621,6 +1621,107 @@ pub fn compile_module(definitions: &[FunctionDef<'_, '_>]) -> Result<Vec<u8>, Er
                     [ Machine.i32-val
                         (normalize w32 (4294967295 - n)) ]))
     }
+    ensures constant_i32_assignment_four_byte_negative_return_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → only.function.now.body.count ≡ 2
+        → (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+                (Rvalue_.Operand
+                    (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+            only.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128), 0x21, 0, 0x20, 0, 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ] [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_assignment_return_code (4294967295 - n) ]))
+          × (validate_module
+              (constant_i32_assignment_return_module (4294967295 - n))
+              ≡ accepted
+                  (constant_i32_assignment_return_module (4294967295 - n)))
+          × (run_export 4
+              (constant_i32_assignment_return_module (4294967295 - n))
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val
+                        (normalize w32 (4294967295 - n)) ]))
+    }
+    ensures constant_i32_assignment_five_byte_negative_return_decodes {
+        (only : _)
+        → length definitions.now ≡ 1
+        → get_elem? definitions.now 0 ≡ Some only
+        → only.export_name ≡ Some (record { now = [ 109, 97, 105, 110 ] })
+        → only.function.now.generics.parameter_count ≡ 0
+        → only.function.now.generics.terms ≡ []
+        → only.function.now.result ≡ Ty_.Int IntTy_.I32
+        → only.function.now.entry ≡ Entry_variants_.Start
+        → only.function.now.parameters ≡ []
+        → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → only.function.now.body.count ≡ 2
+        → (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+                (Rvalue_.Operand
+                    (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+            only.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → (bytes : List ℕ)
+        → result ≡ Ok bytes
+        → (bytes ≡ module_bytes_of 1 [ 0 ]
+              [ Some [ 109, 97, 105, 110 ] ]
+              [ [
+                  1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128) + 128,
+                  128 - suc (n / 268435456 % 128), 0x21, 0, 0x20, 0, 0x0B
+                ] ])
+          × (decode_module bytes
+              ≡ accepted
+                  (written_module [ 0 ] [ Some [ 109, 97, 105, 110 ] ]
+                    [ i32_constant_assignment_return_code (4294967295 - n) ]))
+          × (validate_module
+              (constant_i32_assignment_return_module (4294967295 - n))
+              ≡ accepted
+                  (constant_i32_assignment_return_module (4294967295 - n)))
+          × (run_export 4
+              (constant_i32_assignment_return_module (4294967295 - n))
+              [ 109, 97, 105, 110 ] []
+              ≡ accepted
+                  (Module.execution-finished
+                    [ Machine.i32-val
+                        (normalize w32 (4294967295 - n)) ]))
+    }
     ensures constant_i32_assignment_three_byte_positive_return_decodes {
         (only : _)
         → length definitions.now ≡ 1
@@ -3348,6 +3449,69 @@ fn emit_function_body(
             ≡ accepted
                 (i32_constant_assignment_return_code (4294967295 - n)))
     }
+    ensures constant_i32_assignment_four_byte_negative_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+                (Rvalue_.Operand
+                    (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128), 0x21, 0, 0x20, 0, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted
+                (i32_constant_assignment_return_code (4294967295 - n)))
+    }
+    ensures constant_i32_assignment_five_byte_negative_decodes {
+        (bytes : Bytes)
+        → result ≡ Ok bytes
+        → variable_count ≡ 1
+        → local_count ≡ 1
+        → function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → function.now.result ≡ Ty_.Int IntTy_.I32
+        → function.now.body.count ≡ 2
+        → (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+                (Rvalue_.Operand
+                    (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+            function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → (bytes ≡ [
+            1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128) + 128,
+            128 - suc (n / 268435456 % 128), 0x21, 0, 0x20, 0, 0x0B
+          ])
+          × (decode_code bytes
+            ≡ accepted
+                (i32_constant_assignment_return_code (4294967295 - n)))
+    }
     ensures constant_i32_assignment_five_byte_positive_decodes {
         (bytes : Bytes)
         → result ≡ Ok bytes
@@ -3701,6 +3865,43 @@ fn emit_assignment(
             0x41, 128 - suc (n % 128) + 128,
             128 - suc (n / 128 % 128) + 128,
             128 - suc (n / 16384 % 128), 0x21, 0
+        ]
+    }
+    ensures constant_i32_assignment_four_byte_negative {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128), 0x21, 0
+        ]
+    }
+    ensures constant_i32_assignment_five_byte_negative {
+        function.now.parameters ≡ []
+        → function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        → local_count ≡ 1
+        → local ≡ 0
+        → (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128) + 128,
+            128 - suc (n / 268435456 % 128), 0x21, 0
         ]
     }
     ensures wrapping_i32_add_success {
@@ -4594,6 +4795,37 @@ fn emit_rvalue(
             0x41, 128 - suc (n % 128) + 128,
             128 - suc (n / 128 % 128) + 128,
             128 - suc (n / 16384 % 128)
+        ]
+    }
+    ensures constant_i32_four_byte_negative {
+        (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128)
+        ]
+    }
+    ensures constant_i32_five_byte_negative {
+        (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → rvalue ≡ Rvalue_.Operand
+            (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))
+        → expected_ty ≡ Ty_.Int IntTy_.I32
+        → result ≡ Ok tt
+        → code.new ≡ code.old ++ [
+            0x41, 128 - suc (n % 128) + 128,
+            128 - suc (n / 128 % 128) + 128,
+            128 - suc (n / 16384 % 128) + 128,
+            128 - suc (n / 2097152 % 128) + 128,
+            128 - suc (n / 268435456 % 128)
         ]
     }
     ensures wrapping_i32_add_success {

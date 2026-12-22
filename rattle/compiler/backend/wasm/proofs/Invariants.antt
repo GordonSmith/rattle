@@ -2358,6 +2358,86 @@ compile_module = record {
               128 - suc (n / 16384 % 128), 0x21, 0, 0x20, 0, 0x0B
             ] ≡ accepted
                 (i32-constant-assignment-return-code (4294967295 - n)))))
+    × ((only : _)
+      → length now.args.definitions.now ≡ 1
+      → get_elem? now.args.definitions.now 0 ≡ Some only
+      → only.function.now.generics.parameter_count ≡ 0
+      → only.function.now.generics.terms ≡ []
+      → only.function.now.result ≡ Ty_.Int IntTy_.I32
+      → only.function.now.entry ≡ Entry_variants_.Start
+      → only.function.now.parameters ≡ []
+      → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+      → only.function.now.body.count ≡ 2
+      → (n : ℕ)
+      → 1048576 ≤ n
+      → n < 134217728
+      → (assign-rest : Bytes)
+      → Reads Grammar.statement
+          (Statement_.Assign 0
+            (Rvalue_.Operand
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+          only.function.now.body.bytes assign-rest
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Copy 0))
+          assign-rest []
+      → ((now.definition-iterator.left ≡ [ only ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+                [ 1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128), 0x21, 0, 0x20, 0, 0x0B ] ]
+          × decode-code [
+                1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128), 0x21, 0, 0x20, 0, 0x0B
+            ] ≡ accepted
+                  (i32-constant-assignment-return-code (4294967295 - n)))))
+    × ((only : _)
+      → length now.args.definitions.now ≡ 1
+      → get_elem? now.args.definitions.now 0 ≡ Some only
+      → only.function.now.generics.parameter_count ≡ 0
+      → only.function.now.generics.terms ≡ []
+      → only.function.now.result ≡ Ty_.Int IntTy_.I32
+      → only.function.now.entry ≡ Entry_variants_.Start
+      → only.function.now.parameters ≡ []
+      → only.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+      → only.function.now.body.count ≡ 2
+      → (n : ℕ)
+      → 134217728 ≤ n
+      → n < 2147483648
+      → (assign-rest : Bytes)
+      → Reads Grammar.statement
+          (Statement_.Assign 0
+            (Rvalue_.Operand
+                (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+          only.function.now.body.bytes assign-rest
+      → Reads Grammar.statement
+          (Statement_.Return (Operand_.Copy 0))
+          assign-rest []
+      → ((now.definition-iterator.left ≡ [ only ]
+            × now.definition-iterator.right ≡ [ (0, 1, 1) ]
+            × now.function_bodies ≡ [])
+        ⊎ (now.definition-iterator.left ≡ []
+          × now.definition-iterator.right ≡ []
+          × now.function_bodies ≡ [
+                [ 1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+                  128 - suc (n / 128 % 128) + 128,
+                  128 - suc (n / 16384 % 128) + 128,
+                  128 - suc (n / 2097152 % 128) + 128,
+                  128 - suc (n / 268435456 % 128), 0x21, 0, 0x20, 0, 0x0B ] ]
+          × decode-code [
+                1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+                128 - suc (n / 128 % 128) + 128,
+                128 - suc (n / 16384 % 128) + 128,
+                128 - suc (n / 2097152 % 128) + 128,
+                128 - suc (n / 268435456 % 128), 0x21, 0, 0x20, 0, 0x0B
+            ] ≡ accepted
+                  (i32-constant-assignment-return-code (4294967295 - n)))))
     ;
 }
 
@@ -3046,6 +3126,69 @@ emit_function_body = record {
             × Reads Grammar.statement
                 (Statement_.Return (Operand_.Copy 0))
                 now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 1
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2)
+        → (n : ℕ)
+        → 1048576 ≤ n
+        → n < 134217728
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+            (Rvalue_.Operand
+              (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+            now.args.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 1, 1, 0x7F ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [
+              1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+              128 - suc (n / 128 % 128) + 128,
+              128 - suc (n / 16384 % 128) + 128,
+              128 - suc (n / 2097152 % 128), 0x21, 0
+            ]
+            × Reads Grammar.statement
+              (Statement_.Return (Operand_.Copy 0))
+              now.statements.bytes [])))
+      × ((now.args.variable_count ≡ 1
+        × now.args.local_count ≡ 1
+        × now.args.function.now.parameters ≡ []
+        × now.args.function.now.variables ≡ [ Ty_.Int IntTy_.I32 ]
+        × now.args.function.now.result ≡ Ty_.Int IntTy_.I32
+        × now.args.function.now.body.count ≡ 2)
+        → (n : ℕ)
+        → 134217728 ≤ n
+        → n < 2147483648
+        → (assign_rest : Bytes)
+        → Reads Grammar.statement
+            (Statement_.Assign 0
+            (Rvalue_.Operand
+              (Operand_.Constant (Ty_.Int IntTy_.I32) (4294967295 - n))))
+            now.args.function.now.body.bytes assign_rest
+        → Reads Grammar.statement
+            (Statement_.Return (Operand_.Copy 0))
+            assign_rest []
+        → ((now.statements.count ≡ 2
+            × now.code ≡ [ 1, 1, 0x7F ]
+            × now.statements ≡ now.args.function.now.body)
+          ⊎ (now.statements.count ≡ 1
+            × now.code ≡ [
+              1, 1, 0x7F, 0x41, 128 - suc (n % 128) + 128,
+              128 - suc (n / 128 % 128) + 128,
+              128 - suc (n / 16384 % 128) + 128,
+              128 - suc (n / 2097152 % 128) + 128,
+              128 - suc (n / 268435456 % 128), 0x21, 0
+            ]
+            × Reads Grammar.statement
+              (Statement_.Return (Operand_.Copy 0))
+              now.statements.bytes [])))
 }
 
 abbrev pub emit_call {𝓁} : emit_call-given {𝓁, _}

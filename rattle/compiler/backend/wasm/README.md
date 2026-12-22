@@ -94,13 +94,11 @@ parameter counts and export names and the bodies' codes, if each body decodes
 as its code. For a one-i32-local function that assigns a constant and returns
 that local, `emit_function_body` and `compile_module` now prove complete body
 and module decoding, validation, and execution for all nonnegative constants
-through the five-byte signed-LEB range and negative constants through the
-three-byte range. The parsed-body composition relates these decoded modules to
-the source assignment and return under explicit read and typing premises.
-The model also decodes the four- and five-byte negative assignment-return
-encodings, and the source-body simulation covers those ranges; runtime tests
-check their emitted module bytes. The compiler's body/module proof does not
-yet cover those wider negative ranges.
+and all negative constants through the five-byte signed-LEB range. The
+parsed-body composition relates these decoded modules to the source assignment
+and return under explicit read and typing premises; the compiler's module
+guarantees establish its decoded-module premise for this fixed body shape.
+Runtime tests check exact emitted bytes at negative width boundaries.
 This remains a fixed body shape and does not discharge the general
 `bodies_decode` premise. `emit_function_body` also proves one
 assignment-then-return body
@@ -142,6 +140,10 @@ compiler output for the matching two-function MIR fixture decodes to that
 module, validates, and returns any supplied i32 argument. Its compiler loop
 invariant tracks the two `(1, 1, 2)` layouts and both emitted bodies; this is
 still a fixed fixture, not a general body-decoding theorem.
+`compiled-i32-argument-call-source-module-dispatch-preserves` now packages the
+source caller/callee and module frame simulation with an explicit premise that
+the compiled bytes decode to this model; the compiler clause above establishes
+that premise for the fixture.
 The emitter also proves the fixed body
 `[1, 1, 0x7F, 0x20, 0, 0x20, 1, 0x10, 0, 0x21, 2, 0x20, 2, 0x0B]` for a
 two-i32-parameter caller that passes both copied parameters and returns the
@@ -153,7 +155,9 @@ the caller stores the result. For the matching fixed MIR shape,
 sequences; its `two_i32_argument_call_decodes` clause proves the complete
 output decodes to that module, validates, and returns the first input for both
 supplied i32 arguments. This remains a fixed-shape case and does not generalize
-body decoding.
+body decoding. `compiled-two-i32-argument-call-source-module-dispatch-preserves`
+likewise carries the compiler module-decoding premise alongside the parsed
+source call, callee result, caller-frame write, and export execution.
 For a constant Bool condition with one constant-i32 return in each arm,
 followed by a top-level constant-i32 return, `emit_function_body` proves the
 exact complete function-body bytes and that the model decodes them as its
@@ -233,13 +237,19 @@ fixed emitted two-function fixture: it pairs the source call operation and
 its answer continuation with the model's concrete callee-entry step and the
 two-step caller-frame resumption that writes the returned i32. The source and
 module result relation remains an explicit premise, and the theorem does not
-interpret `reserve for_frame` or derive the selected callee body from MIR.
+derive the selected callee body from MIR.
 `compiled-direct-call-operation-preserves` packages the fixed two-function
 direct-call fixture's byte-decoding premise with the source call node and
 continuation and the model module's validation and exported six-step
 `run-export` result. Its caller supplies the relationship between the source
-call answer and the module's returned value; callee-body semantics are not yet
-connected. `call-followed-by-return-exposes-invocation` proves that
+call answer and the module's returned value. The new
+`compiled-nullary-direct-call-source-frame-preserves` theorem connects that
+premise to a parsed MIR constant-return callee: it derives the source
+`run_function` result and source/Wasm value relation, then combines them with
+the caller's source call effect, module callee-entry step, and caller-frame
+resumption. It exposes the source call operation and its answer continuation.
+The compiler's direct-call fixture supplies its decoded-module premise.
+`call-followed-by-return-exposes-invocation` proves that
 `run_body` sequences the call's answer continuation into a return of the
 destination local, and `call-followed-by-return-answer-preserves` reduces the
 selected answer branch to the expected source return under the successful
@@ -251,7 +261,9 @@ first call-entry states. For the fixed constant-return callee, its source
 constant read now derives the i32-width bound, source typing, and relation
 between the source value and module result from a successful read, alongside
 function-lookup, runnability, result-checking, and successful local-write
-premises; its `run_function` result is exposed explicitly. The MIR source
+premises; its `run_function` result is exposed explicitly. The new frame
+composition relates the caller's module dispatch and result write to this
+source callee result for the fixed fixture. The MIR source
 function is no longer assumed to be a separately constructed syntax value:
 `one-return-body-meaning` derives the body meaning from the parsed MIR return,
 and `one-return-function-meaning` derives the source function through
@@ -275,8 +287,10 @@ seven-step exported result for any related i32 input. It still assumes source
 call resolution, the `Program.functions` index-0 lookup, runnability and
 result-checking, related argument/local states, and successful writes; it does
 not derive the MIR-to-module function-index mapping or relate
-`reserve for_frame` to Wasm call-frame setup. The compiler-output decoding
-clause and this source/module simulation remain separate proofs. The caller's
+`reserve for_frame` to Wasm call-frame setup. The
+`compiled-i32-argument-call-source-module-dispatch-preserves` theorem now
+accepts and returns the module-decoding premise established by the compiler
+clause above, while keeping the source-side assumptions explicit. The caller's
 two parsed MIR statements are now shown to mean exactly a call to function 0
 with local 0, followed by a return of local 1, and the dispatch composition
 includes the `run_body` equation for that parsed body. It also retains the full
